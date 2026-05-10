@@ -1,7 +1,7 @@
 # Call Me Merlin — Final Report
 
 > **Project:** Call Me Merlin  
-> **Tech Stack:** Unity 2022+ · Photon Fusion 2 · XR Interaction Toolkit · XR Hands · PixPlays VFX  
+> **Tech Stack:** Unity 6 · Photon Fusion 2 · XR Interaction Toolkit · XR Hands · PixPlays VFX  
 > **Date:** May 2026
 
 ---
