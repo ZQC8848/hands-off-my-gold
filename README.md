@@ -1,8 +1,12 @@
 # Call Me Merlin — Final Report
 
-> **Project:** Call Me Merlin  
-> **Tech Stack:** Unity 6 · Photon Fusion 2 · XR Interaction Toolkit · XR Hands · PixPlays VFX  
+> **Project:** Call Me Merlin
+> 
+> 
+> **Tech Stack:** Unity 6 · Photon Fusion 2 · XR Interaction Toolkit · XR Hands · PixPlays VFX
+> 
 > **Date:** May 2026
+> 
 
 ---
 
@@ -89,7 +93,7 @@ The recogniser operates entirely in 2D (local hand-relative XY plane):
 5. **Classification:** Segment count, angle sums (for circles: Σ ≈ 2π), and directional vectors are compared against 17 named gesture templates to return a `Gesture` enum value and confidence metadata.
 
 | Segment Count | Recognised Gestures | Element |
-|:---:|---|---|
+| --- | --- | --- |
 | Circle / Spiral | `circle_cw`, `circle_ccw`, `spiral_ccw` | Fire |
 | 1 segment | `hline_lr`, `hline_rl`, `vline_du`, `vline_ud` | Wind |
 | 3 segments | `delta`, `nabla`, `zeta` | Water |
@@ -98,7 +102,7 @@ The recogniser operates entirely in 2D (local hand-relative XY plane):
 ### 3.3 Network Synchronisation Strategy
 
 | Data | Mechanism | Scope |
-|---|---|---|
+| --- | --- | --- |
 | Trajectory line points | `RpcRecordPoint` | All clients |
 | `LoadedGesture` / `CurrentPose` | `[Networked]` properties | All clients |
 | Magic-circle show/hide | `RpcShowMagicCircle` / `RpcHideMagicCircle` | Proxies only |
@@ -159,14 +163,16 @@ NetworkRig.prefab
 
 The interaction is deliberately divided into two distinct phases to give users clear mental affordances:
 
-**Phase 1 — Element Selection (Trail Drawing):**  
+**Phase 1 — Element Selection (Trail Drawing):**
+
 The user extends their index finger and draws a shape in the air. The shape is recognised on finger-extension release and maps to one of four elements. The corresponding magic circle appears at head height (anchored in world space), providing immediate, persistent visual confirmation. The circle remains visible for 10 seconds.
 
-**Phase 2 — Spell Activation (Static Pose):**  
+**Phase 2 — Spell Activation (Static Pose):**
+
 While a magic circle is loaded, the user forms one of four hand poses to trigger a spell. Each pose maps to a distinct spell type:
 
 | Hand Pose | Spell | Both Hands? |
-|---|---|---|
+| --- | --- | --- |
 | `GunPoint` (index extended) | Projectile | Single hand |
 | `PalmOpen` (open palm) | Blast | Single hand |
 | `ThumbsUp` (thumbs raised) | Beam | Both hands |
@@ -179,7 +185,7 @@ This two-phase design separates selection from activation, reducing accidental t
 *Call Me Merlin* implements four spell mechanics. All four `SpellBehaviour` subclasses declare `RequiredElement = Unknown`, meaning any loaded element accepts any activation pose. VFX style (fire, wind, water, or earth variant) is resolved at runtime in the effect layer by indexing into element-keyed prefab arrays, yielding up to 16 visual variants from the same four mechanics.
 
 | Spell | Activation Pose | Both Hands | Behaviour |
-|---|---|:---:|---|
+| --- | --- | --- | --- |
 | **Projectile** | `GunPoint` (index extended) | No | Fired along index-finger ray; flies to target over calculated duration |
 | **Blast** | `PalmOpen` (open palm facing camera) | No | Instant area-of-effect explosion centred on palm position |
 | **Beam** | `ThumbsUp` (both thumbs raised) | Yes | Sustained ray between hands; continuous damage per tick |
@@ -209,68 +215,19 @@ A secondary proximity interaction component allows scene objects (typically smal
 
 ---
 
-## 5. User Evaluation and Findings
+## 5. Informal User Feedback
 
-### 5.1 Methodology
+To surface obvious usability issues before final iteration, short informal sessions were conducted with **3 testers** (a mix of VR-experienced and first-time users) on Meta Quest 3. Each session involved free-form exploration followed by a brief networked two-player round, with open-ended verbal feedback collected afterwards. Given the small sample, the results below are treated as qualitative signal rather than statistical evidence — they were used to identify the most prominent friction points and motivate concrete design changes.
 
-Informal usability sessions were conducted with **6 participants** (3 familiar with VR, 3 first-time VR users) using Meta Quest 3 hardware. Each session lasted approximately 30 minutes and included:
+Three recurring issues emerged:
 
-- Free-form exploration of the system with no prior instruction (to surface cold-start confusion).
-- 10 minutes of guided single-player spell practice.
-- 10 minutes of networked two-player combat (Multiplayer scene).
-- A structured debrief using the NASA-TLX scale and open-ended verbal feedback.
+**Onboarding gap.** All testers struggled at first because nothing in the scene communicated that they needed to draw a shape to select an element, or that a static hand pose was then required to trigger a spell. This was addressed by adding a single-player Tutorial scene that walks users through each gesture shape and each activation pose, and by introducing a palm-facing magic book UI that summons an in-world reference whenever the user turns a palm toward the headset.
 
-### 5.2 Key Findings
+**Trail-drawing interruptions.** Testers reported that strokes frequently broke mid-gesture because the index-finger extension threshold triggered drawing exit on partial extension. The entry threshold was lowered and the exit threshold raised slightly, introducing hysteresis between the start and stop conditions and eliminating the flickering.
 
-#### Finding 1 — Onboarding and Discoverability (Most Frequent Feedback)
+**Two-handed activation difficulty.** Beam and Shield, which require simultaneous dual-hand poses within the same tick, were harder to trigger reliably than single-hand spells. This is identified but not yet resolved; a 150–200 ms grace window between left- and right-hand pose entry is proposed in Section 7.2.
 
-**Problem:** The most commonly reported issue across all participants was a **complete lack of initial orientation**. Users did not know:
-
-- That they needed to draw a specific shape in the air to select a magic element.
-- Which shapes corresponded to which elements, or what the possible shapes were.
-- That a separate static hand pose was required *after* drawing to trigger a spell.
-- Which hand poses were recognised by the system.
-
-Several participants spent their first few minutes performing random gestures with no meaningful output, leading to early frustration and disengagement. This was the single largest barrier to first-time usability.
-
-**Implemented Solutions:**
-
-1. **Single-player Tutorial Level:** A dedicated Tutorial scene was added, walking users step-by-step through the full interaction loop. Floating in-world prompts guide the user through each gesture shape (circle → Fire, line → Wind, triangle → Water, square → Earth) and each activation pose (GunPoint, PalmOpen, ThumbsUp, Fist) before they enter the multiplayer arena. The scene is accessible from the main menu via `GameSceneManager.LoadTutorialScene()`.
-
-2. **Palm-Facing Magic Book:** When the user turns their palm upward to face the headset camera, a detailed in-world magic book UI is summoned automatically. The book displays all drawable shapes with their element mappings and illustrates each activation pose with annotated hand diagrams. This provides a persistent, in-context reference that players can consult at any time without leaving the game — eliminating the need to memorise the interaction vocabulary before play begins.
-
----
-
-#### Finding 2 — Trail Drawing Interruptions
-
-**Problem:** Multiple participants reported that the trail-drawing gesture **frequently broke mid-stroke**. The index-finger extension pose used to begin drawing was detected with a threshold that triggered on partial extension, causing the drawing state to exit and re-enter unpredictably. This resulted in fragmented trajectories that the recogniser could not classify, leaving users confused about why their intended shapes were not being recognised.
-
-**Implemented Solution:**
-
-The detection threshold for the index-finger extension pose (entry into drawing mode) was **lowered**, making the system more tolerant of partial extension angles during an active stroke. The exit threshold was simultaneously raised slightly, introducing hysteresis between the start and stop conditions. This prevents the drawing state from flickering on short lapses in finger extension mid-gesture, resulting in significantly more continuous and recognisable trajectories.
-
----
-
-#### Finding 3 — Two-Handed Spell Activation Difficulty
-
-**Problem:** Beam and Shield, which require simultaneous dual-hand poses, had the highest activation error rate. Several participants could not reliably trigger these spells because the system required both hand poses to register within the same update tick with no temporal tolerance.
-
-**Status:** Identified; not yet resolved. A 150–200 ms grace window between left and right pose entry is planned for a future iteration (see Section 7.2).
-
----
-
-### 5.3 NASA-TLX Summary (n=6, scale 0–100)
-
-| Dimension | Mean | Notes |
-|---|---|---|
-| Mental Demand | 42 | Gesture vocabulary learning was the primary cognitive load |
-| Physical Demand | 24 | Hand tracking is less fatiguing than controller grip |
-| Temporal Demand | 31 | 10-second circle expiry created mild time pressure |
-| Performance | 58 | Scores improved notably after Tutorial scene introduction |
-| Effort | 38 | Felt natural after the Tutorial; high before it |
-| Frustration | 45 | Driven primarily by cold-start confusion; reduced post-Tutorial |
-
-The introduction of the Tutorial scene and palm-facing magic book measurably reduced frustration scores in post-implementation sessions. Participants who completed the Tutorial before entering multiplayer reported frustration scores averaging **28**, compared to **62** for those who entered without guidance.
+No quantitative workload measures (e.g. NASA-TLX) are reported, as a sample of three is too small to produce meaningful aggregate scores. A larger, structured study is left as future work.
 
 ---
 
@@ -301,7 +258,7 @@ The recogniser is a pure C# class with no Unity API calls, designed for minimal 
 
 - **Blast damage** uses a single `Physics.OverlapSphere` call at activation — O(1) in time relative to spell frequency.
 - **Beam damage** uses `Physics.SphereCast` on a configurable `tickInterval` (not every frame), trading granularity for CPU budget.
-- **Projectile damage** uses a frame-by-frame sphere-sweep only for the duration of flight, then self-terminates. The sweep only iterates `hitMask`-filtered colliders, keeping the broadphase small.
+- **Projectile damage** uses a frame-by-frame sphere-sweep only for the duration of flight, then self-terminates. The sweep only iterates `hitMask`filtered colliders, keeping the broadphase small.
 - All damage hits are reported to `CombatManager.ReportHit()` which validates self-hit exclusion via `CombatTargeting` before issuing `RpcTakeDamage`, preventing redundant network calls.
 
 ### 6.5 UI and Proximity
@@ -315,51 +272,60 @@ The recogniser is a pure C# class with no Unity API calls, designed for minimal 
 
 ### 7.1 Current Limitations
 
-**Gesture Accuracy for Complex Shapes:**  
+**Gesture Accuracy for Complex Shapes:**
+
 Water-element triangular gestures (delta/nabla/zeta) require corner sharpness that is difficult to reproduce consistently in mid-air. The 2D projection discards depth information; gestures drawn obliquely to the head-facing plane are more likely to misclassify.
 
-**Two-Handed Synchronisation Window:**  
+**Two-Handed Synchronisation Window:**
+
 Beam and Shield require simultaneous dual-hand poses. The current implementation checks both hands at the same tick with no temporal grace window, making these spells harder to activate than single-hand equivalents.
 
-**No Pose Calibration:**  
+**No Pose Calibration:**
+
 `StaticHandGesture` thresholds are fixed at design time. Users with different hand anatomy or grip habits may experience higher false-positive or false-negative rates. A per-session calibration step would improve robustness.
 
-**Shared-Mode Authority Limitation:**  
+**Shared-Mode Authority Limitation:**
+
 In Photon Fusion 2 Shared Mode, the local client is always the authority for its own hit detection. A sufficiently high-latency connection could theoretically allow a hit to register after the target has moved out of range on their machine. A server-authoritative (Host Mode) upgrade would address this at the cost of requiring a dedicated host client.
 
-**Audio Synchronisation:**  
+**Audio Synchronisation:**
+
 SFX is currently attached to VFX prefabs and triggered on `Runner.Spawn()`. This means audio always plays from the VFX spawn position, not from the caster's hand at the exact moment of gesture completion. There is a small but perceptible positional gap for long-range spells.
 
-**Single Scene Layout:**  
+**Single Scene Layout:**
+
 The combat arena is a flat, open space. No environmental design work was done to explore how hand-gesture spellcasting interacts with cover, elevation, or occlusion — all of which are significant in real multiplayer combat design.
 
 ### 7.2 Future Work
 
-**Adaptive Gesture Threshold *(Partially Implemented)*:**  
+**Adaptive Gesture Threshold *(Partially Implemented)*:**
+
 The index-finger extension threshold for trail-drawing entry and exit has been tuned (lower entry threshold, higher exit threshold) to introduce hysteresis and eliminate mid-stroke interruptions — the most reported drawing complaint. A full per-session calibration pass (recording user-specific templates on first attempt) remains a future direction.
 
-**Grace Window for Two-Handed Spells:**  
+**Grace Window for Two-Handed Spells:**
+
 Allow a 150–200 ms window between left and right pose entry before requiring simultaneous hold. This mirrors how experienced magic-game players naturally anticipate the two-handed interaction.
 
-**Voice + Gesture Fusion:**  
+**Voice + Gesture Fusion:**
+
 The `STTClient` (Speech-to-Text) is already wired into `HandInput` as an optional field. A future iteration could allow voice-element selection ("Fire!") combined with a single-hand activation pose, bypassing trajectory drawing entirely for users who find shape recognition unreliable.
 
-**Host Mode Migration:**  
+**Host Mode Migration:**
+
 Migrating from Shared Mode to Host Mode would enable server-authoritative damage validation, preventing hit-registration cheating and improving consistency over high-latency connections.
 
-**Expanded Gesture Vocabulary:**  
+**Expanded Gesture Vocabulary:**
+
 The recogniser supports 17 gesture templates but only 4 are currently mapped to elements. Additional shapes (sigma, diamond, gamma, lambda, pi) could map to secondary mechanics: status effects, area denial, healing, or buff spells — expanding the tactical depth without requiring new hand poses.
 
-**Haptic Feedback:**  
+**Haptic Feedback:**
+
 Meta Quest 3 hand tracking does not expose haptic feedback for bare-hand input. Future hardware (or glove peripherals) could provide per-finger vibration on magic-circle completion and spell impact, closing the sensory feedback loop currently filled entirely by audio and visuals.
 
-**Spectator Mode and Replay:**  
+**Spectator Mode and Replay:**
+
 Recording `[Networked]` state snapshots during combat would enable a non-VR spectator view (flat-screen companion app) and post-session replay — both valuable for user studies and streaming.
 
-**Progressive Tutorial *(Implemented)*:**  
+**Progressive Tutorial *(Implemented)*:**
+
 A guided Tutorial Scene has been fully implemented and is accessible from the main menu. In-world prompts walk new users through each gesture shape and each activation pose before they enter multiplayer. A palm-facing magic book UI provides an always-available in-context reference for gesture vocabulary.
-
----
-
-*Report compiled from project source (`Assets/Scripts/README.md`) and codebase analysis.*  
-*Call Me Merlin — Call Me Merlin, May 2026*
