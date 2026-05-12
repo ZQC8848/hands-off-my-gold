@@ -3,10 +3,14 @@
 > **Project:** Call Me Merlin
 > 
 > 
-> **Tech Stack:** Unity 6 · Photon Fusion 2 · XR Interaction Toolkit · XR Hands · PixPlays VFX
+> **Team:** Team 8
+> 
+> **Authors:** Qinchuan Zhang, Weibo Xu
+> 
+> **Tech Stack:** Unity 6 · Photon Fusion 2 · XR Interaction Toolkit · XR Hands 
 > 
 > **Date:** May 2026
-> 
+>
 
 ---
 
