@@ -1,0 +1,11 @@
+{
+  "project_name": "CallMeMerlin-pico",
+  "mode": "picoxr",
+  "unity_version": "6000.3.5f2",
+  "platform": "android",
+  "devices": [
+    "pico swan"
+  ],
+  "business_type": "toC",
+  "pico_unity_init_completed": true
+}

@@ -65,3 +65,6 @@ Desktop.ini
 # Plastic SCM
 /Assets/Plugins/PlasticSCM*
 .plastic/
+
+# PICO CLI machine-local setup state (absolute paths)
+.pico-env.json
