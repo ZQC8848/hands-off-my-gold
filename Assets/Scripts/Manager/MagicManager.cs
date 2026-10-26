@@ -173,7 +173,7 @@ public class MagicManager : MonoBehaviour
         _left.currentPose = pose;
         if (!RequiresBothHands(pose) || _right.currentPose == pose)
             NotifyPose(pose);
-        TryActivateSpell();
+        TryActivateSpell(changedLeft: true);
     }
 
     void OnLeftPoseExit(HandPose pose)
@@ -187,7 +187,7 @@ public class MagicManager : MonoBehaviour
         _right.currentPose = pose;
         if (!RequiresBothHands(pose) || _left.currentPose == pose)
             NotifyPose(pose);
-        TryActivateSpell();
+        TryActivateSpell(changedLeft: false);
     }
 
     static bool RequiresBothHands(HandPose pose) =>
@@ -201,7 +201,12 @@ public class MagicManager : MonoBehaviour
 
     // ── 法术路由 ──────────────────────────────────────────────────
 
-    void TryActivateSpell()
+    /// <summary>
+    /// 只用姿势发生变化的那只手匹配单手法术（另一只手的姿势没变，不应重复触发）；
+    /// 双手法术任一手变化都要检查。只有 Execute 成功才停止匹配，
+    /// 冷却中或条件不满足的法术不会挡住后面的法术。
+    /// </summary>
+    void TryActivateSpell(bool changedLeft)
     {
         if (_spells == null) return;
 
@@ -209,15 +214,13 @@ public class MagicManager : MonoBehaviour
         {
             if (spell == null) continue;
 
-            if (spell.IsTwoHanded)
-            {
-                if (TryActivateTwoHand(spell)) return;
-            }
-            else
-            {
-                if (TryActivateSingleHand(spell, ref _left,  leftHandInput))  return;
-                if (TryActivateSingleHand(spell, ref _right, rightHandInput)) return;
-            }
+            bool fired = spell.IsTwoHanded
+                ? TryActivateTwoHand(spell)
+                : changedLeft
+                    ? TryActivateSingleHand(spell, ref _left,  leftHandInput)
+                    : TryActivateSingleHand(spell, ref _right, rightHandInput);
+
+            if (fired) return;
         }
     }
 
@@ -237,7 +240,7 @@ public class MagicManager : MonoBehaviour
             PlayElementSound(state.loadedElement);
         }
         // 不清空 loadedElement，法阵持续 10s 内可重复触发
-        return true;
+        return fired;
     }
 
     bool TryActivateTwoHand(SpellBehaviour spell)
@@ -263,7 +266,7 @@ public class MagicManager : MonoBehaviour
             PlayElementSound(element);
         }
         // 不清空 loadedElement
-        return true;
+        return fired;
     }
 
     void PlayElementSound(MagicElement element)

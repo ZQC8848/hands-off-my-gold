@@ -79,6 +79,9 @@ public class HandInput : NetworkBehaviour
 
     public HandSide HandSide => handSide;
 
+    /// <summary>本机能否用这只手驱动输入：联网时为本地玩家，未联网时用于本地测试</summary>
+    public bool IsLocalInputSource => CanProcessLocalInput();
+
     // ── Fusion Lifecycle ──────────────────────────────────────────
 
     public override void Spawned()
@@ -135,7 +138,7 @@ public class HandInput : NetworkBehaviour
         if (isDrawing) RecordPoint();
     }
 
-    // ── 公开输入方法（由 XR StaticHandGesture 通过 UnityEvent 调用）──
+    // ── 公开输入方法（由手势识别器通过 UnityEvent 调用）──
 
     /// <summary>开始画 Trail（原 OnSealEnter）</summary>
     public void OnDrawTrailBegin()
@@ -203,79 +206,57 @@ public class HandInput : NetworkBehaviour
     }
 
     /// <summary>张开手掌进入</summary>
-    public void OnPalmOpenEnter()
-    {
-        if (!CanProcessLocalInput()) return;
-        CurrentPose = HandPose.PalmOpen;
-        OnPoseEnter?.Invoke(HandPose.PalmOpen);
-    }
+    public void OnPalmOpenEnter() => EnterPose(HandPose.PalmOpen);
 
     /// <summary>张开手掌退出</summary>
-    public void OnPalmOpenExit()
-    {
-        if (!CanProcessLocalInput()) return;
-        if (CurrentPose == HandPose.PalmOpen)
-        {
-            CurrentPose = HandPose.None;
-            OnPoseExit?.Invoke(HandPose.PalmOpen);
-        }
-    }
+    public void OnPalmOpenExit() => ExitPose(HandPose.PalmOpen);
 
     /// <summary>枪指手势进入</summary>
-    public void OnGunPointEnter()
-    {
-        if (!CanProcessLocalInput()) return;
-        CurrentPose = HandPose.GunPoint;
-        OnPoseEnter?.Invoke(HandPose.GunPoint);
-    }
+    public void OnGunPointEnter() => EnterPose(HandPose.GunPoint);
 
     /// <summary>枪指手势退出</summary>
-    public void OnGunPointExit()
-    {
-        if (!CanProcessLocalInput()) return;
-        if (CurrentPose == HandPose.GunPoint)
-        {
-            CurrentPose = HandPose.None;
-            OnPoseExit?.Invoke(HandPose.GunPoint);
-        }
-    }
+    public void OnGunPointExit() => ExitPose(HandPose.GunPoint);
 
     /// <summary>握拳进入</summary>
-    public void OnFistEnter()
-    {
-        if (!CanProcessLocalInput()) return;
-        CurrentPose = HandPose.Fist;
-        OnPoseEnter?.Invoke(HandPose.Fist);
-    }
+    public void OnFistEnter() => EnterPose(HandPose.Fist);
 
     /// <summary>握拳退出</summary>
-    public void OnFistExit()
-    {
-        if (!CanProcessLocalInput()) return;
-        if (CurrentPose == HandPose.Fist)
-        {
-            CurrentPose = HandPose.None;
-            OnPoseExit?.Invoke(HandPose.Fist);
-        }
-    }
+    public void OnFistExit() => ExitPose(HandPose.Fist);
 
     /// <summary>拇指伸出握拳进入</summary>
-    public void OnThumbsUpEnter()
-    {
-        if (!CanProcessLocalInput()) return;
-        CurrentPose = HandPose.ThumbsUp;
-        OnPoseEnter?.Invoke(HandPose.ThumbsUp);
-    }
+    public void OnThumbsUpEnter() => EnterPose(HandPose.ThumbsUp);
 
     /// <summary>拇指伸出握拳退出</summary>
-    public void OnThumbsUpExit()
+    public void OnThumbsUpExit() => ExitPose(HandPose.ThumbsUp);
+
+    // ── 姿势状态机 ────────────────────────────────────────────────
+    // 同一只手同一时刻只有一个姿势：进入新姿势前先退出旧姿势，
+    // 保证每个 OnPoseEnter 都有配对的 OnPoseExit（Beam / Shield 依赖它关闭）。
+
+    void EnterPose(HandPose pose)
     {
         if (!CanProcessLocalInput()) return;
-        if (CurrentPose == HandPose.ThumbsUp)
+        if (CurrentPose == pose) return;
+
+        if (CurrentPose != HandPose.None)
         {
+            HandPose previous = CurrentPose;
             CurrentPose = HandPose.None;
-            OnPoseExit?.Invoke(HandPose.ThumbsUp);
+            OnPoseExit?.Invoke(previous);
         }
+
+        CurrentPose = pose;
+        OnPoseEnter?.Invoke(pose);
+    }
+
+    /// <summary>只有当前姿势匹配时才退出，忽略已被新姿势顶替的旧姿势的迟到 Exit</summary>
+    void ExitPose(HandPose pose)
+    {
+        if (!CanProcessLocalInput()) return;
+        if (CurrentPose != pose) return;
+
+        CurrentPose = HandPose.None;
+        OnPoseExit?.Invoke(pose);
     }
 
     // ── 关节访问 ──────────────────────────────────────────────────
