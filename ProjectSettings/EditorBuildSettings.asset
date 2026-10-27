@@ -24,6 +24,7 @@ EditorBuildSettings:
     path: Assets/Scenes/DemoXRHands.unity
     guid: c70d815f9cc393043af86db4fe5d6eb0
   m_configObjects:
+    ByteDance.PICO.XR.Settings: {fileID: 11400000, guid: aad28465fb778447c99395b61d3b2875, type: 2}
     com.unity.xr.management.loader_settings: {fileID: 11400000, guid: f7c99e3480555744e9a379ea516af73e, type: 2}
     com.unity.xr.openxr.settings4: {fileID: 11400000, guid: 556f3dfeff662654c848f4e4f84449fc, type: 2}
   m_UseUCBPForAssetBundles: 0

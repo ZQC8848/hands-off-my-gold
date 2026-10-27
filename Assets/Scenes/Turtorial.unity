@@ -2514,6 +2514,9 @@ PrefabInstance:
       insertIndex: -1
       addedObject: {fileID: 625720739}
     m_AddedComponents:
+    - targetCorrespondingSourceObject: {fileID: 7555535233938922541, guid: d4969c23583fe1340a6ebf1d09e5dd9c, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 596052782}
     - targetCorrespondingSourceObject: {fileID: 6991866030014058489, guid: d4969c23583fe1340a6ebf1d09e5dd9c, type: 3}
       insertIndex: -1
       addedObject: {fileID: 419465880}
@@ -2527,6 +2530,59 @@ PrefabInstance:
       insertIndex: -1
       addedObject: {fileID: 204751170}
   m_SourcePrefab: {fileID: 100100000, guid: d4969c23583fe1340a6ebf1d09e5dd9c, type: 3}
+--- !u!1 &596052781 stripped
+GameObject:
+  m_CorrespondingSourceObject: {fileID: 7555535233938922541, guid: d4969c23583fe1340a6ebf1d09e5dd9c, type: 3}
+  m_PrefabInstance: {fileID: 596052780}
+  m_PrefabAsset: {fileID: 0}
+--- !u!114 &596052782
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 596052781}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: fd9f82377aeb9704193bd866d119aaa5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: ByteDance.PICO.XR::ByteDance.PICO.XR.PXR_Manager
+  screenFade: 0
+  eyeTracking: 0
+  trackingMode: -1
+  sharpeningMode: 0
+  sharpeningEnhance: 0
+  faceTracking: 0
+  lipsyncTracking: 0
+  lateLatching: 0
+  latelatchingDebug: 0
+  bodyTracking: 0
+  foveationLevel: -1
+  adaptiveResolution: 0
+  eyeFoveationLevel: -1
+  foveatedRenderingMode: 0
+  openMRC: 1
+  foregroundLayerMask:
+    serializedVersion: 2
+    m_Bits: 4294967295
+  backgroundLayerMask:
+    serializedVersion: 2
+    m_Bits: 4294967295
+  backgroundCamObj: {fileID: 0}
+  foregroundCamObj: {fileID: 0}
+  mrcBackgroundRT: {fileID: 0}
+  mrcForegroundRT: {fileID: 0}
+  adaptiveResolutionPowerSetting: 1
+  minEyeTextureScale: 0.7
+  maxEyeTextureScale: 1.26
+  enableSuperResolution: 0
+  useRecommendedAntiAliasingLevel: 1
+  usePremultipliedAlpha: 0
+  useLayerBlend: 0
+  srcColor: 1
+  dstColor: 1
+  srcAlpha: 1
+  dstAlpha: 1
 --- !u!1 &603345893
 GameObject:
   m_ObjectHideFlags: 0
