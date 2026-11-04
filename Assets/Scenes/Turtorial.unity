@@ -2517,6 +2517,9 @@ PrefabInstance:
     - targetCorrespondingSourceObject: {fileID: 7555535233938922541, guid: d4969c23583fe1340a6ebf1d09e5dd9c, type: 3}
       insertIndex: -1
       addedObject: {fileID: 596052782}
+    - targetCorrespondingSourceObject: {fileID: 7555535233938922541, guid: d4969c23583fe1340a6ebf1d09e5dd9c, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 596052783}
     - targetCorrespondingSourceObject: {fileID: 6991866030014058489, guid: d4969c23583fe1340a6ebf1d09e5dd9c, type: 3}
       insertIndex: -1
       addedObject: {fileID: 419465880}
@@ -2577,12 +2580,25 @@ MonoBehaviour:
   maxEyeTextureScale: 1.26
   enableSuperResolution: 0
   useRecommendedAntiAliasingLevel: 1
-  usePremultipliedAlpha: 0
+  usePremultipliedAlpha: 1
   useLayerBlend: 0
   srcColor: 1
   dstColor: 1
   srcAlpha: 1
   dstAlpha: 1
+--- !u!114 &596052783
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 596052781}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a36a18e8892a64e2b97bc1534dc9036f, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::PassthroughAdditiveAlphaFix
+  scanInterval: 0.25
 --- !u!1 &603345893
 GameObject:
   m_ObjectHideFlags: 0

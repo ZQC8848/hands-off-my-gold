@@ -52,7 +52,7 @@ Shader "Eric/URP_AdditiveFlow_HDR"
 
         Pass
         {
-            Blend One One
+            Blend One One, Zero One  // PICO passthrough: keep dst alpha so the glow does not hide the real world
             ZWrite Off
             Cull Off
 

@@ -213,6 +213,7 @@ public class MagicManager : MonoBehaviour
         foreach (var spell in _spells)
         {
             if (spell == null) continue;
+            if (PassthroughCamera.IsActive && !spell.AvailableInMR) continue;
 
             bool fired = spell.IsTwoHanded
                 ? TryActivateTwoHand(spell)

@@ -144,7 +144,7 @@ MR 层      MR Rig：VST 透视、只写深度的遮挡网格、墙面破洞（s
 2. **特效性能**（笔记第 1 节）：
    - **瞬时卡顿**：加载阶段用 `ShaderVariantCollection.WarmUp()` 预热；法术特效全部改用对象池复用，替换掉 `Runner.Spawn` 加 `AutoDestroy`。
    - **持续掉帧**：逐个特效降级，包括减少粒子数和尺寸、去掉 soft particles 和扭曲、删除粒子光源、贴图改成 ASTC、shader 换成 URP Particles Unlit 加法混合。
-   - **测量**：用 Metrics HUD 和 `pico-cli` 的 profiler 逐个法术记录 GPU/CPU 帧时间、首次释放卡顿和 GC，写进 `Docs/Perf-Baseline.md`；必要时用 RenderDoc for PICO 抓帧。
+   - **测量**：用 Metrics HUD 和 `pico-cli` 的 profiler 逐个法术记录 GPU/CPU 帧时间、首次释放卡顿和 GC，写进 `Docs/PicoSwan-Perf-Optimization.md`（2026-11-03 已有第一轮真机基线和优化方案）；必要时用 RenderDoc for PICO 抓帧。
    - Swan 是双 4K 屏，填充率压力大。可以依次尝试 Render Scale、FFR 或 ETFR、Super Resolution。
 3. **性能 HUD**：屏幕上显示帧时间、draw call 和粒子数，供后续各阶段使用（Vibe Lab 总览"性能工具"）。
 
@@ -169,10 +169,23 @@ MR 层      MR Rig：VST 透视、只写深度的遮挡网格、墙面破洞（s
 2. **墙外世界**：每面墙外侧放一个风格化的暗黑森林。
 3. **破洞**：在墙面上用 stencil 写入洞形遮罩，只有洞里显示墙外世界；洞边缘加一圈参差的破口 mesh。洞的位置和大小由法术命中点决定。
 4. **风格化碎块**：拿不到相机画面，所以碎块不追求和真实墙面同色，而是做成发光的魔法碎片。
-5. **家具遮挡**：用只写深度（`ColorMask 0`）的 shader 渲染房间网格。
-6. **开场序列**：墙上出现裂纹、传来砸墙声、精灵破墙而入。这也是宣传片的第一个镜头。
-7. **墙洞即出生点**；**墙后潜伏的精灵**：墙上只显示影子或剪影，配方位声音提示，玩家用 Beam 或 Blast 轰开墙才能打到它。
-8. **退路**：没有场景数据时，在边界处生成虚拟墙；或者直接进 VR 竞技场。
+5. **静态遮挡（洞前面的真实物体要挡住洞）**：只扫描一次房间，不做持续更新。用只写深度（`ColorMask 0`）的 shader 先画一遍房间网格，网格来源有三种（2026-11-03 讨论，**待定**）：
+
+   | 方案 | 做法 | 主要代价 |
+   |---|---|---|
+   | A. Box3D 合并 | 家具盒子加墙、地板、天花板，用 `Mesh.CombineMeshes` 合成一个网格 | 盒子是实心的：桌子底下、椅子腿之间的空隙也会挡住精灵和墙洞；没有杂物 |
+   | B. 空间网格快照 | 启动时调用一次 `QueryMeshAnchorAsync`，合成一个静态网格，然后停掉网格子系统 | 覆盖范围受系统扫描程度限制（文档称约 5 m）；墙、天花板、地板的三角形要按顶点语义标签剔掉，否则会挡住洞 |
+   | **C. 结合（倾向）** | 遮挡用 B，玩法（寻路、碰撞、水晶摆放）用 Box3D | 维护两套数据 |
+
+   倾向 C 的依据：P2 中 app 启动几秒就拿到 66 块网格（约 8.3k 三角形），当时并没有重新扫描，说明系统缓存着已扫描的房间网格，取一次就够。未核实：5 m 的覆盖范围在这个约 8 × 13 m 的房间里是否成立；按标签剔除墙面三角形的精度够不够。
+6. **真实的手（像 Vision Pro 一样抠出真手，不显示虚拟手模型）**：
+   - **已核实（2026-11-03）**：PICO 把这个能力叫 **Upper limb visibility**，`UpperLimbRenderMode`（Default / Visible / Hidden），会实时分割出手臂和手持物体。但它**只在 Spatial SDK（Kotlin）的 Stage 里提供**（本地文档 `spatial-sdk_content-layout-and-presentation_upper-limb-visibility.md`）。Unity SDK 6.1.1 的源码和文档里都没有这个功能。Swan 实测：PICO XR 模式下的 Turtorial 显示的是**虚拟手模型**，系统不会自动给 XR 应用套用真手。
+   - **待试验**：在 Unity 打包时手动往 manifest 里加 `<meta-data android:name="pico.spatial.stage.upperlimb" android:value="1" />`（Spatial SDK 的 Stage 用的就是这个键，1 = 显示上肢），看系统会不会对 PICO XR 应用生效。文档没写这种用法，结果可能是生效，也可能被忽略。
+   - **试验失败时的退路**：用 PICO Hands 的手部网格，放大约 5%，以最高优先级只写深度，让手后面的虚拟内容画不出来，透视里的真手就会露出来。局限是前臂和袖子不在网格里；追踪丢失时网格会消失；需要同时隐藏本地玩家的虚拟手模型。
+   - 同时在 DevRel office hours 上问：Unity 什么时候开放 Upper limb visibility。
+7. **开场序列**：墙上出现裂纹、传来砸墙声、精灵破墙而入。这也是宣传片的第一个镜头。
+8. **墙洞即出生点**；**墙后潜伏的精灵**：墙上只显示影子或剪影，配方位声音提示，玩家用 Beam 或 Blast 轰开墙才能打到它。
+9. **退路**：没有场景数据时，在边界处生成虚拟墙；或者直接进 VR 竞技场。
 
 **验收：** 在一个真实房间里完整打一局：开场破墙、精灵从墙洞进来、绕开家具、被家具挡住时看不见、轰开墙把潜伏精灵打出来。
 
@@ -208,6 +221,7 @@ Boss 战、更多元素和敌人、以 PICO 空间音频播放法术音效（`PI
 | 透明特效把透视"打穿" | MR 下特效周围出现黑边或闪烁 | P2 就用 PixPlays 特效测试；P4 换成 URP Particles Unlit 时一并修 |
 | Swan 的像素量导致 GPU 超预算 | 掉帧，拿不到 5★ | P4 的分级手段；同屏敌人加特效的预算在 P5 实测 |
 | Fusion `GameMode.Single` 行为和预期不同 | 单人版仍依赖网络 | 把生成和伤害抽到接口后面 |
+| Unity 没有开放 Upper limb visibility，手动加的 manifest 键也不生效 | 打墙时手被洞里的竞技场盖住，看起来像手伸进了墙里 | 退回手部网格只写深度（P6 第 6 项）；同时向 DevRel 要 Unity 接口 |
 | PICO SDK 跟踪的是 `#main` 分支 | 上游更新可能悄悄带进破坏性改动 | 稳定后固定到具体 commit |
 | AI Assistant 2.17.0-pre.1 是预览版 | 编辑器里的 MCP 不稳定 | 只影响开发工具，不影响 APK；出问题时重启编辑器 |
 | 素材授权 | 上架或开源时违规 | PixPlays 确认是谁的账号买的、是否允许商业发布；Character Pack 不进公开仓库 |
@@ -218,6 +232,8 @@ Boss 战、更多元素和敌人、以 PICO 空间音频播放法术音效（`PI
 2. **Swan 规格**：原生刷新率、是否有眼动（决定能否用 ETFR），以及试用是否附带 NDA。
 3. **平台能力**：P2 要回答的问题，也可以在 office hours 问 DevRel：墙和房间数据、是否必须先扫描房间、透视挖洞用 stencil 还是 alpha、手部追踪的范围。
 4. **非技术**：和 Weibo Xu 商量参与方式、署名和奖金分配；确认 PixPlays 的授权。
+5. **静态遮挡用哪种网格**：Box3D 合并、空间网格快照，还是两者结合（P6 第 5 项，目前倾向结合）。
+6. **问 DevRel**：Unity 什么时候开放 Upper limb visibility；`pico.spatial.stage.upperlimb` 这个 manifest 键对 PICO XR 应用是否有效。
 
 ## 7. 时间线
 
@@ -233,3 +249,5 @@ Boss 战、更多元素和敌人、以 PICO 空间音频播放法术音效（`PI
 |---|---|
 | 2026-10-26 | 从 `1db68b1c` 切出分支。安装 PICO CLI 0.6.1，用 local scope 配置 Claude Code。安装 PICO SDK 6.1.1 等包，补上 init 漏掉的 USD fork，切到 Android；`unity-mcp` 已能列出 62 个工具（其中 10 个 `pico_xr_*`）。提交 `52983023` |
 | 2026-10-26 | Swan 已到手。打开 USB 调试后 adb 连通：序列号 `PB311XHGKC220161G`，model `B3110`，product/device `swan`，PICO OS 6.2.0（Android 16，API 36），arm64-v8a，屏幕 4160×2176（合并后的双眼） |
+| 2026-11-03 | 10-27 的 MR 破墙代码和 `.ai/` 文档都没有提交，已经丢弃（备份在本地 stash `4bb5eba6`）。讨论了 P6 的两个问题：①静态遮挡的网格来源（Box3D 合并、空间网格快照或两者结合，待定）；②真实的手：PICO 的 Upper limb visibility 只在 Spatial SDK 里提供；Swan 实测 Turtorial 显示的是虚拟手模型；计划试验手动在 manifest 里加 upperlimb 键 |
+| 2026-11-03 | 第一次真机性能测试（16 个特效，Dev build）：Beam 和 Shield 是 GPU 瓶颈（FireBeam 的 GPU 时间 57ms，空闲时 6.2ms）；NetworkRig 上有两个 MagicManager，导致每次施法触发两次；首次施放卡顿来自 Vulkan 管线编译（19 次，最长 47ms）。数据、分析和方案见 `Docs/PicoSwan-Perf-Optimization.md`，脚本在 `Tools/perf/` |

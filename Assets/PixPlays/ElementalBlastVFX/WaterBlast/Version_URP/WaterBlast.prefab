@@ -288,8 +288,8 @@ ParticleSystem:
     startSize:
       serializedVersion: 2
       minMaxState: 3
-      scalar: 1.6
-      minScalar: 1.5
+      scalar: 1.12
+      minScalar: 1.05
       maxCurve:
         serializedVersion: 2
         m_Curve:
@@ -981,7 +981,7 @@ ParticleSystem:
       countCurve:
         serializedVersion: 2
         minMaxState: 0
-        scalar: 10
+        scalar: 4
         minScalar: 30
         maxCurve:
           serializedVersion: 2
@@ -5274,8 +5274,8 @@ ParticleSystem:
     startSize:
       serializedVersion: 2
       minMaxState: 3
-      scalar: 0.7
-      minScalar: 0.4
+      scalar: 0.56
+      minScalar: 0.32000002
       maxCurve:
         serializedVersion: 2
         m_Curve:
@@ -5967,7 +5967,7 @@ ParticleSystem:
       countCurve:
         serializedVersion: 2
         minMaxState: 0
-        scalar: 20
+        scalar: 7
         minScalar: 30
         maxCurve:
           serializedVersion: 2
@@ -10177,8 +10177,8 @@ ParticleSystem:
     startSize:
       serializedVersion: 2
       minMaxState: 3
-      scalar: 0.7
-      minScalar: 0.4
+      scalar: 0.56
+      minScalar: 0.32000002
       maxCurve:
         serializedVersion: 2
         m_Curve:
@@ -10870,7 +10870,7 @@ ParticleSystem:
       countCurve:
         serializedVersion: 2
         minMaxState: 0
-        scalar: 20
+        scalar: 7
         minScalar: 30
         maxCurve:
           serializedVersion: 2
@@ -19974,8 +19974,8 @@ ParticleSystem:
     startSize:
       serializedVersion: 2
       minMaxState: 3
-      scalar: 0.8
-      minScalar: 0.4
+      scalar: 0.64000005
+      minScalar: 0.32000002
       maxCurve:
         serializedVersion: 2
         m_Curve:
@@ -20667,7 +20667,7 @@ ParticleSystem:
       countCurve:
         serializedVersion: 2
         minMaxState: 0
-        scalar: 40
+        scalar: 14
         minScalar: 30
         maxCurve:
           serializedVersion: 2
@@ -40209,7 +40209,7 @@ ParticleSystem:
       countCurve:
         serializedVersion: 2
         minMaxState: 0
-        scalar: 20
+        scalar: 8
         minScalar: 30
         maxCurve:
           serializedVersion: 2
@@ -44572,8 +44572,8 @@ ParticleSystem:
     startSize:
       serializedVersion: 2
       minMaxState: 3
-      scalar: 1
-      minScalar: 0.8
+      scalar: 0.8
+      minScalar: 0.64000005
       maxCurve:
         serializedVersion: 2
         m_Curve:
@@ -45265,7 +45265,7 @@ ParticleSystem:
       countCurve:
         serializedVersion: 2
         minMaxState: 0
-        scalar: 7
+        scalar: 3
         minScalar: 30
         maxCurve:
           serializedVersion: 2
@@ -50049,7 +50049,7 @@ ParticleSystem:
     rateOverTime:
       serializedVersion: 2
       minMaxState: 0
-      scalar: 30
+      scalar: 12
       minScalar: 10
       maxCurve:
         serializedVersion: 2
@@ -54995,7 +54995,7 @@ ParticleSystem:
       countCurve:
         serializedVersion: 2
         minMaxState: 0
-        scalar: 20
+        scalar: 8
         minScalar: 30
         maxCurve:
           serializedVersion: 2
@@ -59286,8 +59286,8 @@ ParticleSystem:
     startSize:
       serializedVersion: 2
       minMaxState: 3
-      scalar: 0.8
-      minScalar: 0.4
+      scalar: 0.64000005
+      minScalar: 0.32000002
       maxCurve:
         serializedVersion: 2
         m_Curve:
@@ -59979,7 +59979,7 @@ ParticleSystem:
       countCurve:
         serializedVersion: 2
         minMaxState: 0
-        scalar: 40
+        scalar: 14
         minScalar: 30
         maxCurve:
           serializedVersion: 2

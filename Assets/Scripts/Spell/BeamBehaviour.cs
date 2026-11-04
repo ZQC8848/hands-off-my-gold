@@ -13,6 +13,8 @@ public class BeamBehaviour : SpellBehaviour
 {
     [Header("触发参数")]
     [SerializeField] float maxBeamDistance = 15f;
+    [Tooltip("光束起点沿发射方向前移的距离（米）。起点特效离开眼前，减少 VR 里的满屏 overdraw。")]
+    [SerializeField] float sourceForwardOffset = 0.3f;
 
     [Header("冷却")]
     [SerializeField] float cooldownDuration = 3f;
@@ -91,12 +93,12 @@ public class BeamBehaviour : SpellBehaviour
         Vector3 forward  = (leftPalm.forward + rightPalm.forward).normalized;
         if (forward == Vector3.zero) forward = Vector3.forward;
 
-        source = midpoint;
+        source = midpoint + forward * sourceForwardOffset;
 
-        if (Physics.Raycast(midpoint, forward, out RaycastHit hit, maxBeamDistance))
+        if (Physics.Raycast(source, forward, out RaycastHit hit, maxBeamDistance))
             target = hit.point;
         else
-            target = midpoint + forward * maxBeamDistance;
+            target = source + forward * maxBeamDistance;
 
         return true;
     }

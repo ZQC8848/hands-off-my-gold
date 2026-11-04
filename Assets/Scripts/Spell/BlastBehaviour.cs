@@ -25,6 +25,8 @@ public class BlastBehaviour : SpellBehaviour
 
     [Header("触发参数")]
     [SerializeField] float blastDistance   = 2f;
+    [Tooltip("不落地的 Blast（火、风）起点沿施法方向前移的距离（米），让爆发离开眼前，减少 VR 里的满屏 overdraw。")]
+    [SerializeField] float palmForwardOffset = 0.4f;
     [SerializeField] float groundRayLength = 10f;
 
     [Header("触发约束（宽容度）")]
@@ -51,6 +53,7 @@ public class BlastBehaviour : SpellBehaviour
 
         bool    spawnOnGround = GetConfig(trailResult.element)?.isSpawnOnGround ?? false;
         Vector3 source        = GetSpawnPosition(palm, spawnOnGround);
+        if (!spawnOnGround) source += blastDir * palmForwardOffset;
         Vector3 target        = source + blastDir * blastDistance;
 
         FireEffects(new SpellPayload

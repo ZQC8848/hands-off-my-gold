@@ -25,6 +25,9 @@ public class ShieldBehaviour : SpellBehaviour
     public override HandPose     LeftTriggerPose  => HandPose.Fist;
     public override HandPose     RightTriggerPose => HandPose.Fist;
 
+    // MR 模式下关闭：护盾是包住玩家的球，相机在球里，满屏 overdraw 太重（WindShield 实测 16ms）
+    public override bool         AvailableInMR    => false;
+
     // ── 内部状态 ──────────────────────────────────────────────────────
 
     bool _isActive;

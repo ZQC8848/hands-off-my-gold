@@ -25,6 +25,9 @@ public abstract class SpellBehaviour : MonoBehaviour
     public abstract MagicElement RequiredElement { get; }
     public virtual  bool         IsTwoHanded     => false;
 
+    /// <summary>MR（passthrough）模式下是否可用。为 false 时 MagicManager 不触发它，SpellVfxWarmup 也不预热它的特效。</summary>
+    public virtual  bool         AvailableInMR   => true;
+
     // ── 单手激活条件 ──────────────────────────────────────────────
 
     public virtual HandPose TriggerPose => HandPose.None;

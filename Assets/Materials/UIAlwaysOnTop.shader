@@ -36,7 +36,7 @@ Shader "UI/AlwaysOnTop"
         Lighting Off
         ZWrite Off
         ZTest Always
-        Blend SrcAlpha OneMinusSrcAlpha
+        Blend SrcAlpha OneMinusSrcAlpha, One OneMinusSrcAlpha  // correct coverage alpha for the PICO passthrough compositor
         ColorMask [_ColorMask]
 
         Pass
