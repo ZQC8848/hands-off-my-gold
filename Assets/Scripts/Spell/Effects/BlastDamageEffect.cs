@@ -16,6 +16,7 @@ public class BlastDamageEffect : MonoBehaviour, ISpellEffect
     {
         var casterPlayer = CombatTargeting.GetCasterPlayer(payload.HandInput);
         var reportedTargets = new HashSet<NetworkObject>();
+        var damagedLocal    = new HashSet<ISpellDamageable>();
 
         var hits = Physics.OverlapSphere(
             payload.Source,
@@ -27,6 +28,7 @@ public class BlastDamageEffect : MonoBehaviour, ISpellEffect
         {
             CombatTargeting.TryReportHit(hit, casterPlayer, damage, reportedTargets);
             hit.GetComponentInParent<NPCDummy>()?.TakeDamage(damage);
+            CombatTargeting.TryDamageLocal(hit, damage, hit.ClosestPoint(payload.Source), damagedLocal);
         }
     }
 

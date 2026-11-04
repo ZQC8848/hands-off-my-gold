@@ -42,6 +42,20 @@ public static class CombatTargeting
         return true;
     }
 
+    /// <summary>
+    /// 对非玩家的可受击物体（ISpellDamageable，例如破墙）结算伤害。本地执行，不经过网络。
+    /// <paramref name="damaged"/> 用来避免一次范围判定里同一个物体的多个碰撞体重复扣血。
+    /// </summary>
+    public static bool TryDamageLocal(Collider collider, int damage, Vector3 point, HashSet<ISpellDamageable> damaged = null)
+    {
+        if (collider == null) return false;
+        var target = collider.GetComponentInParent<ISpellDamageable>();
+        if (target == null) return false;
+        if (damaged != null && !damaged.Add(target)) return false;
+        target.TakeSpellDamage(damage, point);
+        return true;
+    }
+
     static NetworkObject GetNetworkObject(MyNetworkPlayer player)
     {
         if (player == null) return null;

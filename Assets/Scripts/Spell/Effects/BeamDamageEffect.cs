@@ -45,6 +45,7 @@ public class BeamDamageEffect : MonoBehaviour, ISpellEffect
         _nextDamageTime = Time.time + Mathf.Max(0.01f, tickInterval);
 
         var reportedTargets = new HashSet<NetworkObject>();
+        var damagedLocal    = new HashSet<ISpellDamageable>();
         float radius = Mathf.Max(0.01f, beamRadius);
         Vector3 delta = target - source;
 
@@ -67,6 +68,7 @@ public class BeamDamageEffect : MonoBehaviour, ISpellEffect
         {
             CombatTargeting.TryReportHit(hit.collider, _casterPlayer, damagePerTick, reportedTargets);
             hit.collider.GetComponentInParent<NPCDummy>()?.TakeDamage(damagePerTick);
+            CombatTargeting.TryDamageLocal(hit.collider, damagePerTick, hit.distance > 0f ? hit.point : source, damagedLocal);
         }
     }
 }

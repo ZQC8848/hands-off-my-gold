@@ -41,6 +41,16 @@
       },
       "hash": "75699354718f13fc9cb7c0a756bb4508913b7acd"
     },
+    "com.dgreenheck.openfracture": {
+      "version": "https://github.com/dgreenheck/OpenFracture.git#6d0ddff64173193f024638c2de2dbeb8a2525965",
+      "depth": 0,
+      "source": "git",
+      "dependencies": {
+        "com.unity.test-framework": "1.1.30",
+        "com.unity.testtools.codecoverage": "1.0.1"
+      },
+      "hash": "6d0ddff64173193f024638c2de2dbeb8a2525965"
+    },
     "com.plattar.unitygltf": {
       "version": "https://github.com/Pico-Developer/gltf-exporter.git?path=package/com.plattar.unitygltf#master",
       "depth": 0,

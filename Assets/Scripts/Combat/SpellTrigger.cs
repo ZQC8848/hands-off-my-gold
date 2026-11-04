@@ -143,7 +143,14 @@ public class SpellTrigger : MonoBehaviour
     {
         if (_hasHit) return false;
 
-        if (!CombatTargeting.TryGetDamageTarget(other, _casterPlayer, out var netObj)) return false;
+        if (!CombatTargeting.TryGetDamageTarget(other, _casterPlayer, out var netObj))
+        {
+            // 不是玩家：可受击的场景物体（破墙等）同样算命中，弹体就此消失
+            if (!CombatTargeting.TryDamageLocal(other, _damage, other.ClosestPoint(transform.position))) return false;
+            _hasHit = true;
+            Destroy(gameObject);
+            return true;
+        }
 
         _hasHit = true;
         CombatManager.ReportHit(netObj, _damage);
