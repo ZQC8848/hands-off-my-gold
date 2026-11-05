@@ -18,6 +18,11 @@ namespace PixPlays.ElementalVFX
         [SerializeField] float _FlyCurveStrength;
         [SerializeField] float _ProjectileFlyDelay;
         [SerializeField] float _ProjectileDeactivateDelay;
+
+        /// <summary>CallMeMerlin：弹体出发前的等待时间（秒）。伤害触发体用它和视觉对齐。</summary>
+        public float FlyDelay => _ProjectileFlyDelay;
+        /// <summary>CallMeMerlin：弹体从起点飞到终点的时间（秒，_FlySpeed 实际是时长，和距离无关）。</summary>
+        public float FlyTime => _FlySpeed;
         public override void Play(VfxData data)
         {
             base.Play(data);

@@ -45,7 +45,8 @@ public class ProjectileBehaviour : SpellBehaviour
     Vector3 GetTarget(Transform indexTip)
     {
         Ray ray = new Ray(indexTip.position, indexTip.forward);
-        if (Physics.Raycast(ray, out RaycastHit hit, maxDistance))
+        // 只瞄准法术能打的东西（墙、天花板、目标），不停在地板、掉落碎块或竞技场上。
+        if (Physics.Raycast(ray, out RaycastHit hit, maxDistance, SpellLayers.SpellHitMask))
             return hit.point;
 
         return indexTip.position + indexTip.forward * maxDistance;

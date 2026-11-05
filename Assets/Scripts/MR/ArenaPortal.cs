@@ -1,0 +1,110 @@
+using UnityEngine;
+
+/// <summary>
+/// 把 DemoXRHands 的竞技场（NewLevel）和天空球摆在真实房间周围，只从墙和天花板的洞里露出来。
+/// 竞技场原点（DemoXRHands 里玩家站的位置）对准房间地板中心，原点周围约 14 m 半径是空地，房间放在里面。
+///
+/// 竞技场在 Arena 层上，URP 渲染器的常规绘制排除了这一层，再由两个 Render Objects（ArenaOpaque、
+/// ArenaTransparent）只在 stencil = 1 的地方画它。BreakableWall 背面的洞口遮罩写 stencil，完好碎块写深度挡住它，
+/// 所以竞技场只出现在洞里。第一次打出洞之前竞技场保持未激活（没有 draw call，也没有碰撞体）。
+///
+/// 改写自 2026-10-27 的 ArenaPortal（当时洞口用 stencil 遮罩直接挖洞，现在改成碎块深度遮挡）。
+/// </summary>
+public class ArenaPortal : MonoBehaviour
+{
+    public GameObject arenaRoot;
+    public string arenaLayer = "Arena";
+    [Tooltip("竞技场坐标里要对准真实房间地板中心的点。")]
+    public Vector3 arenaCenter = Vector3.zero;
+
+    [Tooltip("竞技场里落在房间占地范围内（外扩这么多米）、且高出地板的物体会被隐藏，否则它们会挡在真实墙前面。")]
+    public float roomMargin = 0.3f;
+
+    int _layer;
+    bool _placed;
+    RoomWalls.RoomInfo _room;
+
+    void Awake()
+    {
+        _layer = LayerMask.NameToLayer(arenaLayer);
+        if (_layer < 0)
+            Debug.LogError($"[ArenaPortal] 缺少 '{arenaLayer}' 层");
+        arenaRoot.SetActive(false);
+        RoomWalls.RoomReady += OnRoomReady;
+        BreakableWall.FirstBreach += OnFirstBreach;
+    }
+
+    void OnDestroy()
+    {
+        RoomWalls.RoomReady -= OnRoomReady;
+        BreakableWall.FirstBreach -= OnFirstBreach;
+    }
+
+    void OnRoomReady(RoomWalls.RoomInfo room)
+    {
+        // 按房间最长的墙对齐，这样每次启动竞技场的朝向都一样（tracking 原点每次不同）。
+        var yaw = Quaternion.LookRotation(room.LongestWallAlong, Vector3.up);
+        arenaRoot.transform.rotation = yaw;
+        arenaRoot.transform.position = room.FloorCenter - yaw * arenaCenter;
+        _placed = true;
+        _room = room;
+        Debug.Log($"[ArenaPortal] 竞技场放在 {arenaRoot.transform.position:F2}，朝向 {yaw.eulerAngles.y:F0}°");
+    }
+
+    void OnFirstBreach(BreakableWall wall)
+    {
+        if (!_placed && !Application.isEditor)
+            Debug.LogWarning("[ArenaPortal] 房间还没就绪就破洞了，竞技场保持场景里的位置");
+        float t0 = Time.realtimeSinceStartup;
+        arenaRoot.SetActive(true);
+        // Photon 的 LayerSetter 之类的组件会在 Awake（激活时）改层，所以激活后再统一设一次。
+        if (_layer >= 0)
+            SetLayerRecursively(arenaRoot.transform, _layer);
+        if (_placed)
+            HideInsideRoom();
+        // 竞技场只用来看：碰撞体全部关掉，法术和碎块都不会碰到它。
+        int disabled = 0;
+        foreach (var c in arenaRoot.GetComponentsInChildren<Collider>())
+            if (c.enabled) { c.enabled = false; disabled++; }
+        Debug.Log($"[ArenaPortal] 关闭竞技场碰撞体 {disabled} 个");
+        Debug.Log($"[ArenaPortal] {wall.name} 第一次破洞，激活竞技场，用时 {(Time.realtimeSinceStartup - t0) * 1000f:F0} ms");
+    }
+
+    /// <summary>
+    /// 竞技场只用 stencil 限定在墙的屏幕范围内，比墙更靠近相机的竞技场物体（落在真实房间里的柱子、墙）
+    /// 照样会画出来，挡在真实墙前面。所以把占地落在房间内、又高出地板的渲染器关掉；地面这类低于地板的保留。
+    /// </summary>
+    void HideInsideRoom()
+    {
+        var inv = Quaternion.Inverse(Quaternion.LookRotation(_room.LongestWallAlong, Vector3.up));
+        var rect = _room.Footprint;
+        rect.xMin -= roomMargin; rect.yMin -= roomMargin; rect.xMax += roomMargin; rect.yMax += roomMargin;
+        int hiddenRenderers = 0;
+
+        bool Inside(Bounds b)
+        {
+            if (b.min.y <= _room.FloorY + 0.05f)
+                return false; // 地面
+            float minX = float.MaxValue, minZ = float.MaxValue, maxX = float.MinValue, maxZ = float.MinValue;
+            for (int i = 0; i < 4; i++)
+            {
+                var corner = new Vector3(i % 2 == 0 ? b.min.x : b.max.x, 0f, i < 2 ? b.min.z : b.max.z);
+                var local = inv * (corner - _room.FloorCenter);
+                minX = Mathf.Min(minX, local.x); maxX = Mathf.Max(maxX, local.x);
+                minZ = Mathf.Min(minZ, local.z); maxZ = Mathf.Max(maxZ, local.z);
+            }
+            return Rect.MinMaxRect(minX, minZ, maxX, maxZ).Overlaps(rect);
+        }
+
+        foreach (var r in arenaRoot.GetComponentsInChildren<Renderer>())
+            if (r.gameObject.name != "SkyDome" && Inside(r.bounds)) { r.enabled = false; hiddenRenderers++; }
+        Debug.Log($"[ArenaPortal] 隐藏房间范围内的竞技场物体：渲染器 {hiddenRenderers}");
+    }
+
+    static void SetLayerRecursively(Transform t, int layer)
+    {
+        t.gameObject.layer = layer;
+        foreach (Transform child in t)
+            SetLayerRecursively(child, layer);
+    }
+}

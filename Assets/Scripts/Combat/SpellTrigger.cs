@@ -16,9 +16,11 @@ public class SpellTrigger : MonoBehaviour
 
     float _travelDuration;
     float _startTime;
+    float _startDelay;
     float _radius;
 
     int _damage;
+    WallDamageProfile _wallDamage;
     MyNetworkPlayer _casterPlayer;
     bool _hasHit;
     Rigidbody _rb;
@@ -32,13 +34,16 @@ public class SpellTrigger : MonoBehaviour
     /// <param name="damage">命中伤害值</param>
     /// <param name="casterPlayer">施法者玩家，用于避免打到自己</param>
     /// <param name="colliderRadius">SphereCollider 半径</param>
+    /// <param name="wallDamage">命中墙这类场景物体时的面积伤害</param>
     public static SpellTrigger CreateProjectile(
         Vector3 source,
         Vector3 target,
         float travelDuration,
         int damage,
         MyNetworkPlayer casterPlayer,
-        float colliderRadius = 0.15f)
+        WallDamageProfile wallDamage,
+        float colliderRadius = 0.15f,
+        float startDelay = 0f)
     {
         var go = new GameObject("ProjectileDamageTrigger");
         go.transform.position = source;
@@ -58,8 +63,11 @@ public class SpellTrigger : MonoBehaviour
         trigger._previousPosition = source;
         trigger._travelDuration = Mathf.Max(0.01f, travelDuration);
         trigger._startTime      = Time.time;
+        trigger._startDelay     = Mathf.Max(0f, startDelay);
+        col.enabled             = startDelay <= 0f; // 等待出发期间不在手边触发
         trigger._radius         = colliderRadius;
         trigger._damage         = damage;
+        trigger._wallDamage     = wallDamage;
         trigger._casterPlayer   = casterPlayer;
         trigger._rb             = rb;
 
@@ -75,9 +83,12 @@ public class SpellTrigger : MonoBehaviour
         Gizmos.DrawWireSphere(transform.position, col != null ? col.radius : 0.15f);
     }
 
+    SphereCollider _col;
+
     void Awake()
     {
         _rb = GetComponent<Rigidbody>();
+        _col = GetComponent<SphereCollider>();
     }
 
     // ── 每个物理步按飞行时间推进，并沿本步路径做 Sweep 命中检测 ───────────────
@@ -86,7 +97,9 @@ public class SpellTrigger : MonoBehaviour
     {
         if (_hasHit) return;
 
-        float elapsed = Time.time - _startTime;
+        float elapsed = Time.time - _startTime - _startDelay;
+        if (elapsed < 0f) return; // 和弹体特效一样先等待，再出发
+        if (!_col.enabled) _col.enabled = true;
         float t = Mathf.Clamp01(elapsed / _travelDuration);
         Vector3 nextPosition = Vector3.Lerp(_source, _target, t);
 
@@ -111,7 +124,7 @@ public class SpellTrigger : MonoBehaviour
         Vector3 delta = to - from;
         if (delta.sqrMagnitude <= 0.000001f)
         {
-            foreach (var col in Physics.OverlapSphere(to, _radius, ~0, QueryTriggerInteraction.Collide))
+            foreach (var col in Physics.OverlapSphere(to, _radius, SpellLayers.SpellHitMask, QueryTriggerInteraction.Collide))
             {
                 if (TryHit(col)) return;
             }
@@ -123,7 +136,7 @@ public class SpellTrigger : MonoBehaviour
             _radius,
             delta.normalized,
             delta.magnitude,
-            ~0,
+            SpellLayers.SpellHitMask,
             QueryTriggerInteraction.Collide);
 
         System.Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
@@ -136,7 +149,8 @@ public class SpellTrigger : MonoBehaviour
 
     void OnTriggerEnter(Collider other)
     {
-        TryHit(other);
+        if (SpellLayers.IsSpellHittable(other.gameObject))
+            TryHit(other);
     }
 
     bool TryHit(Collider other)
@@ -146,7 +160,8 @@ public class SpellTrigger : MonoBehaviour
         if (!CombatTargeting.TryGetDamageTarget(other, _casterPlayer, out var netObj))
         {
             // 不是玩家：可受击的场景物体（破墙等）同样算命中，弹体就此消失
-            if (!CombatTargeting.TryDamageLocal(other, _damage, other.ClosestPoint(transform.position))) return false;
+            // 冲击中心取弹体在墙面上的最近点（弹体此时贴着或刚碰到墙）。
+            if (!CombatTargeting.TryDamageLocal(other, new SpellImpact(other.ClosestPoint(transform.position), _wallDamage))) return false;
             _hasHit = true;
             Destroy(gameObject);
             return true;

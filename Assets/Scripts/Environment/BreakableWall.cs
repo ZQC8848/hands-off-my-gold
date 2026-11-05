@@ -1,133 +1,639 @@
+using System;
 using System.Collections;
+using System.Collections.Generic;
 using UnityEngine;
+using Random = UnityEngine.Random;
 
 /// <summary>
-/// 可被法术打碎的墙（破墙原型，基于 OpenFracture）。
+/// 可被法术逐步打碎的墙：预切割成 Voronoi 碎块，命中后裂纹从命中点沿碎块边界蔓延，受力够了的碎块脱落。
 ///
-/// 血量耗尽时调用 OpenFracture 的 Fracture.CauseFracture() 把网格切成碎块，然后从命中点给碎块一个爆开的速度，
-/// 碎块在 fragmentLifetime 秒后缩小消失，避免场景里一直留着一堆刚体。
+/// 两种用法：
+/// - 编辑器原型：挂在一个缩放过的 Cube 上，Awake 时按网格尺寸自动搭建，实心灰色。
+/// - 真实墙（RoomWalls 运行时创建）：调用 <see cref="Build"/> 传入墙面矩形，overlay 模式下完好部分只写深度、
+///   颜色 alpha 为 0（透视里看到的就是真墙），只有裂纹叠加上去；碎块脱落后才换成灰色实心材质。
 ///
-/// OpenFracture 自带的触发方式在这里都不用：Keyboard 触发用的是旧 Input Manager，本项目只启用了 Input System，
-/// 会每帧报错；Collision/Trigger 触发要求 filterCollisionsByTag 为 true 才会生效，这里保持 false，
-/// 只由法术伤害通过 ISpellDamageable 驱动破碎。
+/// 墙面坐标：墙的局部 x-y 平面，单位米，原点在墙的左下角（UV2 和命中点都用这个坐标）。墙厚沿局部 +z，
+/// 正面（-z 那一面）朝玩家。
+///
+/// 预切割：种子在网格上，每格一个，格内偏移由整数哈希（PCG）算出。VoronoiCrackWall shader 用同一个哈希
+/// 算出同一组种子，所以画出的裂纹就是碎块的真实切缝，墙多大都可以。每个种子的 Voronoi 单元由墙面矩形依次
+/// 被它和周围 5x5 格种子的中垂线裁剪得到，再沿墙厚挤出成棱柱。
+///
+/// 伤害：每次冲击是一个高斯面积伤害（见 <see cref="SpellImpact"/>），碎块按冲击中心到它表面的 3D 距离受力，
+/// 累计受力超过 fragmentStrength 就脱落；打开 enableCollapse 时，剩下的碎块少于 collapseRemaining 会整面墙塌掉。墙没有总血量。
+/// 同一处重复命中主要加深裂纹（命中点附近的缝变宽），半径只稍微扩大。
+/// 脱落的碎块沿墙面法线朝远离施法者的一侧推出、抛起后落地，静止一段时间再缩小消失。
+///
+/// 洞后面：holeMaskMaterial 不为空时，墙背面放一块写 stencil 的遮罩，ArenaPortal 的竞技场只在 stencil 区域里画，
+/// 完好的碎块写了深度会挡住它，所以竞技场只从洞里露出来。
 /// </summary>
-[RequireComponent(typeof(Fracture))]
 public class BreakableWall : MonoBehaviour, ISpellDamageable
 {
-    [Header("血量")]
-    public int maxHealth = 60;
+    const int MaxHits = 16;
 
-    [Header("破碎")]
-    [Tooltip("切出的碎块数量。碎块都是带凸包碰撞体的刚体，数量直接决定物理和绘制开销。")]
-    public int fragmentCount = 16;
-    [Tooltip("异步切割：把切割计算分摊到多帧，避免破碎那一帧卡顿。")]
-    public bool asynchronous = true;
-    [Tooltip("切面材质，为空时沿用墙面材质。")]
+    /// <summary>任意一面墙第一次被打出洞时触发（ArenaPortal 用它激活竞技场）。</summary>
+    public static event Action<BreakableWall> FirstBreach;
+    static bool s_AnyBreach;
+
+    [Header("材质")]
+    [Tooltip("墙面材质（VoronoiCrackWall）。为空时用自身 MeshRenderer 的材质。")]
+    public Material crackMaterial;
+    [Tooltip("切面材质。")]
     public Material insideMaterial;
+    [Tooltip("写 stencil 的洞口遮罩材质，为空时不放遮罩（洞后面什么都不显示）。")]
+    public Material holeMaskMaterial;
+    [Tooltip("真实墙：完好部分透明（只写深度），只叠加裂纹；碎块脱落后换成实心灰色。")]
+    public bool overlayOnRealSurface;
+
+    [Header("预切割")]
+    [Tooltip("网格边长（米），每格一个 Voronoi 种子，约等于碎块大小。")]
+    public float cellSize = 0.45f;
+    [Tooltip("固定随机种子，同一个值每次切出同样的图案。")]
+    public int patternSeed = 1234;
+    [Tooltip("种子在格子内的抖动比例。0 是规则网格，1 是完全随机。")]
+    [Range(0f, 1f)] public float jitter = 0.85f;
+
+    [Header("受力")]
+    [Tooltip("碎块累计受力达到这个值就脱落。各法术对墙的伤害见它们的 WallDamageProfile（峰值伤害 + 高斯 σ）。")]
+    public float fragmentStrength = 25f;
+    [Tooltip("打掉足够多碎块后整面墙塌掉。关掉时墙只会被一块块打掉。")]
+    public bool enableCollapse = false;
+    [Tooltip("剩余碎块比例低于这个值时整面墙塌掉（enableCollapse 打开时才生效）。")]
+    [Range(0f, 1f)] public float collapseRemaining = 0.35f;
+
+    [Header("裂纹")]
+    [Tooltip("裂纹蔓延范围 = 冲击在墙面上的作用半径（2.5σ，冲击中心离墙越远越小）。打在已有裂纹上时，"
+             + "范围只在原有基础上再扩大这次作用半径的这个比例；伤害主要用来加深裂纹。")]
+    [Range(0f, 1f)] public float repeatHitGrowFraction = 0.15f;
+    public float crackMaxRadius = 2.5f;
+    [Tooltip("墙面上冲击点的伤害每点让裂纹加深多少。深度 0 是细缝，越深命中点附近的缝越宽。")]
+    public float crackDepthPerDamage = 0.03f;
+    public float crackMaxDepth = 2.5f;
+    [Tooltip("距离已有命中点小于这个值时，合并成同一处裂纹。")]
+    public float crackMergeDistance = 0.3f;
+    [Tooltip("裂纹半径扩大到目标值的速度（米/秒）。")]
+    public float crackSpreadSpeed = 2.5f;
+    [Tooltip("裂纹加深到目标值的速度（每秒）。")]
+    public float crackDeepenSpeed = 6f;
 
     [Header("碎块")]
-    [Tooltip("碎块从命中点向外飞散的速度（米/秒）。")]
-    public float burstSpeed = 3.5f;
-    public float fragmentLifetime = 4f;
+    [Tooltip("碎块脱落时沿墙面法线、朝远离施法者一侧的速度（米/秒）。")]
+    public float pushSpeed = 1.6f;
+    [Tooltip("脱落时额外向上的速度（米/秒），让碎块先抛起再落地。")]
+    public float upSpeed = 0.8f;
+    [Tooltip("沿墙面方向的随机散开速度（米/秒）。")]
+    public float scatterSpeed = 0.5f;
+    [Tooltip("落地静止后再停留多久才开始缩小（秒）。")]
+    public float restSeconds = 2f;
+    [Tooltip("一直没有静止下来时，最多存在多久（秒）。")]
+    public float maxLifetime = 8f;
     public float shrinkSeconds = 0.6f;
+    [Tooltip("密度（kg/m³），用来算碎块质量。")]
+    public float density = 1500f;
+    [Tooltip("墙底下没有碰撞体时（MR 里没有地板），自动在墙底高度放一块不可见的地板。")]
+    public bool createFloorIfMissing = true;
 
-    int _health;
-    bool _broken;
-    Vector3 _lastHitPoint;
-    Fracture _fracture;
-    float _fractureStart;
+    class Piece
+    {
+        public GameObject go;
+        public Renderer renderer;
+        public Vector2 seed; // 墙面坐标
+        public Collider collider;
+        public float stress;
+        public float volume;
+        public bool attached = true;
+    }
 
-    public int Health => _health;
-    public bool IsBroken => _broken;
+    readonly List<Piece> _pieces = new List<Piece>();
+    readonly Vector4[] _hitArray = new Vector4[MaxHits];
+    readonly float[] _hitTargetRadius = new float[MaxHits];
+    readonly float[] _hitTargetDepth = new float[MaxHits];
+    int _hitCount;
+    int _attachedCount;
+    bool _collapsed;
+    bool _built;
+    Vector3 _origin;          // 墙面坐标原点（墙的左下前角，局部坐标）
+    Material _attachedMaterial;
+    Material _detachedMaterial;
+
+    static readonly int WallHitsId = Shader.PropertyToID("_WallHits");
+    static readonly int WallHitCountId = Shader.PropertyToID("_WallHitCount");
+    static readonly int CellSizeId = Shader.PropertyToID("_CellSize");
+    static readonly int JitterId = Shader.PropertyToID("_Jitter");
+    static readonly int PatternSeedId = Shader.PropertyToID("_PatternSeed");
+    static readonly int OverlayId = Shader.PropertyToID("_Overlay");
+
+    public bool IsCollapsed => _collapsed;
+    public int PieceCount => _pieces.Count;
+    /// <summary>预切割时的墙体包围盒（墙的局部坐标）。</summary>
+    public Bounds LocalBounds { get; private set; }
 
     void Awake()
     {
-        _health = maxHealth;
-        _fracture = GetComponent<Fracture>();
-
-        // 墙本身不动，碎块由 OpenFracture 生成时自带非运动学刚体
-        var rb = GetComponent<Rigidbody>();
-        rb.isKinematic = true;
-
-        _fracture.triggerOptions ??= new TriggerOptions();
-        _fracture.triggerOptions.triggerType = TriggerType.Collision;
-        _fracture.triggerOptions.filterCollisionsByTag = false; // 关闭碰撞自动破碎，只由法术伤害触发
-
-        _fracture.fractureOptions ??= new FractureOptions();
-        _fracture.fractureOptions.fragmentCount = fragmentCount;
-        _fracture.fractureOptions.asynchronous = asynchronous;
-        _fracture.fractureOptions.insideMaterial = insideMaterial != null ? insideMaterial : GetComponent<MeshRenderer>().sharedMaterial;
-
-        _fracture.refractureOptions ??= new RefractureOptions();
-        _fracture.refractureOptions.enableRefracturing = false;
-
-        _fracture.callbackOptions ??= new CallbackOptions();
-        _fracture.callbackOptions.onCompleted ??= new UnityEngine.Events.UnityEvent();
-        _fracture.callbackOptions.onCompleted.AddListener(OnFractureCompleted);
-    }
-
-    public void TakeSpellDamage(int damage, Vector3 point)
-    {
-        if (_broken) return;
-        _health -= damage;
-        _lastHitPoint = point;
-        Debug.Log($"[BreakableWall] {name} 受到 {damage} 伤害，剩余 {_health}/{maxHealth}");
-        if (_health > 0) return;
-
-        _broken = true;
-        Debug.Log($"[BreakableWall] {name} 破碎，碎块 {fragmentCount} 个，异步={asynchronous}");
-        _fractureStart = Time.realtimeSinceStartup;
-        _fracture.CauseFracture();
-    }
-
-    void OnFractureCompleted()
-    {
-        // OpenFracture 把碎块放在与墙同级的 "<墙名>Fragments" 物体下
-        var root = FindFragmentRoot();
-        Debug.Log($"[BreakableWall] {name} 切割完成，用时 {(Time.realtimeSinceStartup - _fractureStart) * 1000f:F0} ms，碎块 {(root != null ? root.childCount : 0)} 个");
-        if (root == null)
-        {
-            Debug.LogWarning($"[BreakableWall] 找不到 {name}Fragments，碎块不会被清理");
+        // 编辑器原型：缩放过的 Cube。墙的缩放折算进尺寸后归一：墙面坐标就是米，碎块作为子物体不会被拉伸。
+        var mf = GetComponent<MeshFilter>();
+        if (mf == null || mf.sharedMesh == null)
             return;
-        }
+        var scale = transform.localScale;
+        transform.localScale = Vector3.one;
+        var src = mf.sharedMesh.bounds;
+        var bounds = new Bounds(Vector3.Scale(src.center, scale),
+            Vector3.Scale(src.size, new Vector3(Mathf.Abs(scale.x), Mathf.Abs(scale.y), Mathf.Abs(scale.z))));
+        var meshRenderer = GetComponent<MeshRenderer>();
+        if (crackMaterial == null && meshRenderer != null)
+            crackMaterial = meshRenderer.sharedMaterial;
+        Build(bounds);
 
-        foreach (var rb in root.GetComponentsInChildren<Rigidbody>())
-        {
-            var dir = rb.worldCenterOfMass - _lastHitPoint;
-            if (dir.sqrMagnitude < 0.0001f) dir = -transform.forward;
-            rb.linearVelocity = dir.normalized * burstSpeed + Random.insideUnitSphere * (burstSpeed * 0.3f);
-            rb.angularVelocity = Random.insideUnitSphere * 4f;
-        }
-
-        // 墙已经被 OpenFracture 设成 inactive，协程要挂在碎块根节点上
-        root.gameObject.AddComponent<FragmentCleanup>().Begin(fragmentLifetime, shrinkSeconds);
+        // 原来的整块墙不再渲染，也不再参与碰撞；命中都落在碎块上，再通过 GetComponentInParent 找到这里。
+        if (meshRenderer != null)
+            meshRenderer.enabled = false;
+        foreach (var c in GetComponents<Collider>())
+            c.enabled = false;
+        var rb = GetComponent<Rigidbody>();
+        if (rb != null)
+            rb.isKinematic = true;
     }
 
-    Transform FindFragmentRoot()
+    /// <summary>
+    /// 按墙的局部包围盒预切割。正面在 bounds.min.z（朝 -z），厚度沿 +z。只能调用一次。
+    /// </summary>
+    public void Build(Bounds bounds)
     {
-        string rootName = $"{name}Fragments";
-        if (transform.parent != null)
-            return transform.parent.Find(rootName);
-        var go = GameObject.Find(rootName);
-        return go != null ? go.transform : null;
+        if (_built)
+            return;
+        _built = true;
+        float t0 = Time.realtimeSinceStartup;
+        _origin = bounds.min;
+        LocalBounds = bounds;
+
+        _attachedMaterial = new Material(crackMaterial) { name = $"{crackMaterial.name} ({name}, attached)" };
+        _attachedMaterial.SetFloat(OverlayId, overlayOnRealSurface ? 1f : 0f);
+        _detachedMaterial = new Material(crackMaterial) { name = $"{crackMaterial.name} ({name}, detached)" };
+        _detachedMaterial.SetFloat(OverlayId, 0f);
+        foreach (var m in new[] { _attachedMaterial, _detachedMaterial })
+        {
+            m.SetFloat(CellSizeId, cellSize);
+            m.SetFloat(JitterId, jitter);
+            m.SetFloat(PatternSeedId, patternSeed);
+        }
+        ApplyCrackUniforms();
+        var inside = insideMaterial != null ? insideMaterial : _detachedMaterial;
+
+        Vector2 size = bounds.size;
+        int cols = Mathf.CeilToInt(size.x / cellSize), rows = Mathf.CeilToInt(size.y / cellSize);
+        // 墙外一圈格子的种子也可能"占"到墙内一小块，所以也要切，否则和 shader 的无限网格对不上。
+        for (int cy = -1; cy <= rows; cy++)
+        {
+            for (int cx = -1; cx <= cols; cx++)
+            {
+                var poly = VoronoiCell(cx, cy, size);
+                if (poly.Count < 3)
+                    continue;
+                var mesh = BuildPrism(poly, size, bounds.size.z, out var centroid2, out float area);
+                if (area < 1e-4f)
+                    continue;
+                mesh.name = $"WallFragment_{cx}_{cy}";
+
+                var go = new GameObject($"Fragment_{cx}_{cy}");
+                go.transform.SetParent(transform, false);
+                go.transform.localPosition = _origin + new Vector3(centroid2.x, centroid2.y, bounds.size.z * 0.5f);
+                go.layer = SpellLayers.RoomSurface >= 0 ? SpellLayers.RoomSurface : gameObject.layer;
+                go.AddComponent<MeshFilter>().sharedMesh = mesh;
+                var r = go.AddComponent<MeshRenderer>();
+                r.sharedMaterials = new[] { _attachedMaterial, inside };
+                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                var col = go.AddComponent<MeshCollider>();
+                col.convex = true; // 赋值时就在加载阶段烘好凸包，脱落那一帧不用再烘
+                col.sharedMesh = mesh;
+
+                _pieces.Add(new Piece { go = go, renderer = r, collider = col, seed = SeedPosition(cx, cy), volume = area * bounds.size.z });
+            }
+        }
+        _attachedCount = _pieces.Count;
+
+        if (holeMaskMaterial != null)
+            CreateHoleMask(bounds);
+
+        Debug.Log($"[BreakableWall] {name} 预切割完成：{size.x:F2}x{size.y:F2}m，{_pieces.Count} 块，" +
+                  $"overlay={overlayOnRealSurface}，用时 {(Time.realtimeSinceStartup - t0) * 1000f:F0} ms");
     }
 
-    /// <summary>碎块存活一段时间后缩小并销毁。</summary>
+    void CreateHoleMask(Bounds bounds)
+    {
+        // 墙背面的一块四边形，写 stencil；竞技场只在 stencil 区域里画，再被完好碎块的深度挡住。
+        var go = new GameObject("HoleMask");
+        go.transform.SetParent(transform, false);
+        go.layer = gameObject.layer;
+        var mesh = new Mesh { name = "WallHoleMask" };
+        float z = bounds.max.z;
+        mesh.SetVertices(new[]
+        {
+            new Vector3(bounds.min.x, bounds.min.y, z), new Vector3(bounds.max.x, bounds.min.y, z),
+            new Vector3(bounds.max.x, bounds.max.y, z), new Vector3(bounds.min.x, bounds.max.y, z),
+        });
+        mesh.SetTriangles(new[] { 0, 2, 1, 0, 3, 2 }, 0);
+        mesh.RecalculateBounds();
+        go.AddComponent<MeshFilter>().sharedMesh = mesh;
+        var r = go.AddComponent<MeshRenderer>();
+        r.sharedMaterial = holeMaskMaterial;
+        r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+    }
+
+    // Awake 里设置的材质数组在进入运行后的头几帧会丢（编辑器实测，原因未查明），所以 Start 再提交一次，
+    // 之后每次变化都整组重新提交。
+    void Start()
+    {
+        if (!_built)
+            return;
+        ApplyCrackUniforms();
+        // 天花板这类水平面不补地板：它下面本来就是房间，补的话会在天花板高度放一块大碰撞体，挡住法术和碎块。
+        bool horizontal = Mathf.Abs(Vector3.Dot(transform.forward, Vector3.up)) > 0.7f;
+        if (createFloorIfMissing && !horizontal)
+            EnsureFloor();
+    }
+
+    void ApplyCrackUniforms()
+    {
+        foreach (var m in new[] { _attachedMaterial, _detachedMaterial })
+        {
+            if (m == null) continue;
+            m.SetVectorArray(WallHitsId, _hitArray);
+            m.SetFloat(WallHitCountId, _hitCount);
+        }
+    }
+
+    void EnsureFloor()
+    {
+        // 墙底的世界高度；往下 0.35m 以内已经有碰撞体（真实地板、场景地面）就不用补。
+        float bottom = float.MaxValue;
+        foreach (var piece in _pieces)
+            bottom = Mathf.Min(bottom, piece.renderer.bounds.min.y);
+        if (bottom == float.MaxValue)
+            return;
+        var center = transform.TransformPoint(_origin + new Vector3(0.5f, 0f, 0f));
+        var probe = new Vector3(center.x, bottom + 0.05f, center.z) - transform.forward * 0.5f;
+        if (Physics.Raycast(probe, Vector3.down, 0.35f, ~0, QueryTriggerInteraction.Ignore))
+            return;
+        var floor = new GameObject($"{name}_Floor");
+        floor.transform.SetParent(transform.parent, false);
+        floor.transform.position = new Vector3(center.x, bottom - 0.5f, center.z);
+        floor.transform.rotation = Quaternion.Euler(0f, transform.eulerAngles.y, 0f);
+        if (SpellLayers.RoomFloor >= 0)
+            floor.layer = SpellLayers.RoomFloor;
+        var box = floor.AddComponent<BoxCollider>();
+        box.size = new Vector3(20f, 1f, 20f); // 1m 厚，防止碎块穿透
+        Debug.Log($"[BreakableWall] {name} 下方没有地面，补了一块不可见地板，顶面高度 {bottom:F2}m");
+    }
+
+    void OnDestroy()
+    {
+        if (_attachedMaterial != null) Destroy(_attachedMaterial);
+        if (_detachedMaterial != null) Destroy(_detachedMaterial);
+    }
+
+    void Update()
+    {
+        // 裂纹半径和深度平滑增长到目标值，看起来是从命中点往外蔓延、逐渐加深。
+        bool changed = false;
+        for (int i = 0; i < _hitCount; i++)
+        {
+            var h = _hitArray[i];
+            float r = Mathf.MoveTowards(h.z, _hitTargetRadius[i], crackSpreadSpeed * Time.deltaTime);
+            float d = Mathf.MoveTowards(h.w, _hitTargetDepth[i], crackDeepenSpeed * Time.deltaTime);
+            if (r == h.z && d == h.w)
+                continue;
+            _hitArray[i] = new Vector4(h.x, h.y, r, d);
+            changed = true;
+        }
+        if (changed)
+            ApplyCrackUniforms();
+    }
+
+    /// <summary>
+    /// 高斯面积伤害：每块碎块按"冲击中心到碎块表面最近点"的 3D 距离 d 受力 <c>D₀·exp(−d²/2σ²)</c>。
+    /// 冲击中心离墙面 h 米时，墙面上的作用半径是 √(R² − h²)，墙面上的峰值伤害是 D₀·exp(−h²/2σ²)。
+    /// </summary>
+    public void TakeSpellImpact(SpellImpact impact)
+    {
+        if (_collapsed || !_built)
+            return;
+        Vector3 local = transform.InverseTransformPoint(impact.Center);
+        // 冲击中心到墙体的距离：在正面前方、背面后方分别算到对应面，落在墙厚里面算 0。
+        float h = local.z < _origin.z ? _origin.z - local.z
+                : local.z > LocalBounds.max.z ? local.z - LocalBounds.max.z : 0f;
+        float range = impact.Range;
+        if (h >= range)
+            return;
+        float planeRadius = Mathf.Sqrt(range * range - h * h);
+        float planeDamage = impact.DamageAt(h);
+        Vector2 p = (Vector2)local - (Vector2)_origin;
+
+        AddCrack(p, planeRadius, planeDamage);
+
+        var broken = new List<Piece>();
+        int touched = 0;
+        float reach = planeRadius + cellSize * 1.5f; // 先用种子距离粗筛，再算到碎块表面的精确距离
+        foreach (var piece in _pieces)
+        {
+            if (!piece.attached || (piece.seed - p).sqrMagnitude > reach * reach)
+                continue;
+            float d = Vector3.Distance(piece.collider.ClosestPoint(impact.Center), impact.Center);
+            float damage = impact.DamageAt(d);
+            if (damage <= 0f)
+                continue;
+            touched++;
+            piece.stress += damage;
+            if (piece.stress >= fragmentStrength)
+                broken.Add(piece);
+        }
+
+        foreach (var piece in broken)
+            Detach(piece, impact.Center);
+
+        Debug.Log($"[BreakableWall] {name} 冲击：峰值 {impact.PeakDamage:F0}，σ {impact.Sigma:F2}m，离墙 {h:F2}m → 墙面峰值 {planeDamage:F1}，" +
+                  $"作用半径 {planeRadius:F2}m，受力 {touched} 块，脱落 {broken.Count} 块，剩余 {_attachedCount}/{_pieces.Count}，裂纹 {_hitCount} 处");
+
+        if (enableCollapse && _attachedCount <= _pieces.Count * collapseRemaining)
+            StartCoroutine(Collapse(impact.Center));
+    }
+
+    void AddCrack(Vector2 p, float radius, float planeDamage)
+    {
+        // 靠近已有裂纹就合并，否则新开一处；满了就并到最近的一处。
+        int nearest = -1;
+        float nearestDist = float.MaxValue;
+        for (int i = 0; i < _hitCount; i++)
+        {
+            float d = Vector2.Distance(p, _hitArray[i]);
+            if (d < nearestDist) { nearestDist = d; nearest = i; }
+        }
+
+        float depth = planeDamage * crackDepthPerDamage;
+        if (nearest >= 0 && (nearestDist < crackMergeDistance || _hitCount == MaxHits))
+        {
+            // 打在已有裂纹上：主要加深，范围只稍微扩大（至少覆盖到这次冲击的大半个作用半径）。
+            _hitTargetDepth[nearest] = Mathf.Min(crackMaxDepth, _hitTargetDepth[nearest] + depth);
+            float grown = Mathf.Max(_hitTargetRadius[nearest], radius) + radius * repeatHitGrowFraction;
+            _hitTargetRadius[nearest] = Mathf.Min(crackMaxRadius, Mathf.Max(grown, nearestDist + radius * 0.5f));
+        }
+        else
+        {
+            _hitArray[_hitCount] = new Vector4(p.x, p.y, 0f, 0f);
+            _hitTargetRadius[_hitCount] = Mathf.Min(crackMaxRadius, radius);
+            _hitTargetDepth[_hitCount] = Mathf.Min(crackMaxDepth, depth);
+            _hitCount++;
+            ApplyCrackUniforms();
+        }
+    }
+
+    void Detach(Piece piece, Vector3 hitPoint)
+    {
+        piece.attached = false;
+        _attachedCount--;
+
+        // 真实墙：掉下来的碎块换成实心灰色（裂纹线仍然保留）。
+        var mats = piece.renderer.sharedMaterials;
+        mats[0] = _detachedMaterial;
+        piece.renderer.sharedMaterials = mats;
+
+        // 掉下来的碎块不再挡法术，也不推玩家，只和地板碰撞（见 SpellLayers）。
+        if (SpellLayers.Debris >= 0)
+            piece.go.layer = SpellLayers.Debris;
+
+        var t = piece.go.transform;
+        // 移出墙的层级：飞走的碎块不再算墙的一部分，不会继续吃伤害。
+        t.SetParent(transform.parent, true);
+
+        // 碎块和邻居的碰撞体是贴合的：不忽略的话，一加刚体就和还在墙上的邻居互相挤住，卡在原位动不了。
+        // 和整面墙所有碎块（包括已经掉下去的）都忽略碰撞；落地仍然会和地板碰撞。
+        var col = piece.go.GetComponent<Collider>();
+        foreach (var other in _pieces)
+            if (other != piece && other.go != null)
+                Physics.IgnoreCollision(col, other.go.GetComponent<Collider>());
+
+        var rb = piece.go.AddComponent<Rigidbody>();
+        rb.mass = Mathf.Max(0.2f, piece.volume * density);
+        rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic; // 薄碎块，防止穿过地板
+
+        // 竖直的墙：沿墙面法线推出去，方向取远离施法者（相机）的一侧；再加一点向上和沿墙面的散开，抛物线落地。
+        // 天花板这类水平面：不推，碎块直接掉进房间，只带一点散开。
+        Vector3 normal = transform.forward;
+        var cam = Camera.main;
+        if (cam != null && Vector3.Dot(cam.transform.position - transform.position, normal) > 0f)
+            normal = -normal;
+        Vector3 along = Vector3.ProjectOnPlane(t.position - hitPoint, normal);
+        along = along.sqrMagnitude > 1e-6f ? along.normalized : Random.insideUnitSphere;
+        bool horizontal = Mathf.Abs(Vector3.Dot(normal, Vector3.up)) > 0.7f;
+        rb.linearVelocity = horizontal
+            ? along * (scatterSpeed * Random.Range(0.3f, 0.8f))
+            : normal * (pushSpeed * Random.Range(0.8f, 1.2f))
+              + Vector3.up * (upSpeed * Random.Range(0.6f, 1.2f))
+              + along * (scatterSpeed * Random.Range(0.5f, 1f));
+        rb.angularVelocity = Random.insideUnitSphere * 3f;
+
+        piece.go.AddComponent<FragmentCleanup>().Begin(rb, restSeconds, maxLifetime, shrinkSeconds);
+
+        if (!s_AnyBreach)
+        {
+            s_AnyBreach = true;
+            FirstBreach?.Invoke(this);
+        }
+    }
+
+    IEnumerator Collapse(Vector3 point)
+    {
+        _collapsed = true;
+        Debug.Log($"[BreakableWall] {name} 剩余碎块低于 {collapseRemaining:P0}，整面塌掉");
+        // 从命中点由近到远依次脱落，不在同一帧给所有碎块加刚体。
+        Vector2 p = transform.InverseTransformPoint(point) - _origin;
+        _pieces.Sort((a, b) => (a.seed - p).sqrMagnitude.CompareTo((b.seed - p).sqrMagnitude));
+        foreach (var piece in _pieces)
+        {
+            if (!piece.attached) continue;
+            Detach(piece, point);
+            yield return null;
+        }
+    }
+
+    // ── 网格种子（和 VoronoiCrackWall.shader 的 Pcg / SeedInCell 保持一致）──────────────
+
+    static uint Pcg(uint v)
+    {
+        unchecked
+        {
+            uint state = v * 747796405u + 2891336453u;
+            uint word = ((state >> (int)((state >> 28) + 4u)) ^ state) * 277803737u;
+            return (word >> 22) ^ word;
+        }
+    }
+
+    /// <summary>格子 (cx, cy) 的种子在墙面坐标里的位置（米）。</summary>
+    Vector2 SeedPosition(int cx, int cy)
+    {
+        unchecked
+        {
+            uint h = Pcg((uint)cx + Pcg((uint)cy + Pcg((uint)patternSeed)));
+            float jx = (h & 0xFFFFu) / 65535f - 0.5f;
+            float jy = (h >> 16) / 65535f - 0.5f;
+            return new Vector2(cx + 0.5f + jx * jitter, cy + 0.5f + jy * jitter) * cellSize;
+        }
+    }
+
+    /// <summary>
+    /// 格子 (cx, cy) 种子的 Voronoi 单元与墙面矩形 [0,size] 的交集：矩形依次被它和周围 5x5 格种子的中垂线裁剪
+    /// （只留它这一侧）。结果是逆时针的凸多边形（墙面坐标）。
+    /// </summary>
+    List<Vector2> VoronoiCell(int cx, int cy, Vector2 size)
+    {
+        var poly = new List<Vector2> { Vector2.zero, new Vector2(size.x, 0f), size, new Vector2(0f, size.y) };
+        Vector2 a = SeedPosition(cx, cy);
+        var next = new List<Vector2>(8);
+        for (int dy = -2; dy <= 2 && poly.Count >= 3; dy++)
+        {
+            for (int dx = -2; dx <= 2 && poly.Count >= 3; dx++)
+            {
+                if (dx == 0 && dy == 0) continue;
+                Vector2 b = SeedPosition(cx + dx, cy + dy);
+                Vector2 n = a - b;              // 指向 a 一侧
+                float c = Vector2.Dot(n, (a + b) * 0.5f);
+                next.Clear();
+                for (int i = 0; i < poly.Count; i++)
+                {
+                    Vector2 p = poly[i], q = poly[(i + 1) % poly.Count];
+                    float dp = Vector2.Dot(n, p) - c, dq = Vector2.Dot(n, q) - c;
+                    if (dp >= 0) next.Add(p);
+                    if ((dp >= 0) != (dq >= 0))
+                        next.Add(Vector2.Lerp(p, q, dp / (dp - dq)));
+                }
+                (poly, next) = (next, poly);
+            }
+        }
+        return poly;
+    }
+
+    /// <summary>
+    /// 把墙面上的凸多边形沿墙厚挤出成棱柱。submesh 0 是墙面（正反两面和墙的外轮廓侧面），submesh 1 是切面。
+    /// 顶点以质心为原点（z 以墙厚中点为原点）；UV0 按墙面平面映射，UV2 存顶点的墙面坐标（米）。
+    /// </summary>
+    static Mesh BuildPrism(List<Vector2> poly, Vector2 size, float depth, out Vector2 c2, out float area)
+    {
+        // 多边形面积和质心（鞋带公式）
+        area = 0f;
+        c2 = Vector2.zero;
+        for (int i = 0; i < poly.Count; i++)
+        {
+            Vector2 p = poly[i], q = poly[(i + 1) % poly.Count];
+            float cross = p.x * q.y - q.x * p.y;
+            area += cross;
+            c2 += (p + q) * cross;
+        }
+        area *= 0.5f;
+        if (Mathf.Abs(area) < 1e-8f)
+        {
+            area = 0f;
+            return new Mesh();
+        }
+        c2 /= 6f * area;
+        area = Mathf.Abs(area);
+        float zFront = -depth * 0.5f, zBack = depth * 0.5f;
+        Vector2 center = c2;
+
+        var verts = new List<Vector3>();
+        var normals = new List<Vector3>();
+        var uv0 = new List<Vector2>();
+        var uv2 = new List<Vector2>();
+        var outer = new List<int>();
+        var cut = new List<int>();
+
+        int AddVert(Vector2 p, float z, Vector3 n, Vector2 uv)
+        {
+            verts.Add(new Vector3(p.x - center.x, p.y - center.y, z));
+            normals.Add(n);
+            uv0.Add(uv);
+            uv2.Add(p);
+            return verts.Count - 1;
+        }
+
+        // Unity 中 Cross(b-a, c-a) 朝向的一侧是正面。
+        void AddTri(List<int> list, int a, int b, int c, Vector3 n)
+        {
+            if (Vector3.Dot(Vector3.Cross(verts[b] - verts[a], verts[c] - verts[a]), n) < 0f)
+                (b, c) = (c, b);
+            list.Add(a); list.Add(b); list.Add(c);
+        }
+
+        Vector2 PlanarUV(Vector2 p) => new Vector2(p.x / size.x, p.y / size.y);
+
+        // 正面（-z，朝玩家）和背面（+z）
+        foreach (var (z, n) in new[] { (zFront, Vector3.back), (zBack, Vector3.forward) })
+        {
+            int start = verts.Count;
+            foreach (var p in poly)
+                AddVert(p, z, n, PlanarUV(p));
+            for (int i = 1; i < poly.Count - 1; i++)
+                AddTri(outer, start, start + i, start + i + 1, n);
+        }
+
+        // 侧面：落在墙外轮廓上的边算墙面，其余是切面。
+        const float eps = 1e-4f;
+        for (int i = 0; i < poly.Count; i++)
+        {
+            Vector2 p = poly[i], q = poly[(i + 1) % poly.Count];
+            Vector2 e = q - p;
+            if (e.sqrMagnitude < 1e-10f) continue;
+            Vector3 n = new Vector3(e.y, -e.x, 0f).normalized;
+            if (Vector2.Dot(new Vector2(n.x, n.y), p - center) < 0f) n = -n; // 朝外
+            bool onBorder =
+                (Mathf.Abs(p.x) < eps && Mathf.Abs(q.x) < eps) ||
+                (Mathf.Abs(p.x - size.x) < eps && Mathf.Abs(q.x - size.x) < eps) ||
+                (Mathf.Abs(p.y) < eps && Mathf.Abs(q.y) < eps) ||
+                (Mathf.Abs(p.y - size.y) < eps && Mathf.Abs(q.y - size.y) < eps);
+            float len = e.magnitude;
+            int a0 = AddVert(p, zFront, n, new Vector2(0f, 0f));
+            int b0 = AddVert(q, zFront, n, new Vector2(len, 0f));
+            int b1 = AddVert(q, zBack, n, new Vector2(len, depth));
+            int a1 = AddVert(p, zBack, n, new Vector2(0f, depth));
+            var list = onBorder ? outer : cut;
+            AddTri(list, a0, b0, b1, n);
+            AddTri(list, a0, b1, a1, n);
+        }
+
+        var mesh = new Mesh();
+        mesh.SetVertices(verts);
+        mesh.SetNormals(normals);
+        mesh.SetUVs(0, uv0);
+        mesh.SetUVs(2, uv2);
+        mesh.subMeshCount = 2;
+        mesh.SetTriangles(outer, 0);
+        mesh.SetTriangles(cut, 1);
+        mesh.RecalculateBounds();
+        return mesh;
+    }
+
+    /// <summary>碎块落地静止一段时间后缩小并销毁；一直静止不下来就在 maxLifetime 时强制收尾。</summary>
     class FragmentCleanup : MonoBehaviour
     {
-        public void Begin(float lifetime, float shrink) => StartCoroutine(Run(lifetime, shrink));
+        public void Begin(Rigidbody rb, float rest, float maxLifetime, float shrink) =>
+            StartCoroutine(Run(rb, rest, maxLifetime, shrink));
 
-        IEnumerator Run(float lifetime, float shrink)
+        IEnumerator Run(Rigidbody rb, float rest, float maxLifetime, float shrink)
         {
-            yield return new WaitForSeconds(lifetime);
-            var parts = GetComponentsInChildren<Transform>();
-            var start = new Vector3[parts.Length];
-            for (int i = 0; i < parts.Length; i++) start[i] = parts[i].localScale;
+            float born = Time.time;
+            float still = 0f;
+            // 先让它飞一会儿，避免刚脱落、速度还没起来时被当成静止。
+            yield return new WaitForSeconds(0.3f);
+            while (Time.time - born < maxLifetime)
+            {
+                bool resting = rb.IsSleeping() || (rb.linearVelocity.sqrMagnitude < 0.01f && rb.angularVelocity.sqrMagnitude < 0.05f);
+                still = resting ? still + Time.deltaTime : 0f;
+                if (still >= rest)
+                    break;
+                yield return null;
+            }
+            var start = transform.localScale;
             for (float t = 0; t < shrink; t += Time.deltaTime)
             {
-                float k = 1f - t / shrink;
-                for (int i = 1; i < parts.Length; i++) // 0 是根节点自己
-                    if (parts[i] != null) parts[i].localScale = start[i] * k;
+                transform.localScale = start * (1f - t / shrink);
                 yield return null;
             }
             Destroy(gameObject);

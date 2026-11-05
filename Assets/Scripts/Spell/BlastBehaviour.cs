@@ -104,7 +104,7 @@ public class BlastBehaviour : SpellBehaviour
         if (!spawnOnGround) return palm.position;
 
         Ray ray = new Ray(palm.position, Vector3.down);
-        if (Physics.Raycast(ray, out RaycastHit hit, groundRayLength))
+        if (Physics.Raycast(ray, out RaycastHit hit, groundRayLength, SpellLayers.GroundMask))
             return hit.point;
 
         Debug.LogWarning("[BlastBehaviour] isSpawnOnGround: 未检测到地面 Collider，回退到掌心位置");

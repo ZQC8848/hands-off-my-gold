@@ -12,6 +12,8 @@ public class BeamDamageEffect : MonoBehaviour, ISpellEffect
     [SerializeField] float tickInterval = 0.5f;
     [SerializeField] float beamRadius = 0.25f;
     [SerializeField] LayerMask hitMask = ~0;
+    [Tooltip("每个 tick 对墙的面积伤害，以光束和墙的交点为中心高斯衰减。")]
+    [SerializeField] WallDamageProfile wallDamagePerTick = new WallDamageProfile(6f, 0.16f);
 
     MyNetworkPlayer _casterPlayer;
     float _nextDamageTime;
@@ -51,7 +53,7 @@ public class BeamDamageEffect : MonoBehaviour, ISpellEffect
 
         if (delta.sqrMagnitude <= 0.000001f)
         {
-            foreach (var hit in Physics.OverlapSphere(source, radius, hitMask, QueryTriggerInteraction.Collide))
+            foreach (var hit in Physics.OverlapSphere(source, radius, hitMask & SpellLayers.SpellHitMask, QueryTriggerInteraction.Collide))
                 CombatTargeting.TryReportHit(hit, _casterPlayer, damagePerTick, reportedTargets);
             return;
         }
@@ -61,14 +63,14 @@ public class BeamDamageEffect : MonoBehaviour, ISpellEffect
             radius,
             delta.normalized,
             delta.magnitude,
-            hitMask,
+            hitMask & SpellLayers.SpellHitMask,
             QueryTriggerInteraction.Collide);
 
         foreach (var hit in hits)
         {
             CombatTargeting.TryReportHit(hit.collider, _casterPlayer, damagePerTick, reportedTargets);
             hit.collider.GetComponentInParent<NPCDummy>()?.TakeDamage(damagePerTick);
-            CombatTargeting.TryDamageLocal(hit.collider, damagePerTick, hit.distance > 0f ? hit.point : source, damagedLocal);
+            CombatTargeting.TryDamageLocal(hit.collider, new SpellImpact(hit.distance > 0f ? hit.point : source, wallDamagePerTick), damagedLocal);
         }
     }
 }

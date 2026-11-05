@@ -1,0 +1,476 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using ByteDance.PICO.XR;
+using Unity.XR.CoreUtils;
+using UnityEngine;
+
+/// <summary>
+/// 读取 PICO 的房间数据，在每面墙和天花板上生成一个叠加模式的 <see cref="BreakableWall"/>。
+///
+/// - Wall 和 VirtualWall（Box2D）、天花板（多边形，取外接矩形）都可破坏。VirtualWall 常和真实墙重叠在同一个位置，
+///   和某面 Wall 共面且落在它范围内的 VirtualWall 会被丢掉，避免一次命中开两个洞。
+/// - 门、窗等嵌在墙上的 Box2D 不单独处理：它们在墙的矩形里，和墙一起被切成碎块。
+/// - 家具（Box3D）等其他标签一律不生成任何东西。
+/// - 地板多边形生成一块碰撞体（RoomFloor 层），给掉落的碎块落地用。
+///
+/// 墙厚 wallThickness 往墙外长：碎块的正面和真实墙面重合并朝向房间，背面在墙外。
+/// 锚点位姿在 tracking 空间里，所以全部挂在 XR Origin 的 TrackablesParent 下；每次启动 tracking 原点会变，
+/// 所以每次都重新查询、重新搭建。
+///
+/// 快照：真机上查到的锚点数据会写到 persistentDataPath/room_snapshot.json。把它拉进项目、赋给 snapshot 后，
+/// 编辑器里 Scene 视图会用 Gizmos 画出整个房间（不用 Play），Play 时也用它搭建真实墙，方便在编辑器里复现真机的房间。
+/// 查询流程沿用 2026-10-27 在 Swan 上验证过的 RoomSurfaces：StartSenseDataProvider(SceneCapture) →
+/// QuerySceneAnchorAsync（ERROR_LIMIT_REACHED 时重试）→ 房间没扫描过时拉起系统的房间扫描。
+/// </summary>
+public class RoomWalls : MonoBehaviour
+{
+    public struct RoomInfo
+    {
+        public Vector3 FloorCenter;       // 世界坐标，地板高度
+        public float FloorY;
+        public Vector3 LongestWallAlong;  // 水平方向，世界坐标
+        /// <summary>房间在地面上的占地矩形：坐标系原点是 FloorCenter，x 轴沿 LongestWallAlong（米）。</summary>
+        public Rect Footprint;
+        public IReadOnlyList<BreakableWall> Walls;
+    }
+
+    // ── 快照数据（JsonUtility）──────────────────────────────────────────────
+
+    [Serializable]
+    public class AnchorData
+    {
+        public string label;
+        public string handle;
+        public Vector3 position;
+        public Quaternion rotation;
+        public bool hasBox2D;
+        public Vector2 box2DOffset, box2DExtent;
+        public bool hasBox3D;
+        public Vector3 box3DCenter, box3DExtent;
+        public Vector2[] polygon;
+    }
+
+    [Serializable]
+    public class RoomSnapshot
+    {
+        public string capturedAt;
+        public List<AnchorData> anchors = new();
+    }
+
+    [Header("墙")]
+    [Tooltip("墙面材质（VoronoiCrackWall）。")]
+    public Material crackMaterial;
+    [Tooltip("切面材质（碎块脱落后露出的断面）。")]
+    public Material insideMaterial;
+    [Tooltip("写 stencil 的洞口遮罩材质（StencilHoleMask），竞技场只从洞里露出来。")]
+    public Material holeMaskMaterial;
+    [Tooltip("墙厚（米），从真实墙面往墙外长。")]
+    public float wallThickness = 0.08f;
+    [Tooltip("网格边长（米），约等于碎块大小。")]
+    public float cellSize = 0.45f;
+    [Tooltip("天花板的网格边长（米）。天花板面积大，碎块放大一些控制数量。")]
+    public float ceilingCellSize = 0.8f;
+    [Tooltip("天花板可破坏，破洞后看到竞技场的天空。")]
+    public bool breakableCeiling = true;
+    [Tooltip("VirtualWall 和 Wall 的距离小于这个值、且朝向一致时，视为同一面墙，丢掉 VirtualWall。")]
+    public float duplicateWallDistance = 0.25f;
+
+    [Header("其他")]
+    [Tooltip("拿到真实墙以后要关掉的编辑器原型墙。")]
+    public GameObject prototypeWall;
+    [Tooltip("房间从没扫描过时，自动拉起系统的房间扫描。")]
+    public bool launchRoomCaptureWhenEmpty = true;
+
+    [Header("快照（编辑器）")]
+    [Tooltip("从真机拉回来的 room_snapshot.json。编辑器里用 Gizmos 画出来；Play 时用它搭建真实墙。")]
+    public TextAsset snapshot;
+    [Tooltip("编辑器 Play 时用快照搭建房间（会关掉原型墙）。")]
+    public bool buildFromSnapshotInEditor = true;
+    public bool drawSnapshotGizmos = true;
+
+    public static event Action<RoomInfo> RoomReady;
+
+    public bool IsReady { get; private set; }
+    public RoomInfo Info { get; private set; }
+
+    readonly List<BreakableWall> _walls = new();
+    bool _querying, _queryPending;
+
+    async void Start()
+    {
+        if (Application.isEditor)
+        {
+            if (snapshot != null && buildFromSnapshotInEditor)
+                Build(JsonUtility.FromJson<RoomSnapshot>(snapshot.text));
+            else
+                Debug.Log("[RoomWalls] 编辑器里没有房间数据，保留原型墙");
+            return;
+        }
+        PXR_Manager.SceneAnchorDataUpdated += OnSceneAnchorDataUpdated;
+        var start = await PXR_MixedReality.StartSenseDataProvider(PxrSenseDataProviderType.SceneCapture);
+        Debug.Log($"[RoomWalls] StartSenseDataProvider(SceneCapture) = {start}");
+        if (start != PxrResult.SUCCESS)
+            return;
+        await Load(launchRoomCaptureWhenEmpty);
+    }
+
+    void OnDestroy()
+    {
+        if (Application.isEditor)
+            return;
+        PXR_Manager.SceneAnchorDataUpdated -= OnSceneAnchorDataUpdated;
+        PXR_MixedReality.StopSenseDataProvider(PxrSenseDataProviderType.SceneCapture);
+    }
+
+    async void OnSceneAnchorDataUpdated()
+    {
+        // 重建会丢掉玩家已经打出的洞，所以只在房间还没建好之前响应。
+        if (!IsReady)
+            await Load(false);
+    }
+
+    // PICO 不接受重叠的场景查询（ERROR_LIMIT_REACHED），而 SceneAnchorDataUpdated 启动时会触发好几次，所以排队一个个来。
+    async Task Load(bool allowRoomCapture)
+    {
+        if (_querying)
+        {
+            _queryPending = true;
+            return;
+        }
+        _querying = true;
+        try
+        {
+            do
+            {
+                _queryPending = false;
+                await QueryAndBuild(allowRoomCapture);
+                allowRoomCapture = false;
+            } while (_queryPending && !IsReady);
+        }
+        finally
+        {
+            _querying = false;
+        }
+    }
+
+    async Task QueryAndBuild(bool allowRoomCapture)
+    {
+        (PxrResult result, List<ulong> anchorHandleList) query = default;
+        for (int attempt = 0; attempt < 5; attempt++)
+        {
+            query = await PXR_MixedReality.QuerySceneAnchorAsync((PxrSemanticLabel[])null);
+            if (query.result != PxrResult.ERROR_LIMIT_REACHED)
+                break;
+            await Task.Delay(500);
+        }
+        Debug.Log($"[RoomWalls] QuerySceneAnchorAsync = {query.result}, anchors = {query.anchorHandleList?.Count ?? 0}");
+        if (query.result != PxrResult.SUCCESS || IsReady)
+            return;
+
+        if (query.anchorHandleList.Count == 0)
+        {
+            if (allowRoomCapture)
+            {
+                var capture = await PXR_MixedReality.StartSceneCaptureAsync();
+                Debug.Log($"[RoomWalls] StartSceneCaptureAsync = {capture}");
+                if (capture == PxrResult.SUCCESS)
+                    await QueryAndBuild(false);
+            }
+            return;
+        }
+
+        var snap = Capture(query.anchorHandleList);
+        try
+        {
+            var path = Path.Combine(Application.persistentDataPath, "room_snapshot.json");
+            File.WriteAllText(path, JsonUtility.ToJson(snap, true));
+            Debug.Log($"[RoomWalls] 房间快照已保存：{path}（{snap.anchors.Count} 个锚点）");
+        }
+        catch (Exception e)
+        {
+            Debug.LogWarning($"[RoomWalls] 房间快照保存失败：{e.Message}");
+        }
+        Build(snap);
+    }
+
+    /// <summary>把锚点的标签、位姿和几何读成快照。</summary>
+    static RoomSnapshot Capture(List<ulong> handles)
+    {
+        var snap = new RoomSnapshot { capturedAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") };
+        foreach (var handle in handles)
+        {
+            PXR_MixedReality.GetSceneSemanticLabel(handle, out var label);
+            PXR_MixedReality.LocateAnchor(handle, out var pos, out var rot);
+            var a = new AnchorData { label = label.ToString(), handle = handle.ToString(), position = pos, rotation = rot };
+            if (PXR_MixedReality.GetSceneBox2DData(handle, out var offset2, out var extent2) == PxrResult.SUCCESS)
+            {
+                a.hasBox2D = true; a.box2DOffset = offset2; a.box2DExtent = extent2;
+            }
+            if (PXR_MixedReality.GetSceneBox3DData(handle, out var center3, out _, out var extent3) == PxrResult.SUCCESS)
+            {
+                a.hasBox3D = true; a.box3DCenter = center3; a.box3DExtent = extent3;
+            }
+            if (PXR_MixedReality.GetScenePolygonData(handle, out var verts) == PxrResult.SUCCESS)
+                a.polygon = verts;
+            snap.anchors.Add(a);
+        }
+        return snap;
+    }
+
+    // ── 房间解析（搭建和 Gizmos 共用）────────────────────────────────────────
+
+    public enum SurfaceKind { Wall, VirtualWall, DuplicateVirtualWall, Ceiling, Floor, Ignored }
+
+    public struct Surface
+    {
+        public AnchorData anchor;
+        public Matrix4x4 local;        // 锚点 → Room 根节点
+        public SurfaceKind kind;
+        public Vector2 offset, extent; // 墙面矩形（锚点 x-y 平面）
+    }
+
+    /// <summary>把快照分类成墙、天花板、地板和忽略的锚点，并标出重复的 VirtualWall。</summary>
+    public List<Surface> Classify(RoomSnapshot snap)
+    {
+        var result = new List<Surface>();
+        foreach (var a in snap.anchors)
+        {
+            var s = new Surface { anchor = a, local = Matrix4x4.TRS(a.position, a.rotation, Vector3.one), kind = SurfaceKind.Ignored };
+            bool hasPoly = a.polygon != null && a.polygon.Length >= 3;
+            if ((a.label == "Wall" || a.label == "VirtualWall") && a.hasBox2D)
+            {
+                s.kind = a.label == "Wall" ? SurfaceKind.Wall : SurfaceKind.VirtualWall;
+                s.offset = a.box2DOffset; s.extent = a.box2DExtent;
+            }
+            else if (a.label == "Ceiling" && hasPoly && breakableCeiling)
+            {
+                s.kind = SurfaceKind.Ceiling;
+                var min = new Vector2(a.polygon.Min(v => v.x), a.polygon.Min(v => v.y));
+                var max = new Vector2(a.polygon.Max(v => v.x), a.polygon.Max(v => v.y));
+                s.offset = (min + max) * 0.5f; s.extent = max - min;
+            }
+            else if (a.label == "Floor" && hasPoly)
+            {
+                s.kind = SurfaceKind.Floor;
+            }
+            result.Add(s);
+        }
+
+        // VirtualWall 和某面 Wall 共面、且中心落在它范围内 → 重复。
+        var real = result.Where(x => x.kind == SurfaceKind.Wall).ToList();
+        for (int i = 0; i < result.Count; i++)
+        {
+            var v = result[i];
+            if (v.kind != SurfaceKind.VirtualWall)
+                continue;
+            Vector3 vCenter = v.local.MultiplyPoint3x4(v.offset);
+            Vector3 vNormal = v.local.MultiplyVector(Vector3.forward);
+            bool duplicate = real.Any(w =>
+            {
+                if (Mathf.Abs(Vector3.Dot(vNormal, w.local.MultiplyVector(Vector3.forward))) < 0.95f)
+                    return false;
+                Vector3 p = w.local.inverse.MultiplyPoint3x4(vCenter);
+                return Mathf.Abs(p.z) < duplicateWallDistance &&
+                       Mathf.Abs(p.x - w.offset.x) <= w.extent.x * 0.5f + duplicateWallDistance &&
+                       Mathf.Abs(p.y - w.offset.y) <= w.extent.y * 0.5f + duplicateWallDistance;
+            });
+            if (duplicate)
+            {
+                v.kind = SurfaceKind.DuplicateVirtualWall;
+                result[i] = v;
+            }
+        }
+        return result;
+    }
+
+    static Vector3 FloorCenterOf(List<Surface> surfaces, out bool hasFloor)
+    {
+        var floor = surfaces.FirstOrDefault(s => s.kind == SurfaceKind.Floor);
+        hasFloor = floor.anchor != null;
+        if (hasFloor)
+        {
+            var c = floor.anchor.polygon.Aggregate(Vector2.zero, (a, v) => a + v) / floor.anchor.polygon.Length;
+            return floor.local.MultiplyPoint3x4(c);
+        }
+        var walls = surfaces.Where(s => s.kind == SurfaceKind.Wall || s.kind == SurfaceKind.VirtualWall).ToList();
+        var center = walls.Count > 0 ? walls.Aggregate(Vector3.zero, (a, w) => a + w.local.MultiplyPoint3x4(w.offset)) / walls.Count : Vector3.zero;
+        center.y = 0f;
+        return center;
+    }
+
+    // ── 搭建 ────────────────────────────────────────────────────────────────
+
+    void Build(RoomSnapshot snap)
+    {
+        float t0 = Time.realtimeSinceStartup;
+        var origin = FindFirstObjectByType<XROrigin>();
+        var root = new GameObject("Room").transform;
+        if (origin != null)
+            root.SetParent(origin.TrackablesParent, false);
+
+        var surfaces = Classify(snap);
+        Transform AnchorObject(Surface s)
+        {
+            var t = new GameObject($"{s.anchor.label}_{s.anchor.handle}").transform;
+            t.SetParent(root, false);
+            t.SetLocalPositionAndRotation(s.anchor.position, s.anchor.rotation);
+            return t;
+        }
+
+        // 房间中心（Room 根节点坐标）→ 世界坐标。
+        Vector3 floorCenter = root.TransformPoint(FloorCenterOf(surfaces, out bool hasFloor));
+        float floorY = hasFloor ? floorCenter.y : 0f;
+        Vector3 roomPoint = floorCenter + Vector3.up;
+
+        var built = new List<(Surface s, Transform anchor)>();
+        foreach (var s in surfaces)
+        {
+            switch (s.kind)
+            {
+                case SurfaceKind.Wall:
+                case SurfaceKind.VirtualWall:
+                case SurfaceKind.Ceiling:
+                    var anchor = AnchorObject(s);
+                    _walls.Add(CreateWall(anchor, s, roomPoint, s.kind == SurfaceKind.Ceiling ? ceilingCellSize : cellSize));
+                    built.Add((s, anchor));
+                    break;
+                case SurfaceKind.Floor:
+                    AddFloorCollider(AnchorObject(s), s.anchor.polygon);
+                    break;
+            }
+        }
+
+        if (_walls.Count > 0 && prototypeWall != null)
+            prototypeWall.SetActive(false);
+
+        var vertical = built.Where(b => b.s.kind != SurfaceKind.Ceiling).ToList();
+        var longest = vertical.OrderByDescending(b => b.s.extent.x).FirstOrDefault();
+        var along = longest.anchor != null ? Vector3.ProjectOnPlane(longest.anchor.right, Vector3.up).normalized : Vector3.right;
+
+        // 占地矩形：所有竖直墙两端在"沿最长墙"坐标系里的范围。
+        var inv = Quaternion.Inverse(Quaternion.LookRotation(along, Vector3.up));
+        float minX = float.MaxValue, minZ = float.MaxValue, maxX = float.MinValue, maxZ = float.MinValue;
+        foreach (var (s, anchor) in vertical)
+        {
+            foreach (float sx in new[] { -0.5f, 0.5f })
+            {
+                var world = anchor.TransformPoint(new Vector3(s.offset.x + sx * s.extent.x, s.offset.y, 0f));
+                var local = inv * (world - floorCenter);
+                minX = Mathf.Min(minX, local.x); maxX = Mathf.Max(maxX, local.x);
+                minZ = Mathf.Min(minZ, local.z); maxZ = Mathf.Max(maxZ, local.z);
+            }
+        }
+        var footprint = vertical.Count > 0 ? Rect.MinMaxRect(minX, minZ, maxX, maxZ) : new Rect(-2f, -2f, 4f, 4f);
+
+        Info = new RoomInfo { FloorCenter = floorCenter, FloorY = floorY, LongestWallAlong = along, Footprint = footprint, Walls = _walls };
+        IsReady = true;
+        string Count(SurfaceKind k) => surfaces.Count(s => s.kind == k).ToString();
+        string ignored = string.Join(", ", surfaces.Where(s => s.kind == SurfaceKind.Ignored).GroupBy(s => s.anchor.label).Select(g => $"{g.Key}x{g.Count()}"));
+        Debug.Log($"[RoomWalls] 房间就绪：Wall {Count(SurfaceKind.Wall)}，VirtualWall {Count(SurfaceKind.VirtualWall)}" +
+                  $"（丢掉重复 {Count(SurfaceKind.DuplicateVirtualWall)}），天花板 {Count(SurfaceKind.Ceiling)}，地板 {Count(SurfaceKind.Floor)}，" +
+                  $"碎块共 {_walls.Sum(w => w.PieceCount)} 块，中心 {floorCenter:F2}，占地 {footprint.width:F1}x{footprint.height:F1}m，" +
+                  $"忽略 [{ignored}]，用时 {(Time.realtimeSinceStartup - t0) * 1000f:F0} ms");
+        RoomReady?.Invoke(Info);
+    }
+
+    BreakableWall CreateWall(Transform anchor, Surface s, Vector3 roomPoint, float cell)
+    {
+        // BreakableWall 的正面朝局部 -z、墙厚沿 +z。锚点的 z 轴是墙面法线，但不一定朝房间：
+        // 房间在锚点 +z 一侧时把墙绕 y 转 180°（局部 x 随之反向）。
+        bool roomOnPlusZ = anchor.InverseTransformPoint(roomPoint).z > 0f;
+        var go = new GameObject($"BreakableWall_{s.kind}");
+        go.transform.SetParent(anchor, false);
+        go.transform.localRotation = roomOnPlusZ ? Quaternion.Euler(0f, 180f, 0f) : Quaternion.identity;
+
+        var center = new Vector3(roomOnPlusZ ? -s.offset.x : s.offset.x, s.offset.y, wallThickness * 0.5f);
+        var bounds = new Bounds(center, new Vector3(s.extent.x, s.extent.y, wallThickness));
+
+        var wall = go.AddComponent<BreakableWall>();
+        wall.crackMaterial = crackMaterial;
+        wall.insideMaterial = insideMaterial;
+        wall.holeMaskMaterial = holeMaskMaterial;
+        wall.overlayOnRealSurface = true;
+        wall.cellSize = cell;
+        // 限制在 24 位：种子以 float 传进 shader，超过 2^24 会被舍入，shader 的图案就和切块对不上。
+        wall.patternSeed = s.anchor.handle.GetHashCode() & 0x00FFFFFF; // 每面墙图案不同，同一面墙每次相同
+        wall.Build(bounds);
+        return wall;
+    }
+
+    void AddFloorCollider(Transform anchor, Vector2[] verts)
+    {
+        var min = new Vector2(verts.Min(v => v.x), verts.Min(v => v.y));
+        var max = new Vector2(verts.Max(v => v.x), verts.Max(v => v.y));
+        var go = new GameObject("FloorCollider");
+        go.transform.SetParent(anchor, false);
+        if (SpellLayers.RoomFloor >= 0)
+            go.layer = SpellLayers.RoomFloor; // 只给掉落的碎块落地用，法术不碰它
+        var box = go.AddComponent<BoxCollider>();
+        // 多边形在锚点的 x-y 平面；z 轴朝上还是朝下没核实，所以厚度对称地放在地板平面两侧。
+        // 碎块用 ContinuousDynamic 碰撞检测，0.2m 厚足够接住。
+        box.center = new Vector3((min.x + max.x) * 0.5f, (min.y + max.y) * 0.5f, 0f);
+        box.size = new Vector3(max.x - min.x + 2f, max.y - min.y + 2f, 0.2f);
+    }
+
+    // ── 编辑器可视化 ─────────────────────────────────────────────────────────
+
+#if UNITY_EDITOR
+    RoomSnapshot _gizmoSnapshot;
+    TextAsset _gizmoSource;
+
+    void OnDrawGizmos()
+    {
+        if (!drawSnapshotGizmos || snapshot == null || (Application.isPlaying && IsReady))
+            return;
+        if (_gizmoSource != snapshot)
+        {
+            _gizmoSnapshot = JsonUtility.FromJson<RoomSnapshot>(snapshot.text);
+            _gizmoSource = snapshot;
+        }
+        var origin = FindFirstObjectByType<XROrigin>();
+        Matrix4x4 rootMatrix = origin != null && origin.TrackablesParent != null
+            ? origin.TrackablesParent.localToWorldMatrix
+            : origin != null ? origin.transform.localToWorldMatrix : Matrix4x4.identity;
+
+        foreach (var s in Classify(_gizmoSnapshot))
+        {
+            var m = rootMatrix * s.local;
+            Color c = s.kind switch
+            {
+                SurfaceKind.Wall => new Color(0.2f, 1f, 0.3f),
+                SurfaceKind.VirtualWall => new Color(1f, 0.85f, 0.2f),
+                SurfaceKind.DuplicateVirtualWall => new Color(1f, 0.25f, 0.25f),
+                SurfaceKind.Ceiling => new Color(0.3f, 0.6f, 1f),
+                SurfaceKind.Floor => new Color(0.7f, 0.7f, 0.7f),
+                _ => new Color(1f, 1f, 1f, 0.5f),
+            };
+            Gizmos.color = c;
+            Gizmos.matrix = m;
+            var a = s.anchor;
+            if (s.kind is SurfaceKind.Wall or SurfaceKind.VirtualWall or SurfaceKind.DuplicateVirtualWall or SurfaceKind.Ceiling)
+            {
+                Gizmos.DrawWireCube(s.offset, new Vector3(s.extent.x, s.extent.y, 0f));
+                Gizmos.color = new Color(c.r, c.g, c.b, 0.12f);
+                Gizmos.DrawCube((Vector3)s.offset + Vector3.forward * wallThickness * 0.5f, new Vector3(s.extent.x, s.extent.y, wallThickness));
+                Gizmos.color = c;
+                Gizmos.DrawLine(s.offset, (Vector3)s.offset + Vector3.forward * 0.3f); // 锚点 +z（墙面法线）
+            }
+            if (a.polygon != null && a.polygon.Length >= 2)
+                for (int i = 0; i < a.polygon.Length; i++)
+                    Gizmos.DrawLine(a.polygon[i], a.polygon[(i + 1) % a.polygon.Length]);
+            if (a.hasBox3D)
+                Gizmos.DrawWireCube(a.box3DCenter, a.box3DExtent);
+            if (s.kind == SurfaceKind.Ignored && a.hasBox2D)
+                Gizmos.DrawWireCube(a.box2DOffset, new Vector3(a.box2DExtent.x, a.box2DExtent.y, 0f));
+
+            Vector3 labelPos = a.hasBox3D ? a.box3DCenter : (Vector3)(a.hasBox2D ? a.box2DOffset : Vector2.zero);
+            UnityEditor.Handles.color = c;
+            UnityEditor.Handles.Label(m.MultiplyPoint3x4(labelPos), s.kind == SurfaceKind.Ignored ? a.label : $"{s.kind} {s.extent.x:F1}x{s.extent.y:F1}");
+        }
+        Gizmos.matrix = Matrix4x4.identity;
+    }
+#endif
+}

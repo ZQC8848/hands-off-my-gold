@@ -95,7 +95,7 @@ public class BeamBehaviour : SpellBehaviour
 
         source = midpoint + forward * sourceForwardOffset;
 
-        if (Physics.Raycast(source, forward, out RaycastHit hit, maxBeamDistance))
+        if (Physics.Raycast(source, forward, out RaycastHit hit, maxBeamDistance, SpellLayers.SpellHitMask))
             target = hit.point;
         else
             target = source + forward * maxBeamDistance;
