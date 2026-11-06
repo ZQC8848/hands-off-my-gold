@@ -15,14 +15,11 @@ public class ProjectileDamageEffect : MonoBehaviour, ISpellEffect
 
     public void OnSpellActivate(SpellPayload payload)
     {
-        // 伤害触发体按弹体特效的实际飞行时间走（等待 + 飞行），和视觉同时击中；拿不到特效时退回 payload.Duration。
+        // 伤害触发体和弹体特效走同一条时间线：特效的出发等待，加上 payload.Duration（距离 / 速度）的匀速飞行。
         float delay = 0f, travel = payload.Duration;
         var vfx = GetComponent<ProjectileVfxEffect>();
-        if (vfx != null && vfx.TryGetFlightTiming(payload.Element, out float vfxDelay, out float vfxFly) && vfxFly > 0f)
-        {
+        if (vfx != null && vfx.TryGetFlightDelay(payload.Element, out float vfxDelay))
             delay = vfxDelay;
-            travel = vfxFly;
-        }
 
         if (travel <= 0f)
         {

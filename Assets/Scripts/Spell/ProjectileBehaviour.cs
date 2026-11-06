@@ -10,8 +10,8 @@ using UnityEngine;
 public class ProjectileBehaviour : SpellBehaviour
 {
     [Header("触发参数")]
-    [Tooltip("弹丸飞行速度（m/s），飞行时间由 distance / speed 自动计算")]
-    [SerializeField] float projectileSpeed = 7.5f;
+    [Tooltip("弹丸飞行速度（m/s），飞行时间由 distance / speed 自动计算。特效和伤害触发体都按这个速度匀速飞行。")]
+    [SerializeField] float projectileSpeed = 12f;
     [SerializeField] float maxDistance     = 15f;
 
     // ── 激活条件 ──────────────────────────────────────────────────────

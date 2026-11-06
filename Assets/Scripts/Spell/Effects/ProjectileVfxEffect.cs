@@ -80,17 +80,16 @@ public class ProjectileVfxEffect : MonoBehaviour, ISpellEffect
     }
 
     /// <summary>
-    /// 该元素弹体特效从施法到击中终点的时间：等待 + 飞行。PixPlays 的飞行时长是固定的，和距离无关，
-    /// 伤害触发体按这个时间走，才能和视觉同时击中。
+    /// 该元素弹体特效出发前的等待时间（秒）。之后弹体按 payload.Duration（距离 / 速度）匀速飞到终点，
+    /// 伤害触发体用同样的等待和飞行时间，才能和视觉同时击中。
     /// </summary>
-    public bool TryGetFlightTiming(MagicElement element, out float delay, out float flyTime)
+    public bool TryGetFlightDelay(MagicElement element, out float delay)
     {
-        delay = flyTime = 0f;
+        delay = 0f;
         var vfx = GetPrefab(element) as ProjectileVfx;
         if (vfx == null)
             return false;
         delay = vfx.FlyDelay;
-        flyTime = vfx.FlyTime;
         return true;
     }
 
