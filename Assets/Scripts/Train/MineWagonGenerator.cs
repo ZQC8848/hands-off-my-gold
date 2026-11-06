@@ -222,6 +222,11 @@ public class MineWagonGenerator : ProceduralMesh
             float z = seatCount == 1 ? 0f : Mathf.Lerp(-span * 0.5f, span * 0.5f, i / (float)(seatCount - 1));
             seat.localPosition = new Vector3(0f, InnerFloorY, z);
         }
+
+        // 墙高变了，金币堆的形状和容量也跟着变
+        var pile = GetComponentInChildren<CoinPileGenerator>(true);
+        if (pile != null && pile.wagon == this)
+            pile.Rebuild();
     }
 
     Transform Anchor(string name)

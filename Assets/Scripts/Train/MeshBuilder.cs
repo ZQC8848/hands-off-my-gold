@@ -120,6 +120,54 @@ public class MeshBuilder
         AddFace(ringB, axis, color);
     }
 
+    /// <summary>
+    /// 低多边形旋转体：profile 是一条 (r, h) 折线（r = 到轴的距离，h = 沿 axis 的高度），绕 axis 转 sides 份。
+    /// 轮廓顺序约定：从顶面中心出发向外、沿外侧往下、最后回到底面中心（在 r 向右、h 向上的平面里是顺时针），
+    /// 这样每一段的外法线都是段方向逆时针转 90°。
+    /// r 为 0 的点表示轴上的点，和相邻的那一圈组成一个平的多边形盖（要求两点 h 相同）。
+    /// colors[i] 是第 i 段（profile[i] → profile[i+1]）的颜色。
+    /// </summary>
+    public void AddLathe(Vector3 center, Vector3 axis, IReadOnlyList<Vector2> profile, IReadOnlyList<TrainColor> colors, int sides, float phaseDeg = 0f)
+    {
+        axis.Normalize();
+        Vector3 u = Vector3.Cross(axis, Mathf.Abs(axis.y) < 0.9f ? Vector3.up : Vector3.right).normalized;
+        Vector3 v = Vector3.Cross(axis, u);
+        var dirs = new Vector3[sides];
+        for (int i = 0; i < sides; i++)
+        {
+            float t = phaseDeg * Mathf.Deg2Rad + i * Mathf.PI * 2f / sides;
+            dirs[i] = u * Mathf.Cos(t) + v * Mathf.Sin(t);
+        }
+        Vector3[] Ring(Vector2 p)
+        {
+            var r = new Vector3[sides];
+            for (int i = 0; i < sides; i++)
+                r[i] = center + dirs[i] * p.x + axis * p.y;
+            return r;
+        }
+        for (int s = 0; s < profile.Count - 1; s++)
+        {
+            Vector2 a = profile[s], b = profile[s + 1];
+            var color = colors[Mathf.Min(s, colors.Count - 1)];
+            if (a.x <= 1e-6f || b.x <= 1e-6f)
+            {
+                // 轴上的点 + 一圈 → 平盖：第一段是顶盖（朝 +axis），其余（最后一段）是底盖（朝 -axis）
+                AddFace(Ring(a.x <= 1e-6f ? b : a), s == 0 ? axis : -axis, color);
+                continue;
+            }
+            var ra = Ring(a);
+            var rb = Ring(b);
+            Vector2 d = b - a;
+            var n2 = new Vector2(-d.y, d.x); // 段方向逆时针转 90° = 外法线
+            for (int i = 0; i < sides; i++)
+            {
+                int j = (i + 1) % sides;
+                Vector3 mid = ((dirs[i] + dirs[j]) * 0.5f).normalized;
+                AddQuad(ra[i], ra[j], rb[j], rb[i], mid * n2.x + axis * n2.y, color);
+            }
+        }
+    }
+
     /// <summary>低多边形圆环，环面法线为 axis。</summary>
     public void AddTorus(Vector3 center, Vector3 axis, float majorRadius, float minorRadius, int majorSegments, int minorSegments, TrainColor color)
     {

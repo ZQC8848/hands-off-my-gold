@@ -100,6 +100,10 @@ static class TrainLabSetup
         wg.rail = spec;
         wg.paletteMaterial = material;
         wg.Rebuild();
+        var pile = wagon.transform.Find("CoinPile").gameObject.AddComponent<CoinPileGenerator>();
+        pile.wagon = wg;
+        pile.paletteMaterial = material;
+        pile.Rebuild();
 
         var cam = new GameObject("Camera").AddComponent<Camera>();
         cam.transform.position = new Vector3(1.1f, 0.9f, 1.3f);
