@@ -1,0 +1,18 @@
+fileFormatVersion: 2
+guid: a271a72c1ffe9dd439ad51adfa642d36
+MonoImporter:
+  externalObjects: {}
+  serializedVersion: 2
+  defaultReferences: []
+  executionOrder: 0
+  icon: {instanceID: 0}
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 
+AssetOrigin:
+  serializedVersion: 1
+  productId: 339036
+  packageName: Party Game Character Pack
+  packageVersion: 1.3
+  assetPath: Assets/Pack_PartyCharacters/Resources/Scripts/FatAdjuster.cs
+  uploadId: 863230
