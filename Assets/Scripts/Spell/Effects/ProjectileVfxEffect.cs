@@ -46,8 +46,6 @@ public class ProjectileVfxEffect : MonoBehaviour, ISpellEffect
         bool isNetActive  = hi != null && hi.Object != null && hi.Object.IsValid
                          && hi.Runner != null && hi.Runner.IsRunning;
         var networkPrefab = prefab.GetComponent<NetworkObject>();
-
-        Debug.Log($"[ProjectileVfxEffect] isNetActive={isNetActive} networkPrefab={networkPrefab != null} prefab={prefab.name}");
         if (isNetActive && networkPrefab != null)
         {
             Vector3 src = payload.Source;

@@ -20,6 +20,12 @@ static class PicoBuild
         bool strict = Environment.GetEnvironmentVariable("PICO_STRICT_VARIANTS") == "1";
         bool previousStrict = PlayerSettings.strictShaderVariantMatching;
         PlayerSettings.strictShaderVariantMatching = strict;
+        // Device logs: no stack traces for Log/Warning (each one costs a stack walk and floods logcat);
+        // errors and exceptions keep theirs. Restored after the build so the project settings stay unchanged.
+        var previousLog = PlayerSettings.GetStackTraceLogType(LogType.Log);
+        var previousWarning = PlayerSettings.GetStackTraceLogType(LogType.Warning);
+        PlayerSettings.SetStackTraceLogType(LogType.Log, StackTraceLogType.None);
+        PlayerSettings.SetStackTraceLogType(LogType.Warning, StackTraceLogType.None);
         try
         {
             // PICO_SCENES=Assets/A.unity;Assets/B.unity builds only those scenes instead of Build Settings.
@@ -42,6 +48,8 @@ static class PicoBuild
         }
         finally
         {
+            PlayerSettings.SetStackTraceLogType(LogType.Log, previousLog);
+            PlayerSettings.SetStackTraceLogType(LogType.Warning, previousWarning);
             PlayerSettings.strictShaderVariantMatching = previousStrict;
         }
     }

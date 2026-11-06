@@ -49,8 +49,6 @@ public class ShieldVfxEffect : MonoBehaviour, ISpellEffect
         Vector3 spawnPos  = payload.Source;
         float   dur       = duration;
         float   vfxRadius = radius * scale; // ShieldVfx 用 Radius 驱动 localScale
-
-        Debug.Log($"[ShieldVfxEffect] isNetActive={isNetActive} networkPrefab={networkPrefab != null} prefab={prefab.name}");
         if (isNetActive && networkPrefab != null)
         {
             var spawnedNo = hi.Runner.Spawn(

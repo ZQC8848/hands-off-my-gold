@@ -38,7 +38,12 @@ public class HandInput : NetworkBehaviour
     [SerializeField] float trailClearDelay = 1f;        // 识别结果显示后多少秒清除轨迹线
 
     [Header("粒子特效（可选）")]
+    [Tooltip("轨迹火花的粒子模板。每只手只实例化一份当发射器，轨迹每采一个点就在该点 Emit 几颗。")]
     [SerializeField] GameObject particlePrefab;
+    [Tooltip("轨迹每个采样点发射的火花数量。")]
+    [SerializeField, Min(0)] int particlesPerPoint = 3;
+
+    ParticleSystem _trailEmitter;
 
     // ── Fusion Networked State ────────────────────────────────────
 
@@ -73,7 +78,6 @@ public class HandInput : NetworkBehaviour
     bool         isDrawing;
     Coroutine    _clearTrailCoroutine;
 
-    ChangeDetector _changeDetector;
 
     // ── 属性 ──────────────────────────────────────────────────────
 
@@ -83,34 +87,6 @@ public class HandInput : NetworkBehaviour
     public bool IsLocalInputSource => CanProcessLocalInput();
 
     // ── Fusion Lifecycle ──────────────────────────────────────────
-
-    public override void Spawned()
-    {
-        _changeDetector = GetChangeDetector(ChangeDetector.Source.SimulationState);
-    }
-
-    /// <summary>
-    /// Render 在每帧渲染时调用（包含远端客户端）。
-    /// 用 ChangeDetector 检测 Networked 属性变化，可在此驱动远端视觉反馈。
-    /// </summary>
-    public override void Render()
-    {
-        if (_changeDetector == null) return;
-        foreach (var change in _changeDetector.DetectChanges(this))
-        {
-            switch (change)
-            {
-                case nameof(LoadedGesture):
-                    Debug.Log($"[HandInput:{handSide}][远端] LoadedGesture → {LoadedGesture}");
-                    break;
-                case nameof(CurrentPose):
-                    Debug.Log($"[HandInput:{handSide}][远端] CurrentPose → {CurrentPose}");
-                    break;
-            }
-        }
-    }
-
-    // ── Unity Lifecycle ───────────────────────────────────────────
 
     void Start()
     {
@@ -320,12 +296,40 @@ public class HandInput : NetworkBehaviour
         SpawnStartParticle(worldPos);
     }
 
+    // 原来每个采样点都 Instantiate 一份粒子预制体（90 Hz 下每只手每秒 90 个，各活 2 秒）。
+    // 现在每只手只实例化一份当发射器，粒子改成世界空间，在采样点直接 Emit；形状模块仍然决定飞散方向。
     void SpawnStartParticle(Vector3 worldPos)
     {
-        if (particlePrefab == null) return;
+        if (particlesPerPoint <= 0 || !EnsureTrailEmitter()) return;
         var tip = GetJointPosition(HandJoint.IndexTip);
-        Quaternion rot = tip != null ? tip.rotation : Quaternion.identity;
-        Instantiate(particlePrefab, worldPos, rot);
+        _trailEmitter.transform.rotation = tip != null ? tip.rotation : Quaternion.identity;
+        var emit = new ParticleSystem.EmitParams { position = worldPos, applyShapeToPosition = true };
+        _trailEmitter.Emit(emit, particlesPerPoint);
+    }
+
+    bool EnsureTrailEmitter()
+    {
+        if (_trailEmitter != null) return true;
+        if (particlePrefab == null) return false;
+        var go = Instantiate(particlePrefab);
+        go.name = $"{particlePrefab.name} ({handSide})";
+        foreach (var c in go.GetComponents<MonoBehaviour>())
+            Destroy(c); // AutoDestory 之类：发射器要一直留着
+        _trailEmitter = go.GetComponent<ParticleSystem>();
+        if (_trailEmitter == null) { Destroy(go); return false; }
+        _trailEmitter.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+        var main = _trailEmitter.main;
+        main.simulationSpace = ParticleSystemSimulationSpace.World;
+        main.loop = false;
+        main.playOnAwake = false;
+        var emission = _trailEmitter.emission;
+        emission.enabled = false;
+        return true;
+    }
+
+    void OnDestroy()
+    {
+        if (_trailEmitter != null) Destroy(_trailEmitter.gameObject);
     }
 
     // ── TrailResult 构建 ──────────────────────────────────────────

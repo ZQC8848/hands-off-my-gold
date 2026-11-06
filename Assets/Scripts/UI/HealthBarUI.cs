@@ -43,8 +43,8 @@ public class HealthBarUI : MonoBehaviour
 
     void Update()
     {
-        if (_player == null)        { Debug.LogWarning("[HealthBarUI] _player is null");        return; }
-        if (_player.Object == null) { Debug.LogWarning("[HealthBarUI] _player.Object is null"); return; }
+        // 玩家生成之前每帧都会走到这里，不打日志。
+        if (_player == null || _player.Object == null) return;
         if (barType == HealthBarType.NetworkPlayer && _player.Object.HasInputAuthority)
         {
             gameObject.SetActive(false);

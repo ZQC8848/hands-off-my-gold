@@ -44,8 +44,6 @@ public class BeamVfxEffect : MonoBehaviour, ISpellEffect
         Vector3 tgt = payload.Target;
         float   dur = duration;
         float   s   = scale;
-
-        Debug.Log($"[BeamVfxEffect] isNetActive={isNetActive} networkPrefab={networkPrefab != null} prefab={prefab.name}");
         if (isNetActive && networkPrefab != null)
         {
             var spawnedNo = hi.Runner.Spawn(

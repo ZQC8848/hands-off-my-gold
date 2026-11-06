@@ -24,6 +24,10 @@ using Random = UnityEngine.Random;
 /// 同一处重复命中主要加深裂纹（命中点附近的缝变宽），半径只稍微扩大。
 /// 脱落的碎块沿墙面法线朝远离施法者的一侧推出、抛起后落地，静止一段时间再缩小消失。
 ///
+/// 渲染：还在墙上的碎块不各自画，而是每面墙合并成一个 mesh（"Intact"，submesh 0 墙面、1 切面），一面墙 2 个
+/// draw call；碎块脱落时才给它自己加 MeshRenderer，同时把合并 mesh 去掉它重建一次（同一帧多块脱落只重建一次）。
+/// 碰撞体仍然每块一个，命中检测和脱落都靠它。
+///
 /// 洞后面：holeMaskMaterial 不为空时，墙背面放一块写 stencil 的遮罩，ArenaPortal 的竞技场只在 stencil 区域里画，
 /// 完好的碎块写了深度会挡住它，所以竞技场只从洞里露出来。
 /// </summary>
@@ -96,12 +100,19 @@ public class BreakableWall : MonoBehaviour, ISpellDamageable
     class Piece
     {
         public GameObject go;
-        public Renderer renderer;
+        public Mesh mesh;
         public Vector2 seed; // 墙面坐标
         public Collider collider;
         public float stress;
         public float volume;
         public bool attached = true;
+        // 合并 mesh 用：顶点已平移到墙的局部坐标。
+        public Vector3[] vertices;
+        public Vector3[] normals;
+        public Vector2[] uv0;
+        public Vector2[] uv2;
+        public int[] outerTriangles;
+        public int[] cutTriangles;
     }
 
     readonly List<Piece> _pieces = new List<Piece>();
@@ -115,6 +126,17 @@ public class BreakableWall : MonoBehaviour, ISpellDamageable
     Vector3 _origin;          // 墙面坐标原点（墙的左下前角，局部坐标）
     Material _attachedMaterial;
     Material _detachedMaterial;
+    Material _insideMaterial;
+    Mesh _intactMesh;
+    bool _intactDirty;
+    readonly List<Collider> _detachedColliders = new List<Collider>();
+    readonly Material[] _uniformTargets = new Material[2];
+    readonly List<Vector3> _combinedVertices = new List<Vector3>();
+    readonly List<Vector3> _combinedNormals = new List<Vector3>();
+    readonly List<Vector2> _combinedUv0 = new List<Vector2>();
+    readonly List<Vector2> _combinedUv2 = new List<Vector2>();
+    readonly List<int> _combinedOuter = new List<int>();
+    readonly List<int> _combinedCut = new List<int>();
 
     static readonly int WallHitsId = Shader.PropertyToID("_WallHits");
     static readonly int WallHitCountId = Shader.PropertyToID("_WallHitCount");
@@ -176,8 +198,10 @@ public class BreakableWall : MonoBehaviour, ISpellDamageable
             m.SetFloat(JitterId, jitter);
             m.SetFloat(PatternSeedId, patternSeed);
         }
+        _uniformTargets[0] = _attachedMaterial;
+        _uniformTargets[1] = _detachedMaterial;
         ApplyCrackUniforms();
-        var inside = insideMaterial != null ? insideMaterial : _detachedMaterial;
+        _insideMaterial = insideMaterial != null ? insideMaterial : _detachedMaterial;
 
         Vector2 size = bounds.size;
         int cols = Mathf.CeilToInt(size.x / cellSize), rows = Mathf.CeilToInt(size.y / cellSize);
@@ -196,26 +220,85 @@ public class BreakableWall : MonoBehaviour, ISpellDamageable
 
                 var go = new GameObject($"Fragment_{cx}_{cy}");
                 go.transform.SetParent(transform, false);
-                go.transform.localPosition = _origin + new Vector3(centroid2.x, centroid2.y, bounds.size.z * 0.5f);
+                var localPos = _origin + new Vector3(centroid2.x, centroid2.y, bounds.size.z * 0.5f);
+                go.transform.localPosition = localPos;
                 go.layer = SpellLayers.RoomSurface >= 0 ? SpellLayers.RoomSurface : gameObject.layer;
-                go.AddComponent<MeshFilter>().sharedMesh = mesh;
-                var r = go.AddComponent<MeshRenderer>();
-                r.sharedMaterials = new[] { _attachedMaterial, inside };
-                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                go.AddComponent<MeshFilter>().sharedMesh = mesh; // 渲染器等脱落时再加
                 var col = go.AddComponent<MeshCollider>();
                 col.convex = true; // 赋值时就在加载阶段烘好凸包，脱落那一帧不用再烘
                 col.sharedMesh = mesh;
 
-                _pieces.Add(new Piece { go = go, renderer = r, collider = col, seed = SeedPosition(cx, cy), volume = area * bounds.size.z });
+                var vertices = mesh.vertices;
+                for (int i = 0; i < vertices.Length; i++)
+                    vertices[i] += localPos;
+                var uv2 = new List<Vector2>();
+                mesh.GetUVs(2, uv2);
+                _pieces.Add(new Piece
+                {
+                    go = go, mesh = mesh, collider = col, seed = SeedPosition(cx, cy), volume = area * bounds.size.z,
+                    vertices = vertices, normals = mesh.normals, uv0 = mesh.uv, uv2 = uv2.ToArray(),
+                    outerTriangles = mesh.GetTriangles(0), cutTriangles = mesh.GetTriangles(1),
+                });
             }
         }
         _attachedCount = _pieces.Count;
+        CreateIntactRenderer();
 
         if (holeMaskMaterial != null)
             CreateHoleMask(bounds);
 
         Debug.Log($"[BreakableWall] {name} 预切割完成：{size.x:F2}x{size.y:F2}m，{_pieces.Count} 块，" +
                   $"overlay={overlayOnRealSurface}，用时 {(Time.realtimeSinceStartup - t0) * 1000f:F0} ms");
+    }
+
+    void CreateIntactRenderer()
+    {
+        var go = new GameObject("Intact");
+        go.transform.SetParent(transform, false);
+        go.layer = SpellLayers.RoomSurface >= 0 ? SpellLayers.RoomSurface : gameObject.layer;
+        _intactMesh = new Mesh { name = $"{name}_Intact" };
+        _intactMesh.MarkDynamic();
+        go.AddComponent<MeshFilter>().sharedMesh = _intactMesh;
+        var r = go.AddComponent<MeshRenderer>();
+        r.sharedMaterials = new[] { _attachedMaterial, _insideMaterial };
+        r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        RebuildIntactMesh();
+    }
+
+    /// <summary>把还在墙上的碎块合并成一个 mesh（墙的局部坐标）。</summary>
+    void RebuildIntactMesh()
+    {
+        _intactDirty = false;
+        _combinedVertices.Clear(); _combinedNormals.Clear(); _combinedUv0.Clear(); _combinedUv2.Clear();
+        _combinedOuter.Clear(); _combinedCut.Clear();
+        foreach (var piece in _pieces)
+        {
+            if (!piece.attached) continue;
+            int b = _combinedVertices.Count;
+            _combinedVertices.AddRange(piece.vertices);
+            _combinedNormals.AddRange(piece.normals);
+            _combinedUv0.AddRange(piece.uv0);
+            _combinedUv2.AddRange(piece.uv2);
+            foreach (int i in piece.outerTriangles) _combinedOuter.Add(b + i);
+            foreach (int i in piece.cutTriangles) _combinedCut.Add(b + i);
+        }
+        _intactMesh.Clear();
+        _intactMesh.indexFormat = _combinedVertices.Count > 65535
+            ? UnityEngine.Rendering.IndexFormat.UInt32 : UnityEngine.Rendering.IndexFormat.UInt16;
+        _intactMesh.SetVertices(_combinedVertices);
+        _intactMesh.SetNormals(_combinedNormals);
+        _intactMesh.SetUVs(0, _combinedUv0);
+        _intactMesh.SetUVs(2, _combinedUv2);
+        _intactMesh.subMeshCount = 2;
+        _intactMesh.SetTriangles(_combinedOuter, 0, false);
+        _intactMesh.SetTriangles(_combinedCut, 1, false);
+        _intactMesh.RecalculateBounds();
+    }
+
+    void LateUpdate()
+    {
+        if (_intactDirty)
+            RebuildIntactMesh();
     }
 
     void CreateHoleMask(Bounds bounds)
@@ -254,7 +337,7 @@ public class BreakableWall : MonoBehaviour, ISpellDamageable
 
     void ApplyCrackUniforms()
     {
-        foreach (var m in new[] { _attachedMaterial, _detachedMaterial })
+        foreach (var m in _uniformTargets)
         {
             if (m == null) continue;
             m.SetVectorArray(WallHitsId, _hitArray);
@@ -265,11 +348,15 @@ public class BreakableWall : MonoBehaviour, ISpellDamageable
     void EnsureFloor()
     {
         // 墙底的世界高度；往下 0.35m 以内已经有碰撞体（真实地板、场景地面）就不用补。
-        float bottom = float.MaxValue;
-        foreach (var piece in _pieces)
-            bottom = Mathf.Min(bottom, piece.renderer.bounds.min.y);
-        if (bottom == float.MaxValue)
+        if (_pieces.Count == 0)
             return;
+        float bottom = float.MaxValue;
+        var b = LocalBounds;
+        for (int i = 0; i < 8; i++)
+        {
+            var corner = new Vector3((i & 1) == 0 ? b.min.x : b.max.x, (i & 2) == 0 ? b.min.y : b.max.y, (i & 4) == 0 ? b.min.z : b.max.z);
+            bottom = Mathf.Min(bottom, transform.TransformPoint(corner).y);
+        }
         var center = transform.TransformPoint(_origin + new Vector3(0.5f, 0f, 0f));
         var probe = new Vector3(center.x, bottom + 0.05f, center.z) - transform.forward * 0.5f;
         if (Physics.Raycast(probe, Vector3.down, 0.35f, ~0, QueryTriggerInteraction.Ignore))
@@ -289,6 +376,7 @@ public class BreakableWall : MonoBehaviour, ISpellDamageable
     {
         if (_attachedMaterial != null) Destroy(_attachedMaterial);
         if (_detachedMaterial != null) Destroy(_detachedMaterial);
+        if (_intactMesh != null) Destroy(_intactMesh);
     }
 
     void Update()
@@ -391,10 +479,11 @@ public class BreakableWall : MonoBehaviour, ISpellDamageable
         piece.attached = false;
         _attachedCount--;
 
-        // 真实墙：掉下来的碎块换成实心灰色（裂纹线仍然保留）。
-        var mats = piece.renderer.sharedMaterials;
-        mats[0] = _detachedMaterial;
-        piece.renderer.sharedMaterials = mats;
+        // 从合并 mesh 里去掉（LateUpdate 统一重建），自己开始渲染。真实墙：掉下来的碎块是实心灰色（裂纹线仍然保留）。
+        _intactDirty = true;
+        var r = piece.go.AddComponent<MeshRenderer>();
+        r.sharedMaterials = new[] { _detachedMaterial, _insideMaterial };
+        r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
 
         // 掉下来的碎块不再挡法术，也不推玩家，只和地板碰撞（见 SpellLayers）。
         if (SpellLayers.Debris >= 0)
@@ -405,11 +494,22 @@ public class BreakableWall : MonoBehaviour, ISpellDamageable
         t.SetParent(transform.parent, true);
 
         // 碎块和邻居的碰撞体是贴合的：不忽略的话，一加刚体就和还在墙上的邻居互相挤住，卡在原位动不了。
-        // 和整面墙所有碎块（包括已经掉下去的）都忽略碰撞；落地仍然会和地板碰撞。
-        var col = piece.go.GetComponent<Collider>();
-        foreach (var other in _pieces)
-            if (other != piece && other.go != null)
-                Physics.IgnoreCollision(col, other.go.GetComponent<Collider>());
+        // 和墙上碎块（RoomSurface 层）的碰撞已经由层矩阵排除（SpellLayers），这里只需和同一面墙已经掉下的碎块互相忽略；
+        // 落地仍然会和地板碰撞。没有 Debris 层时退回到和所有碎块忽略。
+        var col = piece.collider;
+        if (SpellLayers.Debris >= 0)
+        {
+            foreach (var other in _detachedColliders)
+                if (other != null)
+                    Physics.IgnoreCollision(col, other);
+            _detachedColliders.Add(col);
+        }
+        else
+        {
+            foreach (var other in _pieces)
+                if (other != piece && other.collider != null)
+                    Physics.IgnoreCollision(col, other.collider);
+        }
 
         var rb = piece.go.AddComponent<Rigidbody>();
         rb.mass = Mathf.Max(0.2f, piece.volume * density);
