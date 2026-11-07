@@ -168,6 +168,26 @@ public class MeshBuilder
         }
     }
 
+    /// <summary>
+    /// 凸棱台：bottom 和 top 是点数相同、顺序对应的两圈点（各自共面），侧面两两连成四边形，两端封盖。
+    /// 法线朝向由各面中心相对整体中心的方向决定，所以点的绕向不重要。用于排障器、斜屋顶这类不规则块。
+    /// </summary>
+    public void AddFrustum(IReadOnlyList<Vector3> bottom, IReadOnlyList<Vector3> top, TrainColor color)
+    {
+        int n = bottom.Count;
+        Vector3 c = Vector3.zero, cb = Vector3.zero, ct = Vector3.zero;
+        for (int i = 0; i < n; i++) { cb += bottom[i]; ct += top[i]; }
+        cb /= n; ct /= n; c = (cb + ct) * 0.5f;
+        for (int i = 0; i < n; i++)
+        {
+            int j = (i + 1) % n;
+            Vector3 mid = (bottom[i] + bottom[j] + top[i] + top[j]) * 0.25f;
+            AddQuad(bottom[i], bottom[j], top[j], top[i], mid - c, color);
+        }
+        AddFace(bottom, cb - c, color);
+        AddFace(top, ct - c, color);
+    }
+
     /// <summary>低多边形圆环，环面法线为 axis。</summary>
     public void AddTorus(Vector3 center, Vector3 axis, float majorRadius, float minorRadius, int majorSegments, int minorSegments, TrainColor color)
     {

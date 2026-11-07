@@ -8,7 +8,7 @@ using UnityEngine.SceneManagement;
 /// 生成程序化火车用的共享资源和测试场景，可以重复运行：
 ///  - Assets/Train/TrainPalette.png（按 TrainPalette.Colors 生成的 4×4 调色板）和 TrainPalette.mat（URP Lit）
 ///  - Assets/Train/RailSpec.asset（轨距等共用尺寸）
-///  - Assets/Scenes/TrainLab.unity：一段直轨 + 一节车厢，用来看轮轨贴合和墙高滑条
+///  - Assets/Scenes/TrainLab.unity：一段直轨 + 火车头（驾驶室里站着司机小人）+ 一节车厢，用来看轮轨贴合、驾驶室净空和墙高滑条
 /// </summary>
 static class TrainLabSetup
 {
@@ -17,6 +17,9 @@ static class TrainLabSetup
     const string MaterialPath = Dir + "/TrainPalette.mat";
     const string SpecPath = Dir + "/RailSpec.asset";
     const string ScenePath = "Assets/Scenes/TrainLab.unity";
+    const string DriverPrefabPath = "Assets/Pack_PartyCharacters/Prefabs/PrefabsInAsset/character (soldier hat).prefab";
+    /// <summary>小人的统一缩放，和设计文档 §10.9 性能预算里的"约 0.2 倍"一致。</summary>
+    public const float MinionScale = 0.2f;
 
     [MenuItem("Tools/Train/Setup Train Lab")]
     public static void Run()
@@ -89,25 +92,45 @@ static class TrainLabSetup
         SceneManager.MoveGameObjectToScene(track, scene);
         var tg = track.AddComponent<TrackSegmentGenerator>();
         tg.rail = spec;
-        tg.length = 1.8f;
+        tg.length = 2.0f;
         tg.paletteMaterial = material;
         tg.Rebuild();
 
+        var loco = new GameObject("Locomotive", typeof(MeshFilter), typeof(MeshRenderer));
+        SceneManager.MoveGameObjectToScene(loco, scene);
+        loco.transform.position = new Vector3(0f, spec.RailTop, 0.45f); // 原点在轨顶
+        var lg = loco.AddComponent<LocomotiveGenerator>();
+        lg.rail = spec;
+        lg.paletteMaterial = material;
+        lg.Rebuild();
+        var driverPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(DriverPrefabPath);
+        if (driverPrefab != null)
+        {
+            var driver = (GameObject)PrefabUtility.InstantiatePrefab(driverPrefab, scene);
+            driver.name = "Driver (soldier hat)";
+            driver.transform.SetParent(loco.transform.Find("Driver"), false);
+            driver.transform.localScale = Vector3.one * MinionScale;
+        }
+
         var wagon = new GameObject("MineWagon", typeof(MeshFilter), typeof(MeshRenderer));
         SceneManager.MoveGameObjectToScene(wagon, scene);
-        wagon.transform.position = new Vector3(0f, spec.RailTop, 0f); // 原点在轨顶
         var wg = wagon.AddComponent<MineWagonGenerator>();
         wg.rail = spec;
         wg.paletteMaterial = material;
         wg.Rebuild();
+        // 车厢前挂钩环和火车头后挂钩环重合
+        float wagonFrontRing = wg.chassisLength * 0.5f + 0.065f;
+        wagon.transform.position = loco.transform.TransformPoint(loco.transform.Find("RearCoupler").localPosition)
+            - new Vector3(0f, 0f, wagonFrontRing);
+        wagon.transform.position = new Vector3(0f, spec.RailTop, wagon.transform.position.z);
         var pile = wagon.transform.Find("CoinPile").gameObject.AddComponent<CoinPileGenerator>();
         pile.wagon = wg;
         pile.paletteMaterial = material;
         pile.Rebuild();
 
         var cam = new GameObject("Camera").AddComponent<Camera>();
-        cam.transform.position = new Vector3(1.1f, 0.9f, 1.3f);
-        cam.transform.LookAt(new Vector3(0f, 0.2f, 0f));
+        cam.transform.position = new Vector3(1.6f, 1.0f, 1.6f);
+        cam.transform.LookAt(new Vector3(0f, 0.25f, 0.1f));
         cam.nearClipPlane = 0.01f;
         SceneManager.MoveGameObjectToScene(cam.gameObject, scene);
 
