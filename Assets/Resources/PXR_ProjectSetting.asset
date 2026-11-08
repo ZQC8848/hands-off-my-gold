@@ -33,7 +33,7 @@ MonoBehaviour:
   spatialAnchor: 0
   sceneCapture: 1
   sharedAnchor: 0
-  spatialMesh: 0
+  spatialMesh: 1
   planeDetection: 0
   secureMR: 0
   meshLod: 0
@@ -49,7 +49,7 @@ MonoBehaviour:
   objectTracking: 0
   keyboardPassthrough: 0
   arFoundation: 0
-  mrSafeguard: 0
+  mrSafeguard: 1
   enableRecommendMSAA: 0
   recommendSubsamping: 0
   recommendMSAA: 0

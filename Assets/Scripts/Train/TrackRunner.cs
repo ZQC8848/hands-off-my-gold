@@ -35,6 +35,14 @@ public class TrackRunner : MonoBehaviour
 
     void Start() => Init();
 
+    /// <summary>按车现在的摆放（沿车头前方排成一条直线、挂钩对齐）量车距并存下来。轨道还没生成时（MR 场景）在编辑器里调用。</summary>
+    public void MeasureSpacing()
+    {
+        _offsets = new float[cars.Length];
+        for (int i = 0; i < cars.Length; i++)
+            _offsets[i] = Vector3.Dot(cars[0].position - cars[i].position, cars[0].forward);
+    }
+
     void Init()
     {
         bool measure = _offsets == null || _offsets.Length != cars.Length;

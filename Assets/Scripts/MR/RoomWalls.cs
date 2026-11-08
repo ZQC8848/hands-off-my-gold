@@ -95,6 +95,10 @@ public class RoomWalls : MonoBehaviour
 
     public bool IsReady { get; private set; }
     public RoomInfo Info { get; private set; }
+    /// <summary>搭建房间用的锚点数据（真机上是实时查到的，编辑器里是快照）。铁轨生成器读它。</summary>
+    public RoomSnapshot Snapshot { get; private set; }
+    /// <summary>锚点坐标系的根节点（挂在 XR Origin 的 TrackablesParent 下）。快照里的坐标都相对它。</summary>
+    public Transform Root { get; private set; }
 
     readonly List<BreakableWall> _walls = new();
     bool _querying, _queryPending;
@@ -310,6 +314,8 @@ public class RoomWalls : MonoBehaviour
         var root = new GameObject("Room").transform;
         if (origin != null)
             root.SetParent(origin.TrackablesParent, false);
+        Root = root;
+        Snapshot = snap;
 
         var surfaces = Classify(snap);
         Transform AnchorObject(Surface s)

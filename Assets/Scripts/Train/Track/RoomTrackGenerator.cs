@@ -17,7 +17,20 @@ public class RoomTrackGenerator : ProceduralMesh, ITrackPath
     [Tooltip("钢轨挤出时，中心线简化的容差（米）。越小弯道越圆，面数越多。")]
     public float railSimplifyTolerance = 0.004f;
 
+    RoomWalls.RoomSnapshot _runtimeSnapshot;
+    Vector2? _startHint;
+
     public TrackPlanner.Result LastPlan { get; private set; }
+    /// <summary>上一次规划用时（毫秒）。</summary>
+    public float PlanMilliseconds { get; private set; }
+
+    /// <summary>运行时用实时房间数据生成（优先于 snapshot 资源）。startHint 是玩家所在位置（本物体局部 XZ），起点放在离它近的那头。</summary>
+    public void SetRoom(RoomWalls.RoomSnapshot room, Vector2? startHint)
+    {
+        _runtimeSnapshot = room;
+        _startHint = startHint;
+        Rebuild();
+    }
     public RoomLayout Room { get; private set; }
 
     RailSpec ITrackPath.Rail => rail;
@@ -27,11 +40,13 @@ public class RoomTrackGenerator : ProceduralMesh, ITrackPath
     protected override void Build(MeshBuilder b)
     {
         LastPlan = null;
-        if (rail == null || snapshot == null)
+        if (rail == null || (_runtimeSnapshot == null && snapshot == null))
             return;
-        var snap = JsonUtility.FromJson<RoomWalls.RoomSnapshot>(snapshot.text);
+        var snap = _runtimeSnapshot ?? JsonUtility.FromJson<RoomWalls.RoomSnapshot>(snapshot.text);
         Room = RoomLayout.FromSnapshot(snap, classification);
-        LastPlan = TrackPlanner.Plan(Room, settings);
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        LastPlan = TrackPlanner.Plan(Room, settings, _startHint);
+        PlanMilliseconds = (float)watch.Elapsed.TotalMilliseconds;
         var path = LastPlan.path;
         if (path == null)
         {

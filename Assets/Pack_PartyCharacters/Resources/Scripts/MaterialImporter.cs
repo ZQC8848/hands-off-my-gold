@@ -1,3 +1,5 @@
+// 第三方包自带的编辑器脚本放在了 Resources 里而不是 Editor 文件夹，打包时会因为引用 UnityEditor 编译失败，所以只在编辑器里编译。
+#if UNITY_EDITOR
 using UnityEngine;
 using UnityEditor;
 using UnityEngine.Rendering;
@@ -75,3 +77,4 @@ namespace CapsuleCharacter.EditorTools
         }
     }
 }
+#endif
