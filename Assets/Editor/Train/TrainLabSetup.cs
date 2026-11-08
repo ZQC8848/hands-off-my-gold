@@ -8,7 +8,8 @@ using UnityEngine.SceneManagement;
 /// 生成程序化火车用的共享资源和测试场景，可以重复运行：
 ///  - Assets/Train/TrainPalette.png（按 TrainPalette.Colors 生成的 4×4 调色板）和 TrainPalette.mat（URP Lit）
 ///  - Assets/Train/RailSpec.asset（轨距等共用尺寸）
-///  - Assets/Scenes/TrainLab.unity：一段直轨 + 火车头（驾驶室里站着司机小人）+ 一节车厢，用来看轮轨贴合、驾驶室净空和墙高滑条
+///  - Assets/Scenes/TrainLab.unity：一段 4 m 直轨 + 火车头（驾驶室里站着司机小人）+ 一节车厢，用来看轮轨贴合、驾驶室净空和墙高滑条。
+///    进入 Play 模式后 TrackRunner 让整列车沿轨道循环行驶，车轮和连杆由各车的 WheelSpin 按行驶距离转动。
 /// </summary>
 static class TrainLabSetup
 {
@@ -18,11 +19,18 @@ static class TrainLabSetup
     const string SpecPath = Dir + "/RailSpec.asset";
     const string ScenePath = "Assets/Scenes/TrainLab.unity";
     const string DriverPrefabPath = "Assets/Pack_PartyCharacters/Prefabs/PrefabsInAsset/character (soldier hat).prefab";
-    /// <summary>小人的统一缩放，和设计文档 §10.9 性能预算里的"约 0.2 倍"一致。</summary>
-    public const float MinionScale = 0.2f;
+    /// <summary>小人的统一缩放。原来是 0.2（设计文档 §10.9 性能预算按"约 0.2 倍"估算）；为了让火车头驾驶室矮一些、比例更像卡通火车，改成 0.14。</summary>
+    public const float MinionScale = 0.14f;
 
     [MenuItem("Tools/Train/Setup Train Lab")]
     public static void Run()
+    {
+        var (material, spec) = EnsureAssets();
+        BuildScene(material, spec);
+        Debug.Log("[TrainLabSetup] done");
+    }
+
+    internal static (Material, RailSpec) EnsureAssets()
     {
         Directory.CreateDirectory(Dir);
         var material = EnsurePaletteMaterial();
@@ -33,11 +41,46 @@ static class TrainLabSetup
             AssetDatabase.CreateAsset(spec, SpecPath);
         }
         AssetDatabase.SaveAssets();
-        BuildScene(material, spec);
-        Debug.Log("[TrainLabSetup] done");
+        return (material, spec);
     }
 
-    static Material EnsurePaletteMaterial()
+    /// <summary>火车头（带司机）+ 一节装金币的车厢，沿 +Z 摆成一条直线、挂钩对齐。返回两节车。</summary>
+    internal static Transform[] BuildConsist(Scene scene, Material material, RailSpec spec, Vector3 locoPosition)
+    {
+        var loco = new GameObject("Locomotive", typeof(MeshFilter), typeof(MeshRenderer));
+        SceneManager.MoveGameObjectToScene(loco, scene);
+        loco.transform.position = locoPosition;
+        var lg = loco.AddComponent<LocomotiveGenerator>();
+        lg.rail = spec;
+        lg.paletteMaterial = material;
+        lg.Rebuild();
+        var driverPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(DriverPrefabPath);
+        if (driverPrefab != null)
+        {
+            var driver = (GameObject)PrefabUtility.InstantiatePrefab(driverPrefab, scene);
+            driver.name = "Driver (soldier hat)";
+            driver.transform.SetParent(loco.transform.Find("Driver"), false);
+            driver.transform.localScale = Vector3.one * MinionScale;
+        }
+
+        var wagon = new GameObject("MineWagon", typeof(MeshFilter), typeof(MeshRenderer));
+        SceneManager.MoveGameObjectToScene(wagon, scene);
+        var wg = wagon.AddComponent<MineWagonGenerator>();
+        wg.rail = spec;
+        wg.paletteMaterial = material;
+        wg.Rebuild();
+        // 车厢前挂钩环和火车头后挂钩环重合
+        float wagonFrontRing = wg.chassisLength * 0.5f + 0.065f;
+        Vector3 ring = loco.transform.TransformPoint(loco.transform.Find("RearCoupler").localPosition);
+        wagon.transform.position = new Vector3(locoPosition.x, locoPosition.y, ring.z - wagonFrontRing);
+        var pile = wagon.transform.Find("CoinPile").gameObject.AddComponent<CoinPileGenerator>();
+        pile.wagon = wg;
+        pile.paletteMaterial = material;
+        pile.Rebuild();
+        return new[] { loco.transform, wagon.transform };
+    }
+
+    internal static Material EnsurePaletteMaterial()
     {
         int n = TrainPalette.Size;
         var tex = new Texture2D(n, n, TextureFormat.RGBA32, false);
@@ -92,41 +135,16 @@ static class TrainLabSetup
         SceneManager.MoveGameObjectToScene(track, scene);
         var tg = track.AddComponent<TrackSegmentGenerator>();
         tg.rail = spec;
-        tg.length = 2.0f;
+        tg.length = 4.0f;
         tg.paletteMaterial = material;
         tg.Rebuild();
 
-        var loco = new GameObject("Locomotive", typeof(MeshFilter), typeof(MeshRenderer));
-        SceneManager.MoveGameObjectToScene(loco, scene);
-        loco.transform.position = new Vector3(0f, spec.RailTop, 0.45f); // 原点在轨顶
-        var lg = loco.AddComponent<LocomotiveGenerator>();
-        lg.rail = spec;
-        lg.paletteMaterial = material;
-        lg.Rebuild();
-        var driverPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(DriverPrefabPath);
-        if (driverPrefab != null)
-        {
-            var driver = (GameObject)PrefabUtility.InstantiatePrefab(driverPrefab, scene);
-            driver.name = "Driver (soldier hat)";
-            driver.transform.SetParent(loco.transform.Find("Driver"), false);
-            driver.transform.localScale = Vector3.one * MinionScale;
-        }
+        var cars = BuildConsist(scene, material, spec, new Vector3(0f, spec.RailTop, 0.45f)); // 原点在轨顶
 
-        var wagon = new GameObject("MineWagon", typeof(MeshFilter), typeof(MeshRenderer));
-        SceneManager.MoveGameObjectToScene(wagon, scene);
-        var wg = wagon.AddComponent<MineWagonGenerator>();
-        wg.rail = spec;
-        wg.paletteMaterial = material;
-        wg.Rebuild();
-        // 车厢前挂钩环和火车头后挂钩环重合
-        float wagonFrontRing = wg.chassisLength * 0.5f + 0.065f;
-        wagon.transform.position = loco.transform.TransformPoint(loco.transform.Find("RearCoupler").localPosition)
-            - new Vector3(0f, 0f, wagonFrontRing);
-        wagon.transform.position = new Vector3(0f, spec.RailTop, wagon.transform.position.z);
-        var pile = wagon.transform.Find("CoinPile").gameObject.AddComponent<CoinPileGenerator>();
-        pile.wagon = wg;
-        pile.paletteMaterial = material;
-        pile.Rebuild();
+        var runner = new GameObject("TrackRunner").AddComponent<TrackRunner>();
+        SceneManager.MoveGameObjectToScene(runner.gameObject, scene);
+        runner.track = tg;
+        runner.cars = cars;
 
         var cam = new GameObject("Camera").AddComponent<Camera>();
         cam.transform.position = new Vector3(1.6f, 1.0f, 1.6f);

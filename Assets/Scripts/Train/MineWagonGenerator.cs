@@ -91,27 +91,50 @@ public class MineWagonGenerator : ProceduralMesh
         BuildCouplers(b);
     }
 
+    /// <summary>主网格里只放不转的轴箱；轮对在 <see cref="BuildParts"/> 里生成成子物体。</summary>
     void BuildWheels(MeshBuilder b)
     {
         float y = WheelCenterY;
         float tread = rail.railHeadWidth;
         foreach (float sz in new[] { -1f, 1f })
-        {
-            float z = sz * halfWheelbase;
             foreach (float sx in new[] { -1f, 1f })
             {
-                float x = sx * rail.gauge * 0.5f; // 踏面中心 = 钢轨中心线
-                b.AddCylinder(new Vector3(x, y, z), Vector3.right, wheelRadius, tread, wheelSides, TrainColor.Beige, 90f);
-                b.AddCylinder(new Vector3(x, y, z), Vector3.right, wheelRadius * 0.72f, tread + 0.004f, wheelSides, TrainColor.RedBrown, 90f);
-                b.AddCylinder(new Vector3(x, y, z), Vector3.right, 0.024f, tread + 0.012f, 8, TrainColor.Beige, 90f);
-                // 轮缘在钢轨内侧：外侧面贴着踏面内侧，正好碰到钢轨头的内侧面
-                float fx = sx * (rail.gauge * 0.5f - tread * 0.5f - flangeWidth * 0.5f);
-                b.AddCylinder(new Vector3(fx, y, z), Vector3.right, wheelRadius + flangeDepth, flangeWidth, wheelSides, TrainColor.RailGrey, 90f);
                 // 轴箱在车轮外侧
                 float bx = sx * (rail.gauge * 0.5f + tread * 0.5f + 0.021f);
-                b.AddBox(new Vector3(bx, y + 0.01f, z), new Vector3(0.03f, 0.05f, 0.05f), TrainColor.Beige);
+                b.AddBox(new Vector3(bx, y + 0.01f, sz * halfWheelbase), new Vector3(0.03f, 0.05f, 0.05f), TrainColor.Beige);
             }
-            b.AddCylinder(new Vector3(0f, y, z), Vector3.right, 0.012f, rail.gauge, 6, TrainColor.RailGrey);
+    }
+
+    protected override void BuildParts()
+    {
+        if (rail == null)
+            return;
+        var spin = GetComponent<WheelSpin>();
+        if (spin == null)
+            spin = gameObject.AddComponent<WheelSpin>();
+        spin.wheelsets.Clear();
+        spin.rods.Clear();
+        float y = WheelCenterY;
+        float tread = rail.railHeadWidth;
+        var zs = new[] { halfWheelbase, -halfWheelbase };
+        for (int i = 0; i < zs.Length; i++)
+        {
+            float z = zs[i];
+            var axle = BuildPart($"Wheelset_{i}", new Vector3(0f, y, z), b =>
+            {
+                foreach (float sx in new[] { -1f, 1f })
+                {
+                    float x = sx * rail.gauge * 0.5f; // 踏面中心 = 钢轨中心线
+                    b.AddCylinder(new Vector3(x, y, z), Vector3.right, wheelRadius, tread, wheelSides, TrainColor.Beige, 90f);
+                    b.AddCylinder(new Vector3(x, y, z), Vector3.right, wheelRadius * 0.72f, tread + 0.004f, wheelSides, TrainColor.RedBrown, 90f);
+                    b.AddCylinder(new Vector3(x, y, z), Vector3.right, 0.024f, tread + 0.012f, 8, TrainColor.Beige, 90f);
+                    // 轮缘在钢轨内侧：外侧面贴着踏面内侧，正好碰到钢轨头的内侧面
+                    float fx = sx * (rail.gauge * 0.5f - tread * 0.5f - flangeWidth * 0.5f);
+                    b.AddCylinder(new Vector3(fx, y, z), Vector3.right, wheelRadius + flangeDepth, flangeWidth, wheelSides, TrainColor.RailGrey, 90f);
+                }
+                b.AddCylinder(new Vector3(0f, y, z), Vector3.right, 0.012f, rail.gauge, 6, TrainColor.RailGrey);
+            });
+            spin.wheelsets.Add(new WheelSpin.Wheelset { axle = axle, radius = wheelRadius });
         }
     }
 
