@@ -13,6 +13,7 @@ public static class MinionSetup
         d.coinMaterial = palette;
         d.maxScavengers = 8;
         d.scavengerDelay = 0.8f;
+        d.thiefPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Minions/Prefabs/Thief.prefab");
         d.scavengerPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Minions/Prefabs/Scavenger.prefab");
         return d;
     }

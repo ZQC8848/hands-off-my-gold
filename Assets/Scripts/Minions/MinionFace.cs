@@ -118,6 +118,8 @@ public class MinionFace : MonoBehaviour
         if (m == _shown)
             return;
         _shown = m;
+        // 每次都重新读一遍材质数组：身体颜色可能被别的脚本换过（小偷进场时随机换颜色）
+        _mats = body.sharedMaterials;
         _mats[faceSlot] = m;
         body.sharedMaterials = _mats;
     }

@@ -2,12 +2,12 @@ using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
-/// 小人寻路用的图。小人不能直接跳上现实里的桌子，但可以顺着倾斜的铁轨走上去，所以图有三种节点：
+/// 小人寻路用的图。图有三种节点：
 ///  - 地面格子：在地板多边形里、离墙不小于小人半径、不在任何家具的投影里、不在门架立柱脚下、不在很低的坡道正下方；
 ///  - 桌面格子：铁轨可以跨过的家具（桌子）的顶面，高度是桌面高度；
 ///  - 铁轨节点：沿铁轨每隔一格取一个点，高度是铁轨的高度。
-/// 地面和桌面之间没有直接的边。铁轨贴地的地方和地面格子相连，铁轨经过桌面（高度差不多）的地方和桌面格子相连，
-/// 所以要上桌子只能从铁轨贴地的一头走上坡道。
+/// 上桌子有两条路：在桌子边上跳上去（桌沿的桌面格子和旁边的地面格子之间有"跳跃边"，小人沿抛物线跳上跳下），
+/// 或者顺着铁轨的坡道走上去（铁轨贴地的地方连着地面，铁轨经过桌面的地方连着桌面）。
 /// 坐标是房间坐标的 XZ（和 <see cref="RoomLayout"/>、铁轨规划同一套），高度是离地板的高度，每格默认 10 cm。
 /// 寻路是 A*（格子上 8 方向、不穿对角），出来的路径在同一层内用"能直线走到就跳过中间点"拉直。
 /// </summary>
@@ -31,6 +31,9 @@ public class MinionNavGrid
 
     int _n;                 // nx * ny
     int[] _cellLink;        // 地面/桌面节点 → 相连的铁轨节点编号（没有为 -1）
+    int[] _jumpLink;        // 地面/桌面节点 → 可以跳过去的另一层节点（地面 ↔ 桌面，没有为 -1）
+    /// <summary>跳上跳下桌子的代价：基础值加上每米高度的值（单位是"格"）。比走路贵，所以能走就不跳。</summary>
+    public const float JumpBaseCost = 4f, JumpCostPerMeter = 8f;
     int[] _trackLink;       // 铁轨节点 → 相连的地面或桌面节点编号（没有为 -1）
 
     // A* 的工作区，重复使用，不产生垃圾
@@ -202,6 +205,51 @@ public class MinionNavGrid
             g._cellLink[node] = 2 * n + t;
         }
 
+        // 跳跃边：桌沿的桌面格子 ↔ 旁边最近的地面格子（水平距离不超过 jumpReach）
+        const float jumpReach = 0.45f;
+        g._jumpLink = new int[2 * n];
+        for (int k = 0; k < 2 * n; k++)
+            g._jumpLink[k] = -1;
+        int jr = Mathf.CeilToInt(jumpReach / cell);
+        for (int k = 0; k < n; k++)
+        {
+            if (!g.tableWalkable[k])
+                continue;
+            int ci = k % g.nx, cj = k / g.nx;
+            // 只看桌沿上的格子（上下左右有一格不是同一个桌面）
+            bool rim = false;
+            for (int e = 0; e < 4 && !rim; e++)
+            {
+                int i = ci + (e == 0 ? 1 : e == 1 ? -1 : 0), j = cj + (e == 2 ? 1 : e == 3 ? -1 : 0);
+                rim = i < 0 || j < 0 || i >= g.nx || j >= g.ny || !g.tableWalkable[j * g.nx + i] ||
+                      Mathf.Abs(g.tableHeight[j * g.nx + i] - g.tableHeight[k]) > 0.08f;
+            }
+            if (!rim)
+                continue;
+            int best = -1;
+            float bestD = jumpReach * jumpReach;
+            for (int j = cj - jr; j <= cj + jr; j++)
+                for (int i = ci - jr; i <= ci + jr; i++)
+                {
+                    if (i < 0 || j < 0 || i >= g.nx || j >= g.ny)
+                        continue;
+                    int m2 = j * g.nx + i;
+                    if (!g.walkable[m2])
+                        continue;
+                    float d = (g.Center(m2) - g.Center(k)).sqrMagnitude;
+                    if (d < bestD)
+                    {
+                        bestD = d;
+                        best = m2;
+                    }
+                }
+            if (best < 0)
+                continue;
+            g._jumpLink[n + k] = best;
+            if (g._jumpLink[best] < 0)
+                g._jumpLink[best] = n + k;
+        }
+
         // 连通块（整张图）
         int total = 2 * n + m;
         g.region = new int[total];
@@ -356,6 +404,9 @@ public class MinionNavGrid
             }
         if (_cellLink[node] >= 0)
             result.Add((_cellLink[node], 0.5f));
+        int jump = _jumpLink[node];
+        if (jump >= 0 && (jump >= n || FloorOk(jump)))
+            result.Add((jump, JumpBaseCost + JumpCostPerMeter * Mathf.Abs(NodeHeight(jump) - NodeHeight(node))));
     }
 
     static float DistToSegment(Vector2 p, Vector2 a, Vector2 b)

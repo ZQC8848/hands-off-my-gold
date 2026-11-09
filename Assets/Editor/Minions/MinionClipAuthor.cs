@@ -25,6 +25,10 @@ public static class MinionClipAuthor
     };
 
     static readonly string[] RightArmBones = { "RightShoulder", "RightArm", "RightForeArm", "RightHand" };
+    static readonly string[] BothArmBones =
+    {
+        "LeftShoulder", "LeftArm", "LeftForeArm", "LeftHand", "RightShoulder", "RightArm", "RightForeArm", "RightHand",
+    };
 
     /// <summary>一个关键姿势。</summary>
     public class Pose
@@ -41,8 +45,12 @@ public static class MinionClipAuthor
         public Pose Rot(string bone, Quaternion q) { delta[bone] = q; return this; }
         public Pose Aim(string bone, float x, float y, float z) { aim[bone] = new Vector3(x, y, z).normalized; return this; }
         /// <summary>"Left"/"Right" → 让这只手的指尖够到 target（角色根坐标），hint 是手肘偏向的方向。</summary>
-        public readonly Dictionary<string, (Vector3 target, Vector3 hint)> reach = new();
-        public Pose Reach(string side, Vector3 target, Vector3 hint) { reach[side] = (target, hint); return this; }
+        public readonly Dictionary<string, (Vector3 target, Vector3 hint, float tipScale)> reach = new();
+        /// <param name="tipScale">
+        /// 第二段（前臂）按几倍长度算。1 = 手真的碰到 target；
+        /// 2 = 手停在 target 前面一个前臂的长度（举金币用：手举不到那么高，金币略微浮在手的上方）。
+        /// </param>
+        public Pose Reach(string side, Vector3 target, Vector3 hint, float tipScale = 1f) { reach[side] = (target, hint, tipScale); return this; }
     }
 
     /// <summary>手臂自然下垂、略微外撑（胶囊身体很粗，垂直下垂会埋进身体）。</summary>
@@ -89,6 +97,21 @@ public static class MinionClipAuthor
             .Aim("RightShoulder", 1f, 0.1f, 0f)
             .Reach("Right", SackGrip, new Vector3(0.9f, -0.25f, 0.45f));
         return Build("Pose_CarrySack", new[] { P(0f), P(0.5f) }, RightArmBones, true);
+    }
+
+    /// <summary>
+    /// 小偷举着金币时金币的位置（角色根坐标）：头顶前上方，戴高帽子也不会挡住。
+    /// 手臂只有 0.85 长，其实够不到这么高，所以金币略微浮在手的上方（用户 2026-11-09 选的就是这个样子）。
+    /// </summary>
+    public static readonly Vector3 CoinCarry = new Vector3(0f, 2.62f, 0.55f);
+
+    /// <summary>双手把金币举在头顶前上方（覆盖层用，只有两条手臂的曲线）。</summary>
+    public static AnimationClip BuildCarryOverheadPose()
+    {
+        Pose P(float t) => new Pose().At(t)
+            .Reach("Left", CoinCarry + new Vector3(-0.24f, -0.06f, 0f), new Vector3(-1f, -0.3f, 0.2f), 2f)
+            .Reach("Right", CoinCarry + new Vector3(0.24f, -0.06f, 0f), new Vector3(1f, -0.3f, 0.2f), 2f);
+        return Build("Pose_CarryOverhead", new[] { P(0f), P(0.5f) }, BothArmBones, true);
     }
 
     /// <summary>下蹲，右手往前下方够一下，再站起来（约 0.6 秒）。</summary>
@@ -158,8 +181,8 @@ public static class MinionClipAuthor
                     // 两段 IK：上臂一段，前臂和手当成一段直的
                     Transform arm = tf[kv.Key + "Arm"], fore = tf[kv.Key + "ForeArm"], hand = tf[kv.Key + "Hand"];
                     Vector3 s = arm.position, target = kv.Value.target;
-                    // 手这一段和前臂一样长（模型里手没有子骨骼，手臂网格一直延伸到手骨骼之外同样的长度）
-                    float a = Vector3.Distance(arm.position, fore.position), b = Vector3.Distance(fore.position, hand.position) * 2f;
+                    // 手臂的网格到手骨骼的位置就结束了（量过：手部顶点没有超出手骨骼），所以第二段就是前臂的长度
+                    float a = Vector3.Distance(arm.position, fore.position), b = Vector3.Distance(fore.position, hand.position) * kv.Value.tipScale;
                     Vector3 st = target - s;
                     float d = Mathf.Clamp(st.magnitude, Mathf.Abs(a - b) + 0.01f, a + b - 0.01f);
                     Vector3 u = st.normalized;
@@ -312,6 +335,108 @@ public static class MinionClipAuthor
             r.sharedMaterial = palette;
             r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         }
+    }
+
+    // ---------------------------------------------------------------- 普通小偷
+
+    static readonly string[] ThiefHats = { "party hat", "hat", "hair", "egg", "pineapple" };
+    // 不用蓝色系：蓝色留给友军
+    static readonly string[] ThiefColors = { "Cream", "Brown", "Green", "Yellow", "Orange", "Red", "Pink", "Grey" };
+
+    /// <summary>
+    /// 普通小偷的预制体和 Animator：身体用素材包的默认小人，头上挂 5 顶可选的帽子（进场时随机开一顶或都不开），
+    /// 上胸下面有一个 CoinAnchor 放举着的金币；第二层 Carry 是"双手举过头"的覆盖层。
+    /// </summary>
+    [MenuItem("Tools/Minions/Build Thief")]
+    public static void BuildThief()
+    {
+        var carry = BuildCarryOverheadPose();
+        const string ctrlPath = "Assets/Minions/Animations/Thief.controller";
+        AssetDatabase.DeleteAsset(ctrlPath);
+        var ctrl = AnimatorController.CreateAnimatorControllerAtPath(ctrlPath);
+        var sm = ctrl.layers[0].stateMachine;
+        void Add(string state, string clipPath)
+        {
+            var st = sm.AddState(state);
+            st.motion = AssetDatabase.LoadAssetAtPath<AnimationClip>(clipPath);
+        }
+        Add("Idle", PackAnims + "Idle.anim");
+        Add("Run", PackAnims + "running default.anim");
+        Add("Jump", PackAnims + "Jump.anim");
+        Add("Fall", PackAnims + "fall.anim");
+        Add("Dizzy", MixamoClipBuilder.OutDir + "/DizzyIdle.anim");
+        var layer = new AnimatorControllerLayer
+        {
+            name = "Carry",
+            defaultWeight = 0f,
+            blendingMode = AnimatorLayerBlendingMode.Override,
+            stateMachine = new AnimatorStateMachine { name = "Carry", hideFlags = HideFlags.HideInHierarchy },
+        };
+        AssetDatabase.AddObjectToAsset(layer.stateMachine, ctrl);
+        layer.stateMachine.AddState("CarryOverhead").motion = carry;
+        ctrl.AddLayer(layer);
+        EditorUtility.SetDirty(ctrl);
+        AssetDatabase.SaveAssets();
+
+        const string packPrefabs = "Assets/Pack_PartyCharacters/Prefabs/PrefabsInAsset/";
+        const string prefabPath = "Assets/Minions/Prefabs/Thief.prefab";
+        var inst = (GameObject)PrefabUtility.InstantiatePrefab(AssetDatabase.LoadAssetAtPath<GameObject>(packPrefabs + "character default.prefab"));
+        inst.name = "Thief";
+        inst.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+        Transform spine2 = null, holder = null;
+        foreach (var t in inst.GetComponentsInChildren<Transform>(true))
+        {
+            if (t.name == "Spine2") spine2 = t;
+            if (t.name == "customize_objects") holder = t;
+        }
+        // 帽子：从各自的预制体里把帽子物体复制过来，局部位置照抄
+        var hats = new List<GameObject>();
+        foreach (string hat in ThiefHats)
+        {
+            var src = AssetDatabase.LoadAssetAtPath<GameObject>($"{packPrefabs}character ({hat}).prefab");
+            Transform srcHolder = null;
+            foreach (var t in src.GetComponentsInChildren<Transform>(true))
+                if (t.name == "customize_objects")
+                    srcHolder = t;
+            foreach (Transform child in srcHolder)
+            {
+                var copy = UnityEngine.Object.Instantiate(child.gameObject, holder, false);
+                copy.name = child.name;
+                copy.transform.localPosition = child.localPosition;
+                copy.transform.localRotation = child.localRotation;
+                copy.transform.localScale = child.localScale;
+                copy.SetActive(false);
+                hats.Add(copy);
+            }
+        }
+        var anchor = new GameObject("CoinAnchor").transform;
+        anchor.SetParent(spine2, false);
+        anchor.position = inst.transform.TransformPoint(CoinCarry);
+        anchor.rotation = inst.transform.rotation;
+
+        inst.GetComponent<Animator>().runtimeAnimatorController = ctrl;
+        var face = inst.AddComponent<MinionFace>();
+        face.faces = AssetDatabase.LoadAssetAtPath<MinionFaceSet>(MinionFaceBuilder.SetPath);
+        face.startExpression = MinionExpression.Sneaky;
+        var thief = inst.AddComponent<Thief>();
+        thief.maxHealth = 20f;
+        thief.hats = hats.ToArray();
+        thief.coinAnchor = anchor;
+        var data = new SerializedObject(AssetDatabase.LoadMainAssetAtPath("Assets/Pack_PartyCharacters/Resources/Scripts/CharacterData.asset"));
+        var bm = data.FindProperty("bodyMaterials");
+        var bodies = new List<Material>();
+        for (int i = 0; i < bm.arraySize; i++)
+        {
+            var m = (Material)bm.GetArrayElementAtIndex(i).objectReferenceValue;
+            foreach (string c in ThiefColors)
+                if (m != null && m.name.StartsWith(c + " "))
+                    bodies.Add(m);
+        }
+        thief.bodyMaterials = bodies.ToArray();
+        Directory.CreateDirectory("Assets/Minions/Prefabs");
+        PrefabUtility.SaveAsPrefabAsset(inst, prefabPath);
+        UnityEngine.Object.DestroyImmediate(inst);
+        Debug.Log($"[MinionClipAuthor] 小偷已生成：{hats.Count} 顶帽子，{bodies.Count} 种身体颜色。");
     }
 
     // ---------------------------------------------------------------- 拾荒者的 Animator

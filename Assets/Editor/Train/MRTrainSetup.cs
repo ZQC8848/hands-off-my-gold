@@ -63,7 +63,7 @@ static class MRTrainSetup
         // 测试阶段：真机上只有站点撒出的几枚金币，拾荒者太少不好测法术，所以地上每 2 秒随机掉一枚金币引它们出来。
         // 正式玩法做好（小偷从车上偷金币）之后把 debugCoinInterval 改回 0。
         var director = MinionSetup.AddDirector(root, track, material);
-        director.debugCoinInterval = 2f;
+        director.debugCoinInterval = 0f;   // 小偷做好了：地上的金币来自被打掉的赃物和站点撒出的，不再随机掉
         director.debugMaxLooseCoins = 10;
         director.scavengerDelay = 0.5f;
         // 玩家双手捏金币

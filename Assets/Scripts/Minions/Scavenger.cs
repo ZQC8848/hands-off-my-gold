@@ -140,7 +140,9 @@ public class Scavenger : Minion
                 bool arrived = Advance(dt);
                 // 走到了；或者金币在走不进去的地方（立柱脚下、家具边上），走到最近处伸手够
                 float dist = Vector2.Distance(Pos, coinPos);
-                if (dist <= reach + 0.05f || (arrived && dist <= MinionDirector.CoinReach + 0.1f))
+                // 要在同一个高度上才够得着（金币在桌上、自己还在桌子底下不算）
+                bool sameLevel = !Hopping && Mathf.Abs(Height - coinHeight) < 0.2f;
+                if (sameLevel && (dist <= reach + 0.05f || (arrived && dist <= MinionDirector.CoinReach + 0.1f)))
                     Enter(State.PickUp);
                 break;
 

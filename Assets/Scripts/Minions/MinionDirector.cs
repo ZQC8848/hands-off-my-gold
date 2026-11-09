@@ -23,6 +23,15 @@ public class MinionDirector : MonoBehaviour
     [Tooltip("进场点离目标金币至少这么远（米），让玩家有反应时间。")]
     public float minSpawnDistance = 2.5f;
 
+    [Header("小偷")]
+    public GameObject thiefPrefab;
+    [Tooltip("同时在场的小偷上限。")]
+    public int maxThieves = 3;
+    [Tooltip("车上有金币时，每隔多久放一个小偷进来（秒）。")]
+    public float thiefInterval = 5f;
+    [Tooltip("矿车上的站位（车斗开口上的位置，u 沿车宽、v 沿车长，范围 -1 到 1）。同一时间车上最多站这么多个小偷。")]
+    public Vector2[] seats = { new Vector2(0f, -0.6f), new Vector2(0f, 0.6f), new Vector2(0f, 0f) };
+
     [Header("测试用")]
     [Tooltip("每隔这么多秒在地面上随机掉一枚金币（0 = 关）。只为了在编辑器里一次看到很多拾荒者，正式场景里保持 0。")]
     public float debugCoinInterval;
@@ -47,6 +56,17 @@ public class MinionDirector : MonoBehaviour
     public float trainMargin = 0.1f;
     int _stationsVersion = -1;
     readonly Stack<Scavenger> _pool = new();
+    readonly Stack<Thief> _thiefPool = new();
+    Thief[] _seatOwner;
+    float _thiefWait;
+    bool _hadCoins;
+    readonly List<Minion> _tmp = new();
+
+    /// <summary>矿车和车上的金币（从站点脚本拿）。</summary>
+    public MineWagonGenerator Wagon => _stations != null ? _stations.wagon : null;
+    public WagonCoins Coins => _stations != null ? _stations.coins : null;
+    /// <summary>这一局因为金币被偷光而失败。</summary>
+    public bool Failed { get; private set; }
     float _wait, _debugCoin;
 
     void Update()
@@ -54,7 +74,11 @@ public class MinionDirector : MonoBehaviour
         if (track == null || track.Room == null || track.Length <= 0f)
             return;
         if (_stations == null)
+        {
             _stations = GetComponent<TrackStations>();
+            if (_stations != null)
+                _stations.RunRestarted += OnRunRestarted;
+        }
         // 站点摆好（或重新摆过）之后再建图：立柱是障碍
         int version = _stations != null ? _stations.BuildVersion : 0;
         if (Grid == null || version != _stationsVersion)
@@ -74,6 +98,7 @@ public class MinionDirector : MonoBehaviour
                 DropTestCoin();
             }
         }
+        UpdateThieves();
         if (scavengerPrefab == null)
             return;
 
@@ -110,6 +135,7 @@ public class MinionDirector : MonoBehaviour
         var sw = System.Diagnostics.Stopwatch.StartNew();
         FloorY = track.Room.floorY;
         Grid = MinionNavGrid.Build(track.Room, track, _stations != null ? _stations.PostFeet : null);
+        BuildTableTops();
         int walk = 0;
         foreach (bool w in Grid.walkable)
             if (w) walk++;
@@ -117,6 +143,33 @@ public class MinionDirector : MonoBehaviour
         foreach (bool w in Grid.tableWalkable)
             if (w) tables++;
         Debug.Log($"[MinionDirector] 寻路图 {Grid.nx}×{Grid.ny}：地面 {walk} 格，桌面 {tables} 格，铁轨 {Grid.trackPos.Length} 个节点，贴墙 {Grid.edgeCells.Count} 格，立柱 {(_stations != null ? _stations.PostFeet.Count : 0)} 根，用时 {sw.Elapsed.TotalMilliseconds:F1} ms");
+    }
+
+    Transform _tableTops;
+
+    /// <summary>
+    /// 给小人能上去的家具（桌子）的顶面各放一块薄的碰撞体（RoomFloor 层）：
+    /// 金币能落在桌面上，朝桌面打的弹体也会落在桌面上。只做顶面，因为扫描数据里只有顶面的位置可靠。
+    /// </summary>
+    void BuildTableTops()
+    {
+        if (_tableTops != null)
+            Destroy(_tableTops.gameObject);
+        _tableTops = new GameObject("TableTops").transform;
+        _tableTops.SetParent(Room, false);
+        int layer = LayerMask.NameToLayer("RoomFloor");
+        foreach (var b in track.Room.boxes)
+        {
+            if (b.kind != RoomLayout.BoxKind.Bridgeable)
+                continue;
+            var go = new GameObject("TableTop");
+            if (layer >= 0)
+                go.layer = layer;
+            go.transform.SetParent(_tableTops, false);
+            go.transform.localPosition = new Vector3(b.center.x, b.topY - 0.02f, b.center.y);
+            go.transform.localRotation = Quaternion.LookRotation(new Vector3(-b.axisX.y, 0f, b.axisX.x), Vector3.up);
+            go.AddComponent<BoxCollider>().size = new Vector3(b.half.x * 2f, 0.04f, b.half.y * 2f);
+        }
     }
 
     /// <summary>
@@ -211,6 +264,143 @@ public class MinionDirector : MonoBehaviour
         _active.Add(s);
     }
 
+    // ---------------------------------------------------------------- 小偷
+
+    void UpdateThieves()
+    {
+        var coins = Coins;
+        if (thiefPrefab == null || coins == null || Wagon == null || Failed)
+            return;
+        // 失败：车上有过金币，现在被偷光了
+        if (coins.Count > 0)
+            _hadCoins = true;
+        else if (_hadCoins && Stolen > 0)
+        {
+            Failed = true;
+            Debug.Log($"[MinionDirector] 车上的金币被偷光了：被带走 {Stolen} 枚，击倒 {Killed} 个");
+            _stations.FailRun();
+            return;
+        }
+        if (coins.Count == 0)
+        {
+            _thiefWait = 0f;
+            return;
+        }
+        int thieves = 0;
+        foreach (var m in _active)
+            if (m is Thief && !m.Dead)
+                thieves++;
+        if (thieves >= maxThieves)
+            return;
+        _thiefWait += Time.deltaTime;
+        if (_thiefWait < thiefInterval)
+            return;
+        _thiefWait = 0f;
+        SpawnThief();
+    }
+
+    void SpawnThief()
+    {
+        // 进场点：和铁轨连通、离矿车不太近的贴墙格子里随机挑一个
+        Vector2 cart = ToRoom(Wagon.transform.position);
+        int trackRegion = Grid.trackPos.Length > 0 ? Grid.region[2 * Grid.CellCount] : -1;
+        int pick = -1;
+        for (int attempt = 0; attempt < 40 && pick < 0; attempt++)
+        {
+            int k = Grid.edgeCells[Random.Range(0, Grid.edgeCells.Count)];
+            if ((trackRegion < 0 || Grid.region[k] == trackRegion) && (Grid.Center(k) - cart).sqrMagnitude >= minSpawnDistance * minSpawnDistance)
+                pick = k;
+        }
+        if (pick < 0)
+            return;
+        Thief t = null;
+        while (_thiefPool.Count > 0 && t == null)
+            t = _thiefPool.Pop();
+        if (t == null)
+        {
+            var go = Instantiate(thiefPrefab, Room);
+            go.name = "Thief";
+            t = go.GetComponent<Thief>();
+        }
+        t.Init(this, Grid.Center(pick), minionScale);
+        Vector2 dir = cart - t.Pos;
+        t.transform.localRotation = Quaternion.LookRotation(new Vector3(dir.x, 0f, dir.y), Vector3.up);
+        _active.Add(t);
+    }
+
+    public bool TryTakeSeat(Thief who, out int seat)
+    {
+        _seatOwner ??= new Thief[seats.Length];
+        for (int i = 0; i < _seatOwner.Length; i++)
+            if (_seatOwner[i] == null)
+            {
+                _seatOwner[i] = who;
+                seat = i;
+                return true;
+            }
+        seat = -1;
+        return false;
+    }
+
+    public void ReleaseSeat(Thief who)
+    {
+        if (_seatOwner == null)
+            return;
+        for (int i = 0; i < _seatOwner.Length; i++)
+            if (_seatOwner[i] == who)
+                _seatOwner[i] = null;
+    }
+
+    /// <summary>车上第 seat 个站位现在的世界坐标（车斗上沿）。</summary>
+    public Vector3 SeatWorld(int seat)
+    {
+        var w = Wagon;
+        Vector2 uv = seats[Mathf.Clamp(seat, 0, seats.Length - 1)];
+        return w.BinOpeningPoint(uv.x, uv.y, w.wallHeight);
+    }
+
+    public Vector3 FloorWorld(Vector2 room) => Room.TransformPoint(new Vector3(room.x, FloorY, room.y));
+
+    /// <summary>
+    /// from 附近能落脚的地面点（跳下车、被打飞时用）。先试矿车两侧（preferAwayFromTrack）或被打飞的方向，
+    /// 都不行就找最近的能站的地方。
+    /// </summary>
+    public Vector2 LandingBeside(Vector2 from, Vector2 hitDir, float distance, bool preferAwayFromTrack)
+    {
+        Vector2 side = hitDir;
+        if (Wagon != null)
+        {
+            Vector3 r = Room.InverseTransformDirection(Wagon.transform.right);
+            side = new Vector2(r.x, r.z).normalized;
+            if (Vector2.Dot(side, hitDir) < 0f)
+                side = -side;
+        }
+        Vector2 first = preferAwayFromTrack ? side : hitDir.normalized;
+        foreach (var dir in new[] { first, side, -side, hitDir.normalized, -hitDir.normalized })
+        {
+            int node = Grid.NearestNode(from + dir * distance, 0f, 0.25f);
+            if (node >= 0 && !Grid.IsTrack(node))
+                return Grid.NodePos(node);
+        }
+        int any = Grid.NearestNode(from, 0f, 2f);
+        return any >= 0 ? Grid.NodePos(any) : from;
+    }
+
+    void OnRunRestarted()
+    {
+        // 重新开局：场上的小人全部清掉（金币已经被站点脚本回收了）
+        _tmp.Clear();
+        _tmp.AddRange(_active);
+        foreach (var m in _tmp)
+            Despawn(m);
+        Stolen = Killed = 0;
+        _hadCoins = false;
+        Failed = false;
+        _thiefWait = 0f;
+        if (_seatOwner != null)
+            System.Array.Clear(_seatOwner, 0, _seatOwner.Length);
+    }
+
     // ---------------------------------------------------------------- 火车
 
     /// <summary>
@@ -279,7 +469,7 @@ public class MinionDirector : MonoBehaviour
         // 被车身压到的小人：往离中线近的那一侧撞开，落在车身外面
         foreach (var m in _active)
         {
-            if (m.Dead || m.Height > 0.05f)
+            if (m.Dead || m.Height > 0.05f || m.IgnoresTrain)
                 continue;
             foreach (var r in _carRects)
             {
@@ -334,6 +524,8 @@ public class MinionDirector : MonoBehaviour
         m.gameObject.SetActive(false);
         if (m is Scavenger s)
             _pool.Push(s);
+        else if (m is Thief t)
+            _thiefPool.Push(t);
     }
 
     public void OnCoinsStolen(Minion m, int count)

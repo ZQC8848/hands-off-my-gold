@@ -211,8 +211,20 @@ public class TrackStations : MonoBehaviour
             Invoke(nameof(RestartRun), finishHold);
     }
 
+    /// <summary>重新开局时（到终点后循环，或者失败后）。</summary>
+    public event System.Action RunRestarted;
+
+    /// <summary>车上的金币被偷光：这一局失败，过一会儿重新开局。</summary>
+    public void FailRun()
+    {
+        Debug.Log($"[TrackStations] 金币被偷光，失败。撒出 {Lost} 枚");
+        CancelInvoke(nameof(RestartRun));
+        Invoke(nameof(RestartRun), finishHold);
+    }
+
     void RestartRun()
     {
+        RunRestarted?.Invoke();
         ResetRun();
         runner.Restart(_startLead);
     }
