@@ -60,7 +60,12 @@ static class MRTrainSetup
         spawner.cars = cars.Select(c => c.gameObject).ToArray();
 
         TrainLabSetup.AddStations(root, track, runner, cars, material);
-        MinionSetup.AddDirector(root, track, material);
+        // 测试阶段：真机上只有站点撒出的几枚金币，拾荒者太少不好测法术，所以地上每 2 秒随机掉一枚金币引它们出来。
+        // 正式玩法做好（小偷从车上偷金币）之后把 debugCoinInterval 改回 0。
+        var director = MinionSetup.AddDirector(root, track, material);
+        director.debugCoinInterval = 2f;
+        director.debugMaxLooseCoins = 10;
+        director.scavengerDelay = 0.5f;
         // 玩家双手捏金币
         foreach (var h in new[] { UnityEngine.XR.Hands.Handedness.Left, UnityEngine.XR.Hands.Handedness.Right })
             root.AddComponent<CoinGrabber>().hand = h;

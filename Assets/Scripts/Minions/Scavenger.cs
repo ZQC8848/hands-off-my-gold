@@ -2,18 +2,26 @@ using UnityEngine;
 
 /// <summary>
 /// 拾荒者：不上车，只捡散落在地上的金币（站点撒出来的、玩家扔偏的、被炸出来的）。
-/// 流程：从房间边缘进场 → 找最近的一枚没人要的金币并预约 → 走过去 → 下蹲捡起来放进麻袋 → 跑向最近的边缘离开，金币就丢了。
-/// 被法术打中会把麻袋里的金币掉在地上；地上没有金币时等一会儿，再没有就空手离开。
+/// 流程：从房间边缘进场 → 找最近的一枚没人要的金币并预约 → 走过去 → 下蹲捡起来放进麻袋 → 一半的概率带着金币跑向最近的边缘离开，
+/// 一半的概率继续找下一枚：地上有就直接过去；没有就闲逛，闲逛时一看到金币就过去，逛满时间还没有就离开。带出房间的金币就丢了。
+/// 麻袋一开始是空的，捡到几枚袋口就露出几枚（最多三枚）。被法术打中会把麻袋里的金币全掉在地上；
+/// 刚进场时地上没有金币就等一会儿，再没有就空手离开。
 /// </summary>
 public class Scavenger : Minion
 {
-    public enum State { Seek, GoToCoin, PickUp, Flee, Leave }
+    public enum State { Seek, GoToCoin, PickUp, Wander, Flee, Leave }
 
     [Header("拾荒")]
     [Tooltip("摸向金币时的速度和得手后逃跑的速度（米/秒）。摸过去要慢，给玩家反应时间。")]
     public float sneakSpeed = 0.6f, fleeSpeed = 1.1f;
-    [Tooltip("捡到几枚就跑。")]
-    public int capacity = 1;
+    [Tooltip("麻袋最多装几枚，装满就走。")]
+    public int capacity = 5;
+    [Tooltip("每捡到一枚之后，直接带着金币离开的概率；其余情况继续找下一枚。")]
+    [Range(0f, 1f)] public float leaveChance = 0.5f;
+    [Tooltip("想继续找但地上没有金币时，最多闲逛多久（秒）。闲逛时一看到金币就过去，逛满还没有就离开。")]
+    public float wanderTime = 10f;
+    [Tooltip("闲逛时的速度（米/秒）和每次走多远（米）。")]
+    public float wanderSpeed = 0.4f, wanderRadius = 1.2f;
     [Tooltip("离金币多近算走到了（米）。")]
     public float reach = 0.1f;
     [Tooltip("下蹲动画里手碰到金币的时刻和动画总长（秒）。")]
@@ -26,6 +34,8 @@ public class Scavenger : Minion
 
     Coin _target;
     Vector2 _exit;
+    float _wanderPause;
+    readonly System.Collections.Generic.List<GameObject> _sackCoins = new();
     float _timer, _repath;
     bool _grabbed;
     // 得手之后的表情：金币眼、墨镜、坏笑里随机一个
@@ -43,6 +53,12 @@ public class Scavenger : Minion
         _approach = Approach[Random.Range(0, Approach.Length)];
         if (Anim != null && Anim.layerCount > 1)
             Anim.SetLayerWeight(1, 1f);   // 右手一直拽着麻袋
+        if (_sackCoins.Count == 0)
+            foreach (var t in GetComponentsInChildren<Transform>(true))
+                if (t.name.StartsWith("SackCoin"))
+                    _sackCoins.Add(t.gameObject);
+        _sackCoins.Sort((a, b) => string.CompareOrdinal(a.name, b.name));
+        RefreshSack();
         Enter(State.Seek);
     }
 
@@ -55,11 +71,18 @@ public class Scavenger : Minion
             case State.Seek:
                 Stop();
                 Play("Idle");
-                if (Face != null) Face.SetBase(_approach);
+                if (Face != null) Face.SetBase(Carried > 0 ? _gloat : _approach);
                 break;
             case State.GoToCoin:
                 speed = sneakSpeed;
-                if (Face != null) Face.SetBase(_approach);
+                if (Face != null) Face.SetBase(Carried > 0 ? _gloat : _approach);
+                break;
+            case State.Wander:
+                Stop();
+                speed = wanderSpeed;
+                _wanderPause = 0f;
+                _repath = 0f;
+                if (Face != null) Face.SetBase(_gloat);
                 break;
             case State.PickUp:
                 Stop();
@@ -94,8 +117,9 @@ public class Scavenger : Minion
             case State.GoToCoin:
                 if (!TargetValid())
                 {
+                    // 金币没了（被别人抢先、被玩家捏走、超时消失）
                     ReleaseTarget();
-                    Enter(State.Seek);
+                    Enter(Carried > 0 ? State.Wander : State.Seek);
                     break;
                 }
                 // 金币可能还在滚，隔一会儿重新规划一次
@@ -108,7 +132,7 @@ public class Scavenger : Minion
                     if (!MoveTo(coinPos, coinHeight))
                     {
                         ReleaseTarget();
-                        Enter(State.Seek);
+                        Enter(Carried > 0 ? State.Wander : State.Seek);
                         break;
                     }
                 }
@@ -128,6 +152,7 @@ public class Scavenger : Minion
                     {
                         _target.Recycle();
                         Carried++;
+                        RefreshSack();
                         // 拿到金币的那一刻换成得意的表情，一直保持到逃出房间
                         _gloat = Gloat[Random.Range(0, Gloat.Length)];
                         if (Face != null) Face.SetBase(_gloat);
@@ -135,7 +160,54 @@ public class Scavenger : Minion
                     _target = null;
                 }
                 if (_timer >= pickUpLength)
-                    Enter(Carried >= capacity ? State.Flee : State.Seek);
+                {
+                    if (Carried == 0)
+                        Enter(State.Seek);                       // 金币在伸手之前没了
+                    else if (Carried >= capacity || Random.value < leaveChance)
+                        Enter(State.Flee);                       // 见好就收
+                    else
+                        Enter(State.Wander);                     // 继续找：地上有就马上过去，没有就闲逛，逛满时间还没有就离开
+                }
+                break;
+
+            case State.Wander:
+                // 闲逛时一直留意地上：一有能拿的金币就立刻过去；逛满时间还没有就离开
+                _repath -= dt;
+                if (_repath <= 0f)
+                {
+                    _repath = 0.3f;
+                    if (TryPickTarget())
+                    {
+                        Enter(State.GoToCoin);
+                        break;
+                    }
+                }
+                if (_timer >= wanderTime)
+                {
+                    Enter(State.Flee);
+                    break;
+                }
+                if (HasPath)
+                {
+                    Play("Run", 0.15f, runAnimSpeed * speed / fleeSpeed);
+                    if (Advance(dt) || Blocked)
+                    {
+                        Stop();
+                        _wanderPause = Random.Range(0.6f, 1.6f);
+                    }
+                }
+                else
+                {
+                    Play("Idle", 0.15f);
+                    _wanderPause -= dt;
+                    if (_wanderPause <= 0f)
+                    {
+                        // 在附近随机挑一个能走到的地方溜达过去
+                        Vector2 to = Pos + Random.insideUnitCircle.normalized * Random.Range(0.4f, wanderRadius);
+                        if (!Director.Grid.Walkable(to) || !MoveTo(to))
+                            _wanderPause = 0.3f;
+                    }
+                }
                 break;
 
             case State.Flee:
@@ -161,6 +233,7 @@ public class Scavenger : Minion
                     if (Carried > 0)
                         Director.OnCoinsStolen(this, Carried);
                     Carried = 0;
+                    RefreshSack();
                     Director.Despawn(this);
                 }
                 break;
@@ -218,6 +291,14 @@ public class Scavenger : Minion
             coin.Launch(from, Random.rotation, new Vector3(side.x, 1.6f, side.y), Random.insideUnitSphere * 10f, Director.transform.position.y - 5f);
         }
         Carried = 0;
+        RefreshSack();
+    }
+
+    /// <summary>袋口露出的金币：捡到几枚显示几枚，空袋子一枚都不显示。</summary>
+    void RefreshSack()
+    {
+        for (int i = 0; i < _sackCoins.Count; i++)
+            _sackCoins[i].SetActive(i < Carried);
     }
 
     protected override void OnHit(float damage)

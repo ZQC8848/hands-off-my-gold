@@ -4,7 +4,7 @@ using UnityEngine;
 /// 单手掌心爆炸 Blast 法术 — 触发层。
 ///
 /// 触发条件：单手 PalmOpen 手势
-/// 职责：校验手心朝向条件 → 计算爆炸方向（Camera→Palm 在 XZ 平面投影）→ 确定生成位置（地面/掌心） → 构建 SpellPayload → FireEffects()
+/// 职责：校验手心朝向条件 → 计算爆炸方向（水平方向是 Camera→Palm 在 XZ 平面的投影；火、风再加上手掌的俯仰）→ 确定生成位置（地面/掌心） → 构建 SpellPayload → FireEffects()
 /// VFX 由同 GameObject 上的 BlastVfxEffect 负责，触发层不感知特效细节。
 /// </summary>
 public class BlastBehaviour : SpellBehaviour
@@ -28,6 +28,8 @@ public class BlastBehaviour : SpellBehaviour
     [Tooltip("不落地的 Blast（火、风）起点沿施法方向前移的距离（米），让爆发离开眼前，减少 VR 里的满屏 overdraw。")]
     [SerializeField] float palmForwardOffset = 0.4f;
     [SerializeField] float groundRayLength = 10f;
+    [Tooltip("不落地的 Blast（火、风）可以跟着手掌上下倾斜：最多朝下、朝上各多少度。")]
+    [SerializeField] float maxPitchDown = 60f, maxPitchUp = 40f;
 
     [Header("触发约束（宽容度）")]
     [Tooltip("手心 Z 轴与 Camera Z 轴夹角上限（度）；超出则触发失败")]
@@ -53,8 +55,20 @@ public class BlastBehaviour : SpellBehaviour
 
         bool    spawnOnGround = GetConfig(trailResult.element)?.isSpawnOnGround ?? false;
         Vector3 source        = GetSpawnPosition(palm, spawnOnGround);
-        if (!spawnOnGround) source += blastDir * palmForwardOffset;
+        if (!spawnOnGround)
+        {
+            // 火、风：跟着手掌的俯仰倾斜（水平方向仍然是 Camera→手心），这样能朝地上的小人打
+            float pitch = Mathf.Asin(Mathf.Clamp(palm.forward.y, -1f, 1f)) * Mathf.Rad2Deg;
+            pitch = Mathf.Clamp(pitch, -maxPitchDown, maxPitchUp);
+            Vector3 right = Vector3.Cross(Vector3.up, blastDir);
+            blastDir = Quaternion.AngleAxis(-pitch, right) * blastDir;
+            source += blastDir * palmForwardOffset;
+        }
         Vector3 target        = source + blastDir * blastDistance;
+        // 朝下打时，爆发的终点停在地板上，不钻到地板下面
+        if (!spawnOnGround && blastDir.y < -0.05f &&
+            Physics.Raycast(source, blastDir, out RaycastHit floorHit, blastDistance, SpellLayers.FloorMask))
+            target = floorHit.point;
 
         FireEffects(new SpellPayload
         {

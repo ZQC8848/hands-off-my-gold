@@ -24,6 +24,15 @@ public static class SpellLayers
     /// <summary>法术命中检测（瞄准射线、弹道、光束、爆炸范围）用的掩码。</summary>
     public static int SpellHitMask => ~(Bit(RoomFloor) | Bit(Debris) | Bit(Arena));
 
+    /// <summary>
+    /// 弹体瞄准用的掩码：在 <see cref="SpellHitMask"/> 的基础上加上地板。
+    /// 敌人是站在地上的小个子，朝地面打的弹体要落在地板上炸开，不能穿过地板飞走。
+    /// </summary>
+    public static int ProjectileAimMask => SpellHitMask | Bit(RoomFloor);
+
+    /// <summary>只有地板。</summary>
+    public static int FloorMask => Bit(RoomFloor);
+
     /// <summary>Blast 找落地点的向下射线：要能打到地板，但不能停在墙、碎块或竞技场上。</summary>
     public static int GroundMask => ~(Bit(RoomSurface) | Bit(Debris) | Bit(Arena));
 

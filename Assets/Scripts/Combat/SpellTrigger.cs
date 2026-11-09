@@ -113,6 +113,10 @@ public class SpellTrigger : MonoBehaviour
 
         if (!_hasHit && t >= 1f)
         {
+            // 飞到终点（瞄准射线打到的地板、火车、门架，或者最远射程）没有直接命中任何目标：
+            // 在落点炸开，范围内的可受击物体（站在旁边的小人、附近的墙）按距离受伤。
+            Explode(_target);
+            _hasHit = true;
             Destroy(gameObject);
         }
     }
@@ -145,6 +149,14 @@ public class SpellTrigger : MonoBehaviour
         {
             if (TryHit(hit.collider)) return;
         }
+    }
+
+    void Explode(Vector3 point)
+    {
+        var impact = new SpellImpact(point, _wallDamage);
+        var damaged = new System.Collections.Generic.HashSet<ISpellDamageable>();
+        foreach (var col in Physics.OverlapSphere(point, impact.Range, SpellLayers.SpellHitMask, QueryTriggerInteraction.Collide))
+            CombatTargeting.TryDamageLocal(col, impact, damaged);
     }
 
     void OnTriggerEnter(Collider other)

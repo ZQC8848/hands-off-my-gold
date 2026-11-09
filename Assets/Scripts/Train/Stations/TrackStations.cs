@@ -80,6 +80,8 @@ public class TrackStations : MonoBehaviour
         _spawned.Clear();
         _stations.Clear();
         _postFeet.Clear();
+        EnsureSpellBlocker(locomotive != null ? locomotive.transform : null);
+        EnsureSpellBlocker(wagon != null ? wagon.transform : null);
         var plan = track != null ? track.LastPlan : null;
         if (plan?.path == null)
         {
@@ -215,6 +217,39 @@ public class TrackStations : MonoBehaviour
         runner.Restart(_startLead);
     }
 
+    /// <summary>
+    /// 给一节车厢加一个盒子碰撞体（Default 层），让法术的瞄准射线和弹体被车身挡住。
+    /// 金币在 Debris 层，不和它碰撞，所以倒金币、车斗里的金币都不受影响。
+    /// </summary>
+    static void EnsureSpellBlocker(Transform car)
+    {
+        if (car == null || car.Find("SpellBlocker") != null)
+            return;
+        bool any = false;
+        var b = new Bounds();
+        foreach (var mf in car.GetComponentsInChildren<MeshFilter>())
+        {
+            if (mf.sharedMesh == null || mf.GetComponentInParent<CoinPileGenerator>() != null)
+                continue;
+            var mb = mf.sharedMesh.bounds;
+            for (int c = 0; c < 8; c++)
+            {
+                Vector3 corner = mb.center + Vector3.Scale(mb.extents, new Vector3((c & 1) * 2 - 1, (c >> 1 & 1) * 2 - 1, (c >> 2 & 1) * 2 - 1));
+                Vector3 p = car.InverseTransformPoint(mf.transform.TransformPoint(corner));
+                if (!any) { b = new Bounds(p, Vector3.zero); any = true; }
+                else b.Encapsulate(p);
+            }
+        }
+        if (!any)
+            return;
+        var go = new GameObject("SpellBlocker");
+        go.transform.SetParent(car, false);
+        go.layer = 0;
+        var box = go.AddComponent<BoxCollider>();
+        box.center = b.center;
+        box.size = b.size;
+    }
+
     /// <param name="postX">立柱离中线的横向距离。</param>
     /// <param name="postY">立柱离门架中心的纵向距离（0 表示只有一排立柱）。</param>
     GameObject Place(GameObject model, float s, string name, float postX, float postY)
@@ -236,6 +271,10 @@ public class TrackStations : MonoBehaviour
             if (paletteMaterial != null)
                 foreach (var r in m.GetComponentsInChildren<MeshRenderer>())
                     r.sharedMaterial = paletteMaterial;
+            // 碰撞体：法术的瞄准射线和弹体会被门架挡住（Default 层；金币在 Debris 层，不受影响）
+            foreach (var mf in m.GetComponentsInChildren<MeshFilter>())
+                if (mf.sharedMesh != null && mf.GetComponent<Collider>() == null)
+                    mf.gameObject.AddComponent<MeshCollider>().sharedMesh = mf.sharedMesh;
         }
         _spawned.Add(holder.gameObject);
         return holder.gameObject;
