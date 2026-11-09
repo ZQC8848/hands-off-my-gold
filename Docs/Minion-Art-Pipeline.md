@@ -178,9 +178,36 @@ flowchart TD
 | 项 | 内容 |
 |---|---|
 | 行为 | 不上车，只捡散落在地上的金币，捡到 1 枚就跑向墙洞 |
-| 基础版 | 帽子待选（egg 或 pineapple），身体颜色待定 |
-| 配件 | 一个麻袋（Blender 建模），挂在 Spine2 |
+| 基础版 | 马桶搋子帽（pump），棕色身体 |
+| 配件 | 一个麻袋（Blender 建模，已完成），挂在 Spine2 |
 | 动作 | 跑（档 1）、弯腰捡（档 4，Mixamo；不行就档 5）、背着麻袋跑（档 2）、被打倒（档 1 fall）、受击（档 3） |
+
+### 5.1 试点进度（2026-11-09）
+
+| 步骤 | 状态 | 说明 |
+|---|---|---|
+| 基础版 | 完成 | `Assets/Minions/Prefabs/Scavenger.prefab`（素材包 pump 预制体的变体）：棕色身体（Brown 1）+ 马桶搋子帽 + 原来的惊讶脸。敌人不用蓝色系身体，避免和友军混淆 |
+| 整体设计图 | 通过（用户 2026-11-09） | `~/Assets/generated/CallMeMerlin/minions/scavenger-concept.png`：右肩背一个打补丁的麻袋，袋口露出金币 |
+| 配件拆分图 | 完成 | `~/Assets/generated/CallMeMerlin/minions/scavenger-sack-breakdown.png`（Codex，正、侧、背三视图，红点是抓握点） |
+| 麻袋建模 | 完成 | Blender 手工建模（脚本 `~/Assets/CallMeMerlin/Models/build_sack.py`，源文件 `minion_sack.blend`），604 个三角面，用火车的调色板材质；导出为 `Assets/Minions/Models/Sack.fbx` |
+| 挂到小人身上 | 完成 | 麻袋挂在上胸骨骼 `Spine2` 下（不挂在手上）：拽麻袋的手臂姿势相对上胸是固定的，所以麻袋跟着上胸走就一直在手里。位置和朝向是 `MinionClipAuthor` 里的 `SackGrip`、`SackHang` 两个常量 |
+| 分层叠加验证（档 2） | **通过** | 不需要 Avatar Mask：覆盖层的动画里只放右臂的曲线，其余骨骼自然沿用基础层。用 Animator 实际播放验证过：腿在跑，右臂保持举起 |
+| 拽麻袋姿势 | 完成 | `Pose_CarrySack.anim`；右臂用两段 IK 算出来，指尖正好够到袋口 |
+| 下蹲捡东西（档 5） | 初版 | `PickUp.anim`，约 0.6 秒；下蹲时脚会离地约 9 cm（按 0.14 倍缩放后约 1.3 cm），待修 |
+| Animator | 完成 | `Scavenger.controller`：基础层 Idle、Run、Jump、Fall、PickUp、Dizzy（代码里用 CrossFade 切换），第二层 Carry 是覆盖层 |
+| 行为代码（寻路、捡金币、撤离） | 未开始 | 属于玩法代码，不在美术试点范围内 |
+
+![基础版：正面、侧面、3/4、背面](art-pipeline/scavenger-base.jpg)
+
+![整体设计图（Codex 生成，待审核）](art-pipeline/scavenger-concept.jpg)
+
+![麻袋拆分图](art-pipeline/scavenger-sack-breakdown.jpg)
+
+![背着麻袋跑（Animator 实际播放的两帧）：正面、右侧、背面、背后 3/4](art-pipeline/scavenger-with-sack.jpg)
+
+![下蹲捡东西：正面、侧面、背后 3/4](art-pipeline/scavenger-anim-pickup.jpg)
+
+写姿势和关键帧动画的工具是 `Assets/Editor/Minions/MinionClipAuthor.cs`，菜单 Tools > Minions > Build Scavenger Animations 可以重新生成。
 
 ## 6. 动画清单
 
@@ -242,16 +269,73 @@ flowchart TD
 - 自带的 7 个动画全部用上，覆盖了大部分状态。
 - **MVP（普通小偷 + 押车手）只需要 1 个新姿势**：双臂上举（举着金币跑）。其余都是自带动画加脚本。
 - 试点拾荒者需要：1 个姿势（单手过肩）和 1 个档 5 动画（下蹲捡东西）。
-- 分层叠加（档 2）还没在这个骨架上实际做过，试点时要先验证 Avatar Mask 在 Generic 骨架上能按骨骼路径屏蔽。
+- 分层叠加（档 2）已在试点里验证通过，做法见 §5.1：覆盖层的动画只含要覆盖的骨骼，不需要 Avatar Mask。
 
-## 7. 执行顺序
+## 7. 表情
+
+### 7.1 做法
+
+- 素材包有 15 张脸，每张是一张 512×512 的透明贴图和一个材质，贴在身体网格的第 2 个材质槽上。**换表情就是换这个材质槽**，同一张脸的小人仍然共用材质。
+- **表情由小人的状态代码决定，不绑在动画上**（用户 2026-11-09 定）：同一个跑步动画，追车和逃跑时表情不同。
+- 组件 `MinionFace`（`Assets/Scripts/Minions/`）：
+  - `SetBase(表情)`：常驻表情，跟着小人的状态走；
+  - `Flash(表情, 秒)`：临时表情，到时间自动回到常驻表情（例如被打中 0.4 秒）；
+  - 常驻表情如果配了闭眼版，每隔 2.2–5 秒眨一下眼（闭眼 0.11 秒）。
+- 对应表 `Assets/Minions/Faces/MinionFaces.asset`（`MinionFaceSet`）：19 个表情，各有一张睁眼的脸，其中 9 个配了闭眼版。所有小人共用。
+
+### 7.2 新脸的来源
+
+素材包的脸里眼睛和嘴之间有一段空行，可以切成上下两半。新脸分两种：
+
+| 方式 | 得到的脸 | 说明 |
+|---|---|---|
+| 重组（现有眼睛 + 现有嘴） | 10 张闭眼版（6 号的闭眼 + 各自的嘴）、EvilGrin（2 号眼 + 15 号嘴）、AngryShout（2 号眼 + 5 号嘴）、DizzyScream（13 号眼 + 7 号嘴） | 风格和粗细完全一致，脚本生成 |
+| Codex 画眼睛 + 现有嘴 | KnockedOut（叉叉眼）、CoinEyes（金币眼）、Crying（泪眼） | Codex 只画眼睛（一张图三对，绿底抠图），嘴仍用现有的，所以新画的部分尽量少 |
+
+工具在 `Tools/minion_faces/`：
+
+```bash
+# 1. 把 Codex 画的一排眼睛切开、缩放到素材包里眼睛的大小
+uv run --with pillow --with numpy python Tools/minion_faces/extract_eyes.py <透明图> XEyes:250 CoinEyes:280 TearEyes:235
+# 2. 组合出所有新脸，输出到 Assets/Minions/Faces/
+uv run --with pillow --with numpy python Tools/minion_faces/compose_faces.py
+```
+
+然后在 Unity 里点 Tools > Minions > Build Faces，生成材质和对应表。Codex 的原图在 `~/Assets/generated/CallMeMerlin/minions/face-eyes-new.png`。
+
+![素材包自带的 15 张脸](art-pipeline/faces-sheet.png)
+
+![重组和新画的 17 张脸](art-pipeline/faces-composed.png)
+
+![全部 19 个表情和闭眼版贴在拾荒者身上的效果](art-pipeline/faces-on-minion.jpg)
+
+### 7.3 表情对应表（草案，接行为代码时用）
+
+| 情形 | 表情 | 情形 | 表情 |
+|---|---|---|---|
+| 敌人追车 | Sneaky | 眩晕（Earth） | Dizzy |
+| 在车上偷金币 | EvilGrin | 眩晕时被打 | DizzyScream |
+| 看到金币、偷到手 | Greedy | 减速（Water） | Strained |
+| 得手后逃跑 | Gleeful | 着火（Fire）、被击飞 | Scared |
+| 被法术打中（0.4 秒） | Hit | 被打倒 | KnockedOut |
+| 友军待命、司机 | Calm | 招安成功的瞬间 | Wink |
+| 友军干活 | Angry / AngryShout | 友军罢工 / 欠薪 | Sad / Crying |
+| 到终点、庆祝 | Happy | 稀有肥羊挑衅 | Cool |
+
+各类小人可以有自己的默认脸：拾荒者是 Surprised，大块头追车时用 Angry。
+
+### 7.4 预览
+
+打开 `Assets/Scenes/MinionPreview.unity`，点 Play。屏幕左边有按钮：切换动画（同时切到对应的表情）、开关背麻袋、"被打中"、以及全部 19 个表情。
+
+## 8. 执行顺序
 
 1. 阶段 0：动画重定向验证。
 2. 列出全部小人的动画清单，每个动作标上档位（已列在 §6，待用户确认）。
 3. 拾荒者走完阶段 1–4。
 4. 试点通过后，按设计文档 §6.2 的开发顺序做其他小人：普通小偷 → 押车手 → 大块头、飞毛腿 → 炸药手。
 
-## 8. 待定
+## 9. 待定
 
-- 拾荒者的帽子和身体颜色。
+- 拾荒者的帽子和身体颜色：暂定马桶搋子帽加棕色身体，等用户确认。
 - Mixamo 动作的授权：Mixamo 的动作可以免费用在游戏里（包括商用），但不能把原始动作文件单独再分发，所以 `raw/` 目录不进 git。上架前再核对一次当时的条款。

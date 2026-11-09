@@ -1,0 +1,354 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using UnityEditor;
+using UnityEditor.Animations;
+using UnityEngine;
+
+/// <summary>
+/// 直接用代码给小人写动画（美术流程文档里的"档 2 固定姿势"和"档 5 关键帧"）。
+/// 姿势用"骨骼相对静止姿势（T-pose）的世界旋转增量"来描述，和 <see cref="MixamoClipBuilder"/> 同一套约定：
+/// 角色朝 +Z、Y 向上，左手在 -X。没写到的骨骼保持相对父骨骼的静止姿势。
+/// 生成的动画只包含 <c>bones</c> 里列出的骨骼的曲线，所以只列手臂的动画可以放在覆盖层上，下半身照常播放跑步。
+/// </summary>
+public static class MinionClipAuthor
+{
+    const string RigPrefab = "Assets/Pack_PartyCharacters/Prefabs/PrefabsInAsset/character default.prefab";
+    const string PackAnims = "Assets/Pack_PartyCharacters/Animations/";
+
+    static readonly string[] AllBones =
+    {
+        "Hips", "Spine", "Spine1", "Spine2", "Head",
+        "LeftShoulder", "LeftArm", "LeftForeArm", "LeftHand",
+        "RightShoulder", "RightArm", "RightForeArm", "RightHand",
+        "LeftUpLeg", "LeftLeg", "LeftFoot", "RightUpLeg", "RightLeg", "RightFoot",
+    };
+
+    static readonly string[] RightArmBones = { "RightShoulder", "RightArm", "RightForeArm", "RightHand" };
+
+    /// <summary>一个关键姿势。</summary>
+    public class Pose
+    {
+        public float time;
+        public Vector3 hipsOffset;
+        /// <summary>骨骼名 → 世界旋转增量。</summary>
+        public readonly Dictionary<string, Quaternion> delta = new();
+        /// <summary>骨骼名 → 希望这根骨骼指向的世界方向（从它指向子骨骼）。</summary>
+        public readonly Dictionary<string, Vector3> aim = new();
+
+        public Pose At(float t) { time = t; return this; }
+        public Pose Hips(float x, float y, float z) { hipsOffset = new Vector3(x, y, z); return this; }
+        public Pose Rot(string bone, Quaternion q) { delta[bone] = q; return this; }
+        public Pose Aim(string bone, float x, float y, float z) { aim[bone] = new Vector3(x, y, z).normalized; return this; }
+        /// <summary>"Left"/"Right" → 让这只手的指尖够到 target（角色根坐标），hint 是手肘偏向的方向。</summary>
+        public readonly Dictionary<string, (Vector3 target, Vector3 hint)> reach = new();
+        public Pose Reach(string side, Vector3 target, Vector3 hint) { reach[side] = (target, hint); return this; }
+    }
+
+    /// <summary>手臂自然下垂、略微外撑（胶囊身体很粗，垂直下垂会埋进身体）。</summary>
+    static Pose ArmsDown(Pose p)
+    {
+        return p.Aim("LeftArm", -0.42f, -0.9f, 0.05f).Aim("LeftForeArm", -0.15f, -1f, 0.12f).Aim("LeftHand", -0.1f, -1f, 0.12f)
+                .Aim("RightArm", 0.42f, -0.9f, 0.05f).Aim("RightForeArm", 0.15f, -1f, 0.12f).Aim("RightHand", 0.1f, -1f, 0.12f);
+    }
+
+    /// <summary>胯部下沉 drop 米时两条腿的弯曲（脚留在原地）。</summary>
+    static Pose Squat(Pose p, float drop, float thigh = 0.34f, float shin = 0.315f)
+    {
+        float full = thigh + shin, d = Mathf.Clamp(full - drop, 0.2f, full);
+        float a = Mathf.Acos(Mathf.Clamp((thigh * thigh + d * d - shin * shin) / (2f * thigh * d), -1f, 1f)) * Mathf.Rad2Deg;
+        float b = Mathf.Acos(Mathf.Clamp((shin * shin + d * d - thigh * thigh) / (2f * shin * d), -1f, 1f)) * Mathf.Rad2Deg;
+        foreach (string side in new[] { "Left", "Right" })
+        {
+            p.Rot(side + "UpLeg", Quaternion.AngleAxis(-a, Vector3.right));
+            p.Rot(side + "Leg", Quaternion.AngleAxis(b, Vector3.right));
+            p.Rot(side + "Foot", Quaternion.identity);
+        }
+        return p.Hips(p.hipsOffset.x, -drop, p.hipsOffset.z);
+    }
+
+    /// <summary>上身整体前倾 deg 度（脊柱三节平分，头跟着上胸，不单独转）。</summary>
+    static Pose Lean(Pose p, float deg)
+    {
+        for (int i = 0; i < 3; i++)
+            p.Rot(i == 0 ? "Spine" : "Spine" + i, Quaternion.AngleAxis(deg * (i + 1) / 3f, Vector3.right));
+        return p;
+    }
+
+    // ---------------------------------------------------------------- 具体动画
+
+    /// <summary>麻袋袋口（手抓的位置）在角色根坐标里的位置，和麻袋从袋口垂下去的方向。</summary>
+    public static readonly Vector3 SackGrip = new Vector3(0.40f, 1.80f, -0.42f);
+    public static readonly Vector3 SackHang = new Vector3(0.10f, -0.90f, -0.48f);
+    public const float SackYaw = 0f;
+
+    /// <summary>右手过肩拽着背上的麻袋（覆盖层用，只有右臂的曲线）。</summary>
+    public static AnimationClip BuildCarrySackPose()
+    {
+        Pose P(float t) => new Pose().At(t)
+            .Aim("RightShoulder", 1f, 0.1f, 0f)
+            .Reach("Right", SackGrip, new Vector3(0.9f, -0.25f, 0.45f));
+        return Build("Pose_CarrySack", new[] { P(0f), P(0.5f) }, RightArmBones, true);
+    }
+
+    /// <summary>下蹲，右手往前下方够一下，再站起来（约 0.6 秒）。</summary>
+    public static AnimationClip BuildPickUp()
+    {
+        var stand = ArmsDown(new Pose().At(0f));
+        var down = Squat(Lean(ArmsDown(new Pose().At(0.25f)), 38f), 0.36f)
+            .Aim("RightArm", 0.2f, -0.9f, 0.45f).Aim("RightForeArm", 0f, -0.95f, 0.35f).Aim("RightHand", 0f, -0.95f, 0.35f)
+            .Aim("LeftArm", -0.6f, -0.6f, -0.3f).Aim("LeftForeArm", -0.4f, -0.8f, -0.3f).Aim("LeftHand", -0.4f, -0.8f, -0.3f);
+        var hold = Squat(Lean(ArmsDown(new Pose().At(0.35f)), 40f), 0.38f);
+        foreach (var kv in down.aim)
+            hold.aim[kv.Key] = kv.Value;
+        var up = ArmsDown(new Pose().At(0.62f));
+        return Build("PickUp", new[] { stand, down, hold, up }, AllBones, false);
+    }
+
+    // ---------------------------------------------------------------- 写入
+
+    public static AnimationClip Build(string name, Pose[] poses, string[] bones, bool loop, float fps = 30f)
+    {
+        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(RigPrefab);
+        var go = UnityEngine.Object.Instantiate(prefab, Vector3.zero, Quaternion.identity);
+        go.hideFlags = HideFlags.HideAndDontSave;
+        try
+        {
+            var tf = new Dictionary<string, Transform>();
+            foreach (var t in go.GetComponentsInChildren<Transform>(true))
+                if (!tf.ContainsKey(t.name))
+                    tf[t.name] = t;
+            int n = AllBones.Length;
+            var bone = new Transform[n];
+            var restLocal = new Quaternion[n];
+            var restWorld = new Quaternion[n];
+            var restDir = new Vector3[n];
+            for (int i = 0; i < n; i++)
+            {
+                bone[i] = tf[AllBones[i]];
+                restLocal[i] = bone[i].localRotation;
+                restWorld[i] = bone[i].rotation;
+                // 指向第一个子骨骼（叶子骨骼用自己的 _end）
+                Transform child = null;
+                foreach (Transform c in bone[i])
+                    if (Array.IndexOf(AllBones, c.name) >= 0 || c.name.EndsWith("_end"))
+                    {
+                        child = c;
+                        if (c.name != "LeftShoulder" && c.name != "RightShoulder" && !c.name.EndsWith("UpLeg"))
+                            break;
+                    }
+                // 没有子骨骼的（手、头、脚）：沿父骨骼的方向延伸
+                restDir[i] = child != null ? (child.position - bone[i].position).normalized : (bone[i].position - bone[i].parent.position).normalized;
+            }
+            var hips = tf["Hips"];
+            Vector3 hipsRestWorld = hips.position;
+
+            // 每个关键姿势 → 每根骨骼的局部旋转 + Hips 局部位置
+            var keyLocal = new Quaternion[poses.Length][];
+            var keyHips = new Vector3[poses.Length];
+            for (int k = 0; k < poses.Length; k++)
+            {
+                for (int i = 0; i < n; i++)
+                    bone[i].localRotation = restLocal[i];
+                hips.position = hipsRestWorld + poses[k].hipsOffset;
+                foreach (var kv in poses[k].reach)
+                {
+                    // 两段 IK：上臂一段，前臂和手当成一段直的
+                    Transform arm = tf[kv.Key + "Arm"], fore = tf[kv.Key + "ForeArm"], hand = tf[kv.Key + "Hand"];
+                    Vector3 s = arm.position, target = kv.Value.target;
+                    // 手这一段和前臂一样长（模型里手没有子骨骼，手臂网格一直延伸到手骨骼之外同样的长度）
+                    float a = Vector3.Distance(arm.position, fore.position), b = Vector3.Distance(fore.position, hand.position) * 2f;
+                    Vector3 st = target - s;
+                    float d = Mathf.Clamp(st.magnitude, Mathf.Abs(a - b) + 0.01f, a + b - 0.01f);
+                    Vector3 u = st.normalized;
+                    Vector3 w = Vector3.ProjectOnPlane(kv.Value.hint, u).normalized;
+                    float cos = Mathf.Clamp((a * a + d * d - b * b) / (2f * a * d), -1f, 1f);
+                    Vector3 elbow = s + a * (cos * u + Mathf.Sqrt(1f - cos * cos) * w);
+                    Vector3 endPoint = s + u * d;
+                    poses[k].aim[kv.Key + "Arm"] = (elbow - s).normalized;
+                    poses[k].aim[kv.Key + "ForeArm"] = (endPoint - elbow).normalized;
+                    poses[k].aim[kv.Key + "Hand"] = (endPoint - elbow).normalized;
+                }
+                for (int i = 0; i < n; i++)   // AllBones 是父在前的顺序
+                {
+                    if (poses[k].delta.TryGetValue(AllBones[i], out var q))
+                        bone[i].rotation = q * restWorld[i];
+                    else if (poses[k].aim.TryGetValue(AllBones[i], out var dir))
+                        bone[i].rotation = Quaternion.FromToRotation(restDir[i], dir) * restWorld[i];
+                }
+                keyLocal[k] = new Quaternion[n];
+                for (int i = 0; i < n; i++)
+                    keyLocal[k][i] = bone[i].localRotation;
+                keyHips[k] = hips.localPosition;
+            }
+
+            float length = poses[^1].time;
+            int frames = Mathf.Max(2, Mathf.RoundToInt(length * fps) + 1);
+            var clip = new AnimationClip { name = name, frameRate = fps };
+            string[] props = { "localRotation.x", "localRotation.y", "localRotation.z", "localRotation.w" };
+            foreach (string bn in bones)
+            {
+                int i = Array.IndexOf(AllBones, bn);
+                var c = new AnimationCurve[4];
+                for (int j = 0; j < 4; j++)
+                    c[j] = new AnimationCurve();
+                Quaternion prev = Quaternion.identity;
+                for (int f = 0; f < frames; f++)
+                {
+                    float t = f / fps;
+                    Segment(poses, t, out int a, out int b, out float u);
+                    Quaternion q = Quaternion.Slerp(keyLocal[a][i], keyLocal[b][i], u);
+                    if (f > 0 && Quaternion.Dot(prev, q) < 0f)
+                        q = new Quaternion(-q.x, -q.y, -q.z, -q.w);
+                    prev = q;
+                    c[0].AddKey(t, q.x); c[1].AddKey(t, q.y); c[2].AddKey(t, q.z); c[3].AddKey(t, q.w);
+                }
+                string path = AnimationUtility.CalculateTransformPath(bone[i], go.transform);
+                for (int j = 0; j < 4; j++)
+                    clip.SetCurve(path, typeof(Transform), props[j], c[j]);
+            }
+            if (Array.IndexOf(bones, "Hips") >= 0)
+            {
+                var px = new AnimationCurve(); var py = new AnimationCurve(); var pz = new AnimationCurve();
+                for (int f = 0; f < frames; f++)
+                {
+                    float t = f / fps;
+                    Segment(poses, t, out int a, out int b, out float u);
+                    Vector3 p = Vector3.Lerp(keyHips[a], keyHips[b], u);
+                    px.AddKey(t, p.x); py.AddKey(t, p.y); pz.AddKey(t, p.z);
+                }
+                string path = AnimationUtility.CalculateTransformPath(hips, go.transform);
+                clip.SetCurve(path, typeof(Transform), "localPosition.x", px);
+                clip.SetCurve(path, typeof(Transform), "localPosition.y", py);
+                clip.SetCurve(path, typeof(Transform), "localPosition.z", pz);
+            }
+            clip.EnsureQuaternionContinuity();
+            var settings = AnimationUtility.GetAnimationClipSettings(clip);
+            settings.loopTime = loop;
+            AnimationUtility.SetAnimationClipSettings(clip, settings);
+            return Save(clip);
+        }
+        finally
+        {
+            UnityEngine.Object.DestroyImmediate(go);
+        }
+    }
+
+    static void Segment(Pose[] poses, float t, out int a, out int b, out float u)
+    {
+        a = 0;
+        while (a < poses.Length - 2 && t > poses[a + 1].time)
+            a++;
+        b = Mathf.Min(a + 1, poses.Length - 1);
+        float span = poses[b].time - poses[a].time;
+        u = span > 1e-5f ? Mathf.Clamp01((t - poses[a].time) / span) : 0f;
+        u = u * u * (3f - 2f * u);
+    }
+
+    static AnimationClip Save(AnimationClip clip)
+    {
+        Directory.CreateDirectory(MixamoClipBuilder.OutDir);
+        string path = $"{MixamoClipBuilder.OutDir}/{clip.name}.anim";
+        var existing = AssetDatabase.LoadAssetAtPath<AnimationClip>(path);
+        if (existing != null)
+        {
+            EditorUtility.CopySerialized(clip, existing);
+            UnityEngine.Object.DestroyImmediate(clip);
+            EditorUtility.SetDirty(existing);
+            AssetDatabase.SaveAssets();
+            return existing;
+        }
+        AssetDatabase.CreateAsset(clip, path);
+        AssetDatabase.SaveAssets();
+        return clip;
+    }
+
+    /// <summary>把麻袋挂到上胸骨骼（Spine2）下：手的姿势相对上胸是固定的，所以麻袋跟着上胸走就一直在手里。</summary>
+    static void AttachSack(GameObject root)
+    {
+        const string sackPath = "Assets/Minions/Models/Sack.fbx";
+        var importer = (ModelImporter)AssetImporter.GetAtPath(sackPath);
+        var palette = AssetDatabase.LoadAssetAtPath<Material>("Assets/Train/TrainPalette.mat");
+        if (!importer.bakeAxisConversion || importer.importAnimation)
+        {
+            importer.bakeAxisConversion = true;
+            importer.importAnimation = false;
+            importer.importCameras = false;
+            importer.importLights = false;
+            importer.AddRemap(new AssetImporter.SourceAssetIdentifier(typeof(Material), "TrainPalette"), palette);
+            importer.SaveAndReimport();
+        }
+        Transform spine2 = null;
+        foreach (var t in root.GetComponentsInChildren<Transform>(true))
+        {
+            if (t.name == "Spine2") spine2 = t;
+            if (t.name == "Sack") { UnityEngine.Object.DestroyImmediate(t.gameObject); }
+        }
+        // 外面套一个空物体定位（原点在袋口，-Y 是袋身垂下的方向），模型自己的导入缩放和旋转留在里面不动
+        var sack = new GameObject("Sack");
+        sack.transform.SetParent(spine2, false);
+        sack.transform.position = root.transform.TransformPoint(SackGrip);
+        sack.transform.rotation = root.transform.rotation * Quaternion.FromToRotation(Vector3.down, SackHang.normalized) * Quaternion.AngleAxis(SackYaw, Vector3.up);
+        // 小人的骨架根节点缩放是 0.01，换算回来让麻袋保持模型里的大小
+        Vector3 ls = sack.transform.lossyScale;
+        sack.transform.localScale = new Vector3(1f / ls.x, 1f / ls.y, 1f / ls.z);
+        var model = (GameObject)PrefabUtility.InstantiatePrefab(AssetDatabase.LoadAssetAtPath<GameObject>(sackPath), sack.transform);
+        model.name = "SackModel";
+        foreach (var r in sack.GetComponentsInChildren<Renderer>())
+        {
+            r.sharedMaterial = palette;
+            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        }
+    }
+
+    // ---------------------------------------------------------------- 拾荒者的 Animator
+
+    /// <summary>
+    /// 拾荒者的 AnimatorController：基础层是各个状态（代码里用 CrossFade 按名字切换，不连过渡线），
+    /// 第二层 Carry 是覆盖层，只有右臂的"拽麻袋"姿势，权重由代码设。
+    /// </summary>
+    [MenuItem("Tools/Minions/Build Scavenger Animations")]
+    public static void BuildScavenger()
+    {
+        var carry = BuildCarrySackPose();
+        var pickUp = BuildPickUp();
+        const string path = "Assets/Minions/Animations/Scavenger.controller";
+        AssetDatabase.DeleteAsset(path);
+        var ctrl = AnimatorController.CreateAnimatorControllerAtPath(path);
+        var sm = ctrl.layers[0].stateMachine;
+        void Add(string state, AnimationClip clip, float speed = 1f)
+        {
+            var s = sm.AddState(state);
+            s.motion = clip;
+            s.speed = speed;
+        }
+        Add("Idle", AssetDatabase.LoadAssetAtPath<AnimationClip>(PackAnims + "Idle.anim"));
+        Add("Run", AssetDatabase.LoadAssetAtPath<AnimationClip>(PackAnims + "running default.anim"));
+        Add("Jump", AssetDatabase.LoadAssetAtPath<AnimationClip>(PackAnims + "Jump.anim"));
+        Add("Fall", AssetDatabase.LoadAssetAtPath<AnimationClip>(PackAnims + "fall.anim"));
+        Add("PickUp", pickUp);
+        Add("Dizzy", AssetDatabase.LoadAssetAtPath<AnimationClip>(MixamoClipBuilder.OutDir + "/DizzyIdle.anim"));
+
+        var layer = new AnimatorControllerLayer
+        {
+            name = "Carry",
+            defaultWeight = 0f,
+            blendingMode = AnimatorLayerBlendingMode.Override,
+            stateMachine = new AnimatorStateMachine { name = "Carry", hideFlags = HideFlags.HideInHierarchy },
+        };
+        AssetDatabase.AddObjectToAsset(layer.stateMachine, ctrl);
+        var cs = layer.stateMachine.AddState("CarrySack");
+        cs.motion = carry;
+        ctrl.AddLayer(layer);
+        EditorUtility.SetDirty(ctrl);
+        AssetDatabase.SaveAssets();
+
+        const string prefabPath = "Assets/Minions/Prefabs/Scavenger.prefab";
+        var root = PrefabUtility.LoadPrefabContents(prefabPath);
+        root.GetComponent<Animator>().runtimeAnimatorController = ctrl;
+        AttachSack(root);
+        PrefabUtility.SaveAsPrefabAsset(root, prefabPath);
+        PrefabUtility.UnloadPrefabContents(root);
+        Debug.Log("[MinionClipAuthor] 拾荒者动画和 Animator 已生成。");
+    }
+}
