@@ -57,6 +57,18 @@ static class RoomTrackLabSetup
         runner.cars = cars;
         runner.speed = 0.3f;
         runner.Teleport(0f);
+        var stations = TrainLabSetup.AddStations(runner.gameObject, track, runner, cars, material);
+        stations.buildOnStart = true;
+
+        // 地板碰撞体（RoomFloor 层）：没倒进车里的金币落在地上。真机上由 RoomWalls 按扫描的地板生成。
+        var floor = new GameObject("FloorCollider").AddComponent<BoxCollider>();
+        SceneManager.MoveGameObjectToScene(floor.gameObject, scene);
+        int roomFloor = LayerMask.NameToLayer("RoomFloor");
+        if (roomFloor >= 0)
+            floor.gameObject.layer = roomFloor;
+        float floorY = track.Room != null ? track.Room.floorY : 0f;
+        floor.center = new Vector3(-2.7f, floorY - 0.1f, 4f);
+        floor.size = new Vector3(20f, 0.2f, 20f);
 
         var cam = new GameObject("Camera").AddComponent<Camera>();
         cam.nearClipPlane = 0.02f;

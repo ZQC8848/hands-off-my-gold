@@ -44,6 +44,31 @@ static class TrainLabSetup
         return (material, spec);
     }
 
+    /// <summary>给列车加上站点布置：起终点门架和装金币站（模型来自 Assets/Train/Models）。</summary>
+    internal static TrackStations AddStations(GameObject host, RoomTrackGenerator track, TrackRunner runner, Transform[] cars, Material material)
+    {
+        var st = host.AddComponent<TrackStations>();
+        st.track = track;
+        st.runner = runner;
+        st.locomotive = cars[0].GetComponent<LocomotiveGenerator>();
+        st.wagon = cars[1].GetComponent<MineWagonGenerator>();
+        st.pile = cars[1].GetComponentInChildren<CoinPileGenerator>(true);
+        // 车上的金币：显示用金币堆，数量和拿取由 WagonCoins 管理；开局空车
+        st.coins = cars[1].GetComponent<WagonCoins>();
+        if (st.coins == null)
+            st.coins = cars[1].gameObject.AddComponent<WagonCoins>();
+        st.coins.coinMaterial = material;
+        if (st.pile != null)
+        {
+            st.pile.enabled = true;
+            st.pile.SetCoins(0);
+        }
+        st.stationModel = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Train/Models/CoinStation.fbx");
+        st.gateModel = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Train/Models/FinishGate.fbx");
+        st.paletteMaterial = material;
+        return st;
+    }
+
     /// <summary>火车头（带司机）+ 一节装金币的车厢，沿 +Z 摆成一条直线、挂钩对齐。返回两节车。</summary>
     internal static Transform[] BuildConsist(Scene scene, Material material, RailSpec spec, Vector3 locoPosition)
     {

@@ -17,8 +17,9 @@ public class RoomTrackGenerator : ProceduralMesh, ITrackPath
     [Tooltip("钢轨挤出时，中心线简化的容差（米）。越小弯道越圆，面数越多。")]
     public float railSimplifyTolerance = 0.004f;
 
-    RoomWalls.RoomSnapshot _runtimeSnapshot;
-    Vector2? _startHint;
+    // 只在运行时设置；不能被序列化（进 Play 模式重载脚本时 Unity 会把它变成一个空快照，导致规划失败）
+    [System.NonSerialized] RoomWalls.RoomSnapshot _runtimeSnapshot;
+    [System.NonSerialized] Vector2? _startHint;
 
     public TrackPlanner.Result LastPlan { get; private set; }
     /// <summary>上一次规划用时（毫秒）。</summary>
@@ -50,7 +51,8 @@ public class RoomTrackGenerator : ProceduralMesh, ITrackPath
         var path = LastPlan.path;
         if (path == null)
         {
-            Debug.LogWarning("[RoomTrackGenerator] 规划失败：" + string.Join("；", LastPlan.log));
+            Debug.LogWarning($"[RoomTrackGenerator] 规划失败：{string.Join("；", LastPlan.log)}（离墙 {settings.wallClearance}，离家具 {settings.furnitureClearance}，" +
+                             $"栅格 {settings.cell}，地板 {Room.floor.Count} 点，墙 {Room.walls.Count}，家具 {Room.boxes.Count}，runtime={_runtimeSnapshot != null}）");
             return;
         }
 
@@ -69,6 +71,27 @@ public class RoomTrackGenerator : ProceduralMesh, ITrackPath
         BuildStringers(b, dense, LastPlan.heights);
         foreach (var pier in LastPlan.piers)
             BuildPier(b, pier);
+        BuildBuffer(b, path.PoseAt(path.Length - 0.05f), 1f);
+        BuildBuffer(b, path.PoseAt(0.05f), -1f);
+    }
+
+    /// <summary>轨道尽头的车挡：两根短柱 + 一道红色横梁（和挂钩同高）+ 两根往外撑的斜撑。outward = +1 表示朝前进方向那头。</summary>
+    void BuildBuffer(MeshBuilder b, Pose pose, float outward)
+    {
+        Vector3 fwd = pose.forward;
+        fwd.y = 0f;
+        var rot = Quaternion.LookRotation(fwd.normalized, Vector3.up);
+        Vector3 right = rot * Vector3.right, f = rot * Vector3.forward * outward, up = Vector3.up;
+        Vector3 p = pose.position;
+        float beamY = rail.RailTop + 0.12f; // 挂钩高度
+        foreach (float sx in new[] { -1f, 1f })
+        {
+            Vector3 foot = p + right * (sx * rail.gauge * 0.5f);
+            b.AddBox(foot + up * (beamY * 0.5f + 0.01f), new Vector3(0.05f, beamY + 0.02f, 0.05f), rot, TrainColor.Slate);
+            b.AddBeam(foot + up * (beamY - 0.01f) + f * 0.02f, foot + f * 0.2f + up * 0.012f, 0.04f, 0.04f, right, TrainColor.DarkWood);
+        }
+        b.AddBox(p + up * beamY - f * 0.035f, new Vector3(rail.gauge + 0.16f, 0.07f, 0.05f), rot, TrainColor.RedBrown);
+        b.AddBox(p + up * beamY - f * 0.065f, new Vector3(rail.gauge + 0.04f, 0.04f, 0.012f), rot, TrainColor.White);
     }
 
     /// <summary>架空段每根钢轨下面一道纵梁，把枕木托住。</summary>

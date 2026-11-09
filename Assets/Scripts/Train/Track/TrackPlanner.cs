@@ -27,8 +27,10 @@ public static class TrackPlanner
         public float cell;
         [Tooltip("路线中心线离墙（和地板边界）的距离（米）。")]
         public float wallClearance;
-        [Tooltip("路线中心线离只能绕开的家具的距离（米）。")]
+        [Tooltip("路线中心线离只能绕开的家具的距离（米）。要给站点门架的立柱留位置，所以比车身半宽大不少。")]
         public float furnitureClearance;
+        [Tooltip("开运算半径（米）：比它两倍还窄的可走区域不走，凹角的转弯半径至少是它。")]
+        public float openRadius;
         public Endpoints endpoints;
         [Tooltip("列车和枕木的半宽加余量（米）。圆角切进障碍时，以它为下限缩小半径；也是采样桥面高度的横向范围。")]
         public float halfWidth;
@@ -37,6 +39,10 @@ public static class TrackPlanner
         public float minCornerRadius;
         [Tooltip("简化等值线的容差（米）。")]
         public float simplifyTolerance;
+        [Tooltip("橡皮筋平滑的迭代次数：把等值线贴着家具绕出来的小 S 弯拉直。0 表示不平滑。")]
+        public int smoothIterations;
+        [Tooltip("平滑时允许比规定距离（离墙、离家具）再靠近多少米。")]
+        public float smoothSlack;
         [Tooltip("枕木底面高出家具顶面多少（米）。")]
         public float deckClearance;
         public float maxSlopeDeg;
@@ -59,17 +65,20 @@ public static class TrackPlanner
         {
             cell = 0.05f,
             wallClearance = 1.2f,
-            furnitureClearance = 0.5f,
+            furnitureClearance = 0.8f,
+            openRadius = 0.4f,
             endpoints = Endpoints.FarApart,
             halfWidth = 0.36f,
             cornerRadius = 0.5f,
             minCornerRadius = 0.25f,
-            simplifyTolerance = 0.05f,
+            simplifyTolerance = 0.06f,
+            smoothIterations = 400,
+            smoothSlack = 0.15f,
             deckClearance = 0.1f,
             maxSlopeDeg = 25f,
             smoothHalfWindow = 0.15f,
             mergeGap = 0.6f,
-            maxBridges = 3,
+            maxBridges = 1,
             maxBridgeLength = 7f,
             gapLength = 0.8f,
             sampleStep = 0.025f,
@@ -132,6 +141,11 @@ public static class TrackPlanner
         public float[] dist;
         /// <summary>离墙、离家具的余量取较小值：min(到墙距离 − wallClearance, 到家具距离 − furnitureClearance)。路线骨架是它的零等值线。</summary>
         public float[] margin;
+        /// <summary>
+        /// 提取路线骨架用的场：对"余量 > 0"的区域做形态学开运算（先缩 openRadius 再扩回来）后的有符号距离，零等值线就是路线骨架。
+        /// 比 2 × openRadius 还窄的口子和窄条被去掉（路线不会钻进去再折回来，两段轨道挨在一起），凹角被磨圆。
+        /// </summary>
+        public float[] contour;
 
         public Vector2 Center(int i, int j) => origin + new Vector2(i, j) * cell;
 
@@ -143,6 +157,8 @@ public static class TrackPlanner
         }
 
         public float Dist(Vector2 p) => Cell(p, out int i, out int j) ? dist[j * nx + i] : 0f;
+        /// <summary>离墙、离家具的余量（米），0 就是刚好在规定距离上，负数表示更近。</summary>
+        public float Margin(Vector2 p) => Cell(p, out int i, out int j) ? margin[j * nx + i] : -1f;
         public float Support(Vector2 p) => Cell(p, out int i, out int j) ? support[j * nx + i] : 0f;
         public int Owner(Vector2 p) => Cell(p, out int i, out int j) ? owner[j * nx + i] : -1;
         public bool Hard(Vector2 p) => !Cell(p, out int i, out int j) || hard[j * nx + i];
@@ -226,6 +242,19 @@ public static class TrackPlanner
         g.margin = new float[n];
         for (int k = 0; k < n; k++)
             g.margin[k] = Mathf.Min(dWall[k] - st.wallClearance, dFurn[k] - st.furnitureClearance);
+
+        // 开运算：腐蚀（离"余量 ≤ 0"的格子至少 openRadius）→ 膨胀（离腐蚀结果不超过 openRadius）
+        var outside = new bool[n];
+        for (int k = 0; k < n; k++)
+            outside[k] = g.margin[k] <= 0f;
+        var dIn = DistanceTransform(outside, g.nx, g.ny, g.cell);
+        var eroded = new bool[n];
+        for (int k = 0; k < n; k++)
+            eroded[k] = dIn[k] >= st.openRadius;
+        var dE = DistanceTransform(eroded, g.nx, g.ny, g.cell);
+        g.contour = new float[n];
+        for (int k = 0; k < n; k++)
+            g.contour[k] = st.openRadius - dE[k];
         return g;
     }
 
@@ -303,7 +332,7 @@ public static class TrackPlanner
     static List<Vector2> LongestContour(Grid g)
     {
         int nx = g.nx, ny = g.ny;
-        float V(int i, int j) => g.margin[j * nx + i];
+        float V(int i, int j) => g.contour[j * nx + i];
         // 边编号：横边 (i,j)-(i+1,j) = 2*(j*nx+i)，竖边 (i,j)-(i,j+1) = 2*(j*nx+i)+1
         var point = new Dictionary<int, Vector2>();
         var links = new Dictionary<int, List<int>>();
@@ -414,7 +443,7 @@ public static class TrackPlanner
 
     // ---------------------------------------------------------------- 简化和圆角
 
-    static List<Vector2> SimplifyClosed(List<Vector2> loop, float tol)
+    static List<Vector2> SimplifyClosed(List<Vector2> loop, float tol, System.Func<Vector2, Vector2, bool> segmentOk = null)
     {
         // 从离第 0 点最远的点切成两半，各做一遍 Douglas-Peucker
         int far = 0;
@@ -431,15 +460,103 @@ public static class TrackPlanner
         var a = loop.GetRange(0, far + 1);
         var b = loop.GetRange(far, loop.Count - far);
         b.Add(loop[0]);
-        var ra = DouglasPeucker(a, tol);
-        var rb = DouglasPeucker(b, tol);
+        var ra = DouglasPeucker(a, tol, segmentOk);
+        var rb = DouglasPeucker(b, tol, segmentOk);
         ra.RemoveAt(ra.Count - 1);
         rb.RemoveAt(rb.Count - 1);
         ra.AddRange(rb);
         return ra;
     }
 
-    static List<Vector2> DouglasPeucker(List<Vector2> pts, float tol)
+    /// <summary>
+    /// 橡皮筋平滑（Taubin λ/μ，整圈不会越缩越小）：先按 15 cm 重采样，每个点往相邻两点的中点拉；
+    /// 移动后离墙、离家具的余量低于 minMargin、或者离障碍不到 minClear 时，这一步不动。
+    /// </summary>
+    static List<Vector2> SmoothLoop(List<Vector2> loop, Grid g, int iterations, float minMargin, float minClear)
+    {
+        if (iterations <= 0)
+            return loop;
+        // 按弧长重采样
+        const float spacing = 0.15f;
+        float total = 0f;
+        for (int i = 0; i < loop.Count; i++)
+            total += Vector2.Distance(loop[i], loop[(i + 1) % loop.Count]);
+        int n = Mathf.Max(8, Mathf.RoundToInt(total / spacing));
+        var pts = new Vector2[n];
+        float step = total / n, acc = 0f;
+        int seg = 0;
+        float segStart = 0f;
+        for (int k = 0; k < n; k++)
+        {
+            float target = k * step;
+            while (true)
+            {
+                float len = Vector2.Distance(loop[seg], loop[(seg + 1) % loop.Count]);
+                if (segStart + len >= target || seg == loop.Count - 1)
+                {
+                    float t = len > 1e-6f ? Mathf.Clamp01((target - segStart) / len) : 0f;
+                    pts[k] = Vector2.Lerp(loop[seg], loop[(seg + 1) % loop.Count], t);
+                    break;
+                }
+                segStart += len;
+                seg++;
+            }
+        }
+        _ = acc;
+        var next = new Vector2[n];
+        foreach (int it in System.Linq.Enumerable.Range(0, iterations * 2))
+        {
+            float k = it % 2 == 0 ? 0.5f : -0.53f;
+            for (int i = 0; i < n; i++)
+            {
+                Vector2 avg = (pts[(i - 1 + n) % n] + pts[(i + 1) % n]) * 0.5f;
+                Vector2 cand = pts[i] + (avg - pts[i]) * k;
+                next[i] = g.Margin(cand) >= minMargin && g.Dist(cand) >= minClear ? cand : pts[i];
+            }
+            (pts, next) = (next, pts);
+        }
+        return new List<Vector2>(pts);
+    }
+
+    /// <summary>闭合环的 Catmull-Rom（centripetal 近似用均匀参数即可，点已经是等距的）按 step 采样。</summary>
+    static List<Vector2> CatmullRomClosed(List<Vector2> ctrl, float step)
+    {
+        int n = ctrl.Count;
+        var r = new List<Vector2>();
+        for (int i = 0; i < n; i++)
+        {
+            Vector2 p0 = ctrl[(i - 1 + n) % n], p1 = ctrl[i], p2 = ctrl[(i + 1) % n], p3 = ctrl[(i + 2) % n];
+            int m = Mathf.Max(1, Mathf.CeilToInt(Vector2.Distance(p1, p2) / step));
+            for (int k = 0; k < m; k++)
+            {
+                float t = k / (float)m, t2 = t * t, t3 = t2 * t;
+                r.Add(0.5f * (2f * p1 + (-p0 + p2) * t + (2f * p0 - 5f * p1 + 4f * p2 - p3) * t2 + (-p0 + 3f * p1 - 3f * p2 + p3) * t3));
+            }
+        }
+        return r;
+    }
+
+    /// <summary>转弯半径小于 minRadius 的弯道个数（按 0.3 m 窗口估算曲率，相邻的算一个）。</summary>
+    static int CountTightBends(List<Vector2> pts, float minRadius)
+    {
+        int n = pts.Count, w = 6, count = 0;
+        bool inBend = false;
+        for (int i = 0; i < n; i++)
+        {
+            Vector2 a = pts[(i - w + n) % n], b = pts[i], c = pts[(i + w) % n];
+            float ab = Vector2.Distance(a, b), bc = Vector2.Distance(b, c), ca = Vector2.Distance(c, a);
+            float cross = Mathf.Abs((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x));
+            float radius = cross > 1e-6f ? ab * bc * ca / (2f * cross) : float.MaxValue;
+            bool tight = radius < minRadius;
+            if (tight && !inBend)
+                count++;
+            inBend = tight;
+        }
+        return count;
+    }
+
+    /// <summary>Douglas-Peucker；segmentOk 不为空时，简化后的线段不满足它（比如离障碍太近）也要继续细分。</summary>
+    static List<Vector2> DouglasPeucker(List<Vector2> pts, float tol, System.Func<Vector2, Vector2, bool> segmentOk = null)
     {
         var keep = new bool[pts.Count];
         keep[0] = keep[^1] = true;
@@ -459,7 +576,7 @@ public static class TrackPlanner
                     idx = i;
                 }
             }
-            if (idx >= 0 && maxD > tol)
+            if (idx >= 0 && (maxD > tol || (segmentOk != null && !segmentOk(pts[s], pts[e]))))
             {
                 keep[idx] = true;
                 stack.Push((s, idx));
@@ -606,32 +723,54 @@ public static class TrackPlanner
             res.log.Add($"找不到离墙 {st.wallClearance} m、离家具 {st.furnitureClearance} m 的闭合路线：房间太小或太乱");
             return false;
         }
-        var poly = SimplifyClosed(res.loop, st.simplifyTolerance);
-        res.simplified = poly;
-
-        // 圆角：切进障碍的拐角逐步缩小半径
-        var radii = Enumerable.Repeat(st.cornerRadius, poly.Count).ToArray();
-        var actual = new float[poly.Count];
-        var cornerOf = new List<int>();
-        List<Vector2> pts = null;
-        for (int iter = 0; iter < 8; iter++)
+        // 简化容差大一些，拉出更长的直线段（方便放站点）；但简化后的每一段都不能离障碍太近
+        float minClear = st.halfWidth + 0.05f;
+        bool SegmentClear(Vector2 a, Vector2 b)
         {
-            pts = FilletClosed(poly, radii, st.sampleStep, cornerOf, actual);
-            var bad = new HashSet<int>();
-            for (int k = 0; k < pts.Count; k++)
-                if (cornerOf[k] >= 0 && g.Dist(pts[k]) < st.halfWidth)
-                    bad.Add(cornerOf[k]);
-            bool changed = false;
-            foreach (int c in bad)
-                if (radii[c] > st.minCornerRadius)
-                {
-                    radii[c] = Mathf.Max(st.minCornerRadius, radii[c] * 0.7f);
-                    changed = true;
-                }
-            if (!changed)
-                break;
+            float len = Vector2.Distance(a, b);
+            int n = Mathf.Max(1, Mathf.CeilToInt(len / g.cell));
+            for (int k = 0; k <= n; k++)
+                if (g.Dist(Vector2.Lerp(a, b, k / (float)n)) < minClear)
+                    return false;
+            return true;
         }
-        res.tightCorners = actual.Count(r => r > 0f && r < st.cornerRadius * 0.99f);
+        List<Vector2> pts;
+        if (st.smoothIterations > 0)
+        {
+            // 橡皮筋平滑后的点已经是一条顺滑的环，直接用 Catmull-Rom 插值采样；转弯半径看平滑的结果
+            var smooth = SmoothLoop(res.loop, g, st.smoothIterations, -st.smoothSlack, minClear);
+            res.simplified = smooth;
+            pts = CatmullRomClosed(smooth, st.sampleStep);
+            res.tightCorners = CountTightBends(pts, st.minCornerRadius * 1.6f);
+        }
+        else
+        {
+            var poly = SimplifyClosed(res.loop, st.simplifyTolerance, SegmentClear);
+            res.simplified = poly;
+            // 圆角：切进障碍的拐角逐步缩小半径
+            var radii = Enumerable.Repeat(st.cornerRadius, poly.Count).ToArray();
+            var actual = new float[poly.Count];
+            var cornerOf = new List<int>();
+            pts = null;
+            for (int iter = 0; iter < 8; iter++)
+            {
+                pts = FilletClosed(poly, radii, st.sampleStep, cornerOf, actual);
+                var bad = new HashSet<int>();
+                for (int k = 0; k < pts.Count; k++)
+                    if (cornerOf[k] >= 0 && g.Dist(pts[k]) < st.halfWidth)
+                        bad.Add(cornerOf[k]);
+                bool changed = false;
+                foreach (int c in bad)
+                    if (radii[c] > st.minCornerRadius)
+                    {
+                        radii[c] = Mathf.Max(st.minCornerRadius, radii[c] * 0.7f);
+                        changed = true;
+                    }
+                if (!changed)
+                    break;
+            }
+            res.tightCorners = actual.Count(r => r > 0f && r < st.cornerRadius * 0.99f);
+        }
 
         // 横向范围内最高的桥面支撑
         int n = pts.Count;
@@ -670,6 +809,17 @@ public static class TrackPlanner
         }
 
         List<int> order; // 路线依次经过的环上采样点
+        // 端点还要在直线段上（前后各 0.8 m 方向变化不超过 12°），不能停在弯道或回头弯里
+        int straightN = Mathf.CeilToInt(0.8f / st.sampleStep);
+        for (int k = 0; k < n; k++)
+        {
+            if (!ground[k])
+                continue;
+            Vector2 d0 = pts[(k + 1) % n] - pts[(k - straightN + n) % n];
+            Vector2 d1 = pts[(k + straightN) % n] - pts[(k - 1 + n) % n];
+            if (Vector2.Angle(d0, d1) > 12f)
+                ground[k] = false;
+        }
         if (st.endpoints == Endpoints.FarApart)
             order = FarApartArc(pts, ground, support, hint, res);
         else
@@ -759,54 +909,74 @@ public static class TrackPlanner
     }
 
     /// <summary>
-    /// 环上两个相距最远的地面点，把环分成两段弧，取"长度 − 1.5 × 架空长度"大的那段（同样长时偏向地面多的，免得大半条路都在桥上）；
-    /// 起点是离 hint 近的那一头。
+    /// 选起点和终点：在环上所有合格的点（地面、直线段）里找一对，两点把环分成两段弧，保留分高的那段。
+    /// 分数 = 弧长 − ElevatedPenalty × 架空长度 + 2 × 两点直线距离，并且两点至少相距 3 m（起点和终点在空间上分开）。
+    /// 这样轨道尽量长、架空不太多，起点和终点又不会挨在一起。起点是离 hint 近的那一头。
     /// </summary>
+    /// <summary>选弧时每米架空扣多少分（相对每米地面 +1 分）。装金币站只能放在地面上，所以架空扣得重一点。</summary>
+    public static float ElevatedPenalty = 1.0f;
+
     static List<int> FarApartArc(List<Vector2> pts, bool[] ground, float[] support, Vector2 hint, Result res)
     {
         int n = pts.Count;
+        // 架空的前缀和，O(1) 求任意一段弧上的架空采样数
+        var elevPrefix = new int[n + 1];
+        for (int k = 0; k < n; k++)
+            elevPrefix[k + 1] = elevPrefix[k] + (support[k] > 0f ? 1 : 0);
+        int Elev(int from, int len)
+        {
+            int end = from + len;
+            return end <= n ? elevPrefix[end] - elevPrefix[from] : elevPrefix[n] - elevPrefix[from] + elevPrefix[end - n];
+        }
         var candidates = new List<int>();
-        for (int k = 0; k < n; k += 2)
+        for (int k = 0; k < n; k += 4)
             if (ground[k])
                 candidates.Add(k);
         if (candidates.Count < 2)
         {
-            res.log.Add("地面段太少，端点可能在坡上");
+            res.log.Add("合格的端点太少，端点可能在坡上或弯道上");
             candidates.Clear();
-            for (int k = 0; k < n; k += 2)
+            for (int k = 0; k < n; k += 4)
                 candidates.Add(k);
         }
-        int a = candidates[0], b = candidates[0];
-        float best = -1f;
-        for (int x = 0; x < candidates.Count; x++)
-        for (int y = x + 1; y < candidates.Count; y++)
+        const float minApart = 3f;
+        float best = float.MinValue;
+        int bestFrom = candidates[0], bestLen = n / 2;
+        float bestDist = 0f;
+        float step = 0f;
+        for (int k = 0; k < n; k++)
+            step += Vector2.Distance(pts[k], pts[(k + 1) % n]);
+        step /= n;
+        foreach (bool relax in new[] { false, true })
         {
-            float d = (pts[candidates[x]] - pts[candidates[y]]).sqrMagnitude;
-            if (d > best)
+            for (int x = 0; x < candidates.Count; x++)
+            for (int y = x + 1; y < candidates.Count; y++)
             {
-                best = d;
-                a = candidates[x];
-                b = candidates[y];
+                int a = candidates[x], b = candidates[y];
+                float d = Vector2.Distance(pts[a], pts[b]);
+                if (!relax && d < minApart)
+                    continue;
+                int lenAB = b - a, lenBA = n - lenAB;
+                float sAB = (lenAB - ElevatedPenalty * Elev(a, lenAB)) * step, sBA = (lenBA - ElevatedPenalty * Elev(b, lenBA)) * step;
+                bool ab = sAB >= sBA;
+                float score = Mathf.Max(sAB, sBA) + 2f * d;
+                if (score > best)
+                {
+                    best = score;
+                    bestFrom = ab ? a : b;
+                    bestLen = ab ? lenAB : lenBA;
+                    bestDist = d;
+                }
             }
+            if (best > float.MinValue)
+                break;
         }
-        // 两段弧：a → b 和 b → a（都沿环的正方向）
-        int lenAB = (b - a + n) % n, lenBA = n - lenAB;
-        float Score(int from, int len)
-        {
-            int elevated = 0;
-            for (int k = 0; k <= len; k++)
-                if (support[(from + k) % n] > 0f)
-                    elevated++;
-            return len - 1.5f * elevated;
-        }
-        bool useAB = Score(a, lenAB) >= Score(b, lenBA);
-        int from = useAB ? a : b, len = useAB ? lenAB : lenBA;
-        var order = new List<int>(len + 1);
-        for (int k = 0; k <= len; k++)
-            order.Add((from + k) % n);
+        var order = new List<int>(bestLen + 1);
+        for (int k = 0; k <= bestLen; k++)
+            order.Add((bestFrom + k) % n);
         if (Vector2.Distance(pts[order[^1]], hint) < Vector2.Distance(pts[order[0]], hint))
             order.Reverse();
-        res.log.Add($"起点和终点直线相距 {Mathf.Sqrt(best):F1} m");
+        res.log.Add($"起点和终点直线相距 {bestDist:F1} m");
         return order;
     }
 

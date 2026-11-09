@@ -120,6 +120,7 @@ public class HandInput : NetworkBehaviour
     public void OnDrawTrailBegin()
     {
         if (!CanProcessLocalInput()) return;
+        if (IsBusyWithCoin()) return;   // 这只手在拿金币，不画法术轨迹
 
         // 新轨迹开始时，取消上一次尚未执行完的延迟清除协程
         if (_clearTrailCoroutine != null)
@@ -209,9 +210,14 @@ public class HandInput : NetworkBehaviour
     // 同一只手同一时刻只有一个姿势：进入新姿势前先退出旧姿势，
     // 保证每个 OnPoseEnter 都有配对的 OnPoseExit（Beam / Shield 依赖它关闭）。
 
+    /// <summary>这只手拿着金币或正对着一枚可拿的金币（见 CoinGrabber），这时不触发施法。</summary>
+    bool IsBusyWithCoin() => CoinGrabber.IsHandBusy(handSide == HandSide.Left
+        ? UnityEngine.XR.Hands.Handedness.Left : UnityEngine.XR.Hands.Handedness.Right);
+
     void EnterPose(HandPose pose)
     {
         if (!CanProcessLocalInput()) return;
+        if (IsBusyWithCoin()) return;
         if (CurrentPose == pose) return;
 
         if (CurrentPose != HandPose.None)

@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
@@ -5,6 +6,10 @@ using UnityEngine;
 /// 每节车按前后两根轴放：两根轴各取轨道上对应弧长处的轨顶点，车身朝向就是两点连线，所以弯道上车轮压在轨道上、坡道上车身跟着俯仰。
 /// 车与车之间的间距取开始时场景里摆好的距离（挂钩对齐后的距离）。
 /// 跑到头时 Loop 模式整列瞬移回起点，PingPong 模式掉头倒车。车轮转动由每节车上的 <see cref="WheelSpin"/> 按位移自己算。
+///
+/// 停靠站（<see cref="SetStops"/>）：设了停靠站后，列车按 accel 加减速，在每个站的车头位置精确停下，
+/// 停 dwell 秒（期间调用 onArrive），再起步开往下一站。最后一站停完后调用 onFinished，然后原地不动，
+/// 直到 <see cref="Restart"/>。没有停靠站时保持原来的匀速 + Loop/PingPong 行为（测试轨道用）。
 /// </summary>
 public class TrackRunner : MonoBehaviour
 {
@@ -25,6 +30,54 @@ public class TrackRunner : MonoBehaviour
     Vector2[] _axles;      // 每节车前、后轴的局部 Z
     float _s;              // 车头原点沿轨道的弧长
     float _dir = 1f;
+    bool _placed;          // 已经被 Teleport 放过位置，Start 不再重置到起点
+
+    [Tooltip("有停靠站时的加速度和减速度（米/秒²）。")]
+    public float accel = 0.12f;
+
+    public class Stop
+    {
+        /// <summary>停下时车头原点的弧长。</summary>
+        public float leadS;
+        public float dwell;
+        public System.Action onArrive;
+        public bool done;
+    }
+
+    readonly List<Stop> _stops = new();
+    float _v, _dwellLeft;
+    bool _finished;
+    System.Action _onFinished;
+
+    /// <summary>当前速度（米/秒）。</summary>
+    public float Velocity => _v;
+    public bool Finished => _finished;
+    /// <summary>第 i 节车原点在车头原点后面多远（沿轨道，米）。</summary>
+    public float OffsetOf(int i) => _offsets != null && i < _offsets.Length ? _offsets[i] : 0f;
+    /// <summary>车头最小、最大可用位置（车不伸出轨道两端）。</summary>
+    public float MinLead { get { EnsureInit(); return MinS; } }
+    public float MaxLead { get { EnsureInit(); return MaxS; } }
+
+    /// <summary>设置停靠站（按 leadS 从小到大），列车从当前位置出发依次停靠。</summary>
+    public void SetStops(IEnumerable<Stop> stops, System.Action onFinished)
+    {
+        _stops.Clear();
+        _stops.AddRange(stops);
+        _stops.Sort((a, b) => a.leadS.CompareTo(b.leadS));
+        _onFinished = onFinished;
+        Restart(_s);
+    }
+
+    /// <summary>回到 startLead 重新出发，所有停靠站重新生效。</summary>
+    public void Restart(float startLead)
+    {
+        foreach (var st in _stops)
+            st.done = false;
+        _v = 0f;
+        _dwellLeft = 0f;
+        _finished = false;
+        Teleport(startLead);
+    }
 
     ITrackPath Path => track as ITrackPath;
     float MinS => _offsets[^1] - _axles[^1].y + overhang;
@@ -64,8 +117,15 @@ public class TrackRunner : MonoBehaviour
                     }
             _axles[i] = front > rear ? new Vector2(front, rear) : new Vector2(0.1f, -0.1f);
         }
-        _s = MinS;
+        if (!_placed)
+            _s = MinS;
         Place();
+    }
+
+    void EnsureInit()
+    {
+        if (_axles == null || _axles.Length != cars.Length)
+            Init();
     }
 
     void Update() => Step(Time.deltaTime);
@@ -75,8 +135,13 @@ public class TrackRunner : MonoBehaviour
     {
         if (Path == null || cars == null || cars.Length == 0)
             return;
-        if (_axles == null || _axles.Length != cars.Length)
-            Init();
+        EnsureInit();
+        if (_stops.Count > 0)
+        {
+            StepWithStops(dt);
+            Place();
+            return;
+        }
         _s += _dir * speed * dt;
         if (_s > MaxS)
         {
@@ -96,12 +161,46 @@ public class TrackRunner : MonoBehaviour
         Place();
     }
 
+    void StepWithStops(float dt)
+    {
+        if (_finished)
+            return;
+        if (_dwellLeft > 0f)
+        {
+            _dwellLeft -= dt;
+            if (_dwellLeft <= 0f && _stops.TrueForAll(st => st.done))
+            {
+                _finished = true;
+                _onFinished?.Invoke();
+            }
+            return;
+        }
+        Stop next = _stops.Find(st => !st.done);
+        if (next == null)
+            return;
+        float dist = next.leadS - _s;
+        // 刹车曲线：v² = 2·a·剩余距离；起步按 accel 加速
+        float target = Mathf.Min(speed, Mathf.Sqrt(2f * accel * Mathf.Max(dist, 0f)));
+        _v = Mathf.MoveTowards(_v, target, accel * dt);
+        _v = Mathf.Max(_v, 0.01f); // 最后几毫米不要卡住
+        if (dist <= _v * dt || dist <= 0.001f)
+        {
+            _s = next.leadS;
+            _v = 0f;
+            next.done = true;
+            _dwellLeft = Mathf.Max(next.dwell, 0.0001f);
+            next.onArrive?.Invoke();
+        }
+        else
+            _s += _v * dt;
+    }
+
     /// <summary>把车头放到弧长 s 处（编辑器里预览用）。</summary>
     public void Teleport(float s)
     {
-        if (_axles == null || _axles.Length != cars.Length)
-            Init();
+        EnsureInit();
         _s = Mathf.Clamp(s, MinS, MaxS);
+        _placed = true;
         Place();
     }
 

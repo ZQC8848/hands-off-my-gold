@@ -59,6 +59,11 @@ static class MRTrainSetup
         spawner.runner = runner;
         spawner.cars = cars.Select(c => c.gameObject).ToArray();
 
+        TrainLabSetup.AddStations(root, track, runner, cars, material);
+        // 玩家双手捏金币
+        foreach (var h in new[] { UnityEngine.XR.Hands.Handedness.Left, UnityEngine.XR.Hands.Handedness.Right })
+            root.AddComponent<CoinGrabber>().hand = h;
+
         root.AddComponent<GuardianOff>();
 
         EditorSceneManager.MarkSceneDirty(scene);

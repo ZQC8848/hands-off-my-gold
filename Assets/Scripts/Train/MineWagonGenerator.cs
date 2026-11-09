@@ -62,6 +62,25 @@ public class MineWagonGenerator : ProceduralMesh
     /// <summary>车斗外壁在离车斗底面 h 处的半宽（x）和半长（y）。</summary>
     public Vector2 OuterHalfAt(float h) => binBottomHalf + flare * Mathf.Min(Mathf.Max(h, 0f), flareMaxHeight);
 
+    /// <summary>世界坐标点是否在车斗内壁以内、上沿以下（上沿以上 aboveRim 米也算）。用来判断倒下来的金币有没有装进车。</summary>
+    public bool InBin(Vector3 world, float aboveRim = 0f)
+    {
+        Vector3 p = transform.InverseTransformPoint(world);
+        float h = p.y - BinBottomY;
+        if (h < -0.01f || h > wallHeight + aboveRim)
+            return false;
+        Vector2 half = OuterHalfAt(Mathf.Min(h, wallHeight)) - Vector2.one * wallThickness;
+        return Mathf.Abs(p.x) <= half.x && Mathf.Abs(p.z) <= half.y;
+    }
+
+    /// <summary>车斗开口（上沿内侧）在世界坐标里的一个点：u、v ∈ [-1, 1] 分别沿车宽和车长。</summary>
+    public Vector3 BinOpeningPoint(float u, float v, float heightAboveFloor)
+    {
+        float h = Mathf.Clamp(heightAboveFloor, 0f, wallHeight);
+        Vector2 half = OuterHalfAt(h) - Vector2.one * (wallThickness + 0.03f);
+        return transform.TransformPoint(new Vector3(u * half.x, BinBottomY + h, v * half.y));
+    }
+
     /// <summary>车斗内部容积（立方米，近似）：内壁在每段高度上的截面积积分。用来按墙高换算金币容量。</summary>
     public float InnerVolume
     {
@@ -230,6 +249,7 @@ public class MineWagonGenerator : ProceduralMesh
         if (rail == null)
             return;
         Anchor("CoinPile").localPosition = new Vector3(0f, InnerFloorY, 0f);
+        BuildBinColliders();
         float span = 2f * (binBottomHalf.y - wallThickness) * 0.75f;
         for (int i = 0; i < 4; i++)
         {
@@ -250,6 +270,83 @@ public class MineWagonGenerator : ProceduralMesh
         var pile = GetComponentInChildren<CoinPileGenerator>(true);
         if (pile != null && pile.wagon == this)
             pile.Rebuild();
+    }
+
+    /// <summary>
+    /// 车斗的物理碰撞体（底板 + 四面斜壁，Debris 层），让倒下来的金币能落进车斗、也会被车沿弹出去。
+    /// 车由 TrackRunner 直接改 transform 移动，所以车厢根节点挂一个运动学刚体，碰撞体跟着车走不会每帧重建。
+    /// </summary>
+    void BuildBinColliders()
+    {
+        var root = Anchor("BinColliders");
+        int debris = LayerMask.NameToLayer("Debris");
+        if (debris >= 0)
+            root.gameObject.layer = debris;
+        var rb = GetComponent<Rigidbody>();
+        if (rb == null)
+            rb = gameObject.AddComponent<Rigidbody>();
+        rb.isKinematic = true;
+        rb.useGravity = false;
+
+        int used = 0;
+        BoxCollider Box()
+        {
+            // 每个碰撞体放在单独的子物体上，好单独旋转
+            Transform t = used < root.childCount ? root.GetChild(used) : new GameObject("Box").transform;
+            if (t.parent != root)
+                t.SetParent(root, false);
+            t.gameObject.layer = root.gameObject.layer;
+            used++;
+            var c = t.GetComponent<BoxCollider>();
+            if (c == null)
+                c = t.gameObject.AddComponent<BoxCollider>();
+            if (Application.isPlaying)
+                c.sharedMaterial = Coin.Physics;
+            return c;
+        }
+
+        float y0 = BinBottomY, y1 = RimY, t2 = 0.03f;
+        // 底板：向下加厚，金币砸下来不会穿过去
+        var floor = Box();
+        floor.transform.SetLocalPositionAndRotation(new Vector3(0f, y0 + wallThickness - t2 * 0.5f, 0f), Quaternion.identity);
+        floor.size = new Vector3(binBottomHalf.x * 2f, t2, binBottomHalf.y * 2f);
+        floor.center = Vector3.zero;
+
+        Vector2 b0 = OuterHalfAt(0f), b1 = OuterHalfAt(wallHeight);
+        foreach (int axis in new[] { 0, 1 })   // 0：左右两面（X），1：前后两面（Z）
+        foreach (float side in new[] { -1f, 1f })
+        {
+            float r0 = axis == 0 ? b0.x : b0.y, r1 = axis == 0 ? b1.x : b1.y;     // 外壁到中心的距离
+            float len = axis == 0 ? (b0.y + b1.y) : (b0.x + b1.x);                   // 墙的长度（取上下平均）
+            Vector2 lo = new(r0, y0), hi = new(r1, y1);
+            Vector2 dir = (hi - lo).normalized;
+            Vector2 inward = new(-dir.y, dir.x);                                     // 指向车斗中心
+            if (inward.x > 0f) inward = -inward;
+            Vector2 mid = (lo + hi) * 0.5f + inward * (t2 * 0.5f);            // 碰撞体外表面贴着外壁
+            float tilt = Mathf.Atan2(dir.x, dir.y) * Mathf.Rad2Deg;                  // 离竖直方向向外倾斜的角度
+            var c = Box();
+            c.center = Vector3.zero;
+            if (axis == 0)
+            {
+                c.transform.SetLocalPositionAndRotation(new Vector3(side * mid.x, mid.y, 0f), Quaternion.Euler(0f, 0f, -side * tilt));
+                c.size = new Vector3(t2, (hi - lo).magnitude + 0.02f, len + t2);
+            }
+            else
+            {
+                c.transform.SetLocalPositionAndRotation(new Vector3(0f, mid.y, side * mid.x), Quaternion.Euler(side * tilt, 0f, 0f));
+                c.size = new Vector3(len + t2, (hi - lo).magnitude + 0.02f, t2);
+            }
+        }
+        for (int i = root.childCount - 1; i >= used; i--)
+            DestroyImmediateSafe(root.GetChild(i).gameObject);
+    }
+
+    static void DestroyImmediateSafe(Object o)
+    {
+        if (Application.isPlaying)
+            Destroy(o);
+        else
+            DestroyImmediate(o);
     }
 
     Transform Anchor(string name)

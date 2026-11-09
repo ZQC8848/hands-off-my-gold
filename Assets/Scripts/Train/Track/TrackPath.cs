@@ -55,6 +55,9 @@ public class TrackPath
         return new Pose(p, Quaternion.LookRotation(f.normalized, Vector3.up));
     }
 
+    /// <summary>弧长 s 处所在线段起点的采样点序号。</summary>
+    public int IndexAt(float s) => _points.Count < 2 ? 0 : Segment(Mathf.Clamp(s, 0f, Length));
+
     int Segment(float s)
     {
         int lo = 0, hi = _cumulative.Length - 1;

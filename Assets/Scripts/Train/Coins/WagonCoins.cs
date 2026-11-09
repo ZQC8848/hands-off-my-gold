@@ -1,0 +1,200 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+/// <summary>
+/// 车上的金币：车上的钱就是金币堆（<see cref="CoinPileGenerator"/>）里的金币数（<see cref="Count"/>），结算、工资、招安都读它。
+/// 车里显示的是程序化金币堆（好看、只占 1 次绘制）；有人来拿时，在被拿的那枚的位置变出一枚真金币（<see cref="Coin"/>）交给他，
+/// 同时从堆里去掉那一枚。金币堆里的金币用固定编号（uid）来认。
+///  - 玩家：<see cref="FindFree"/> 找到手边可拿的一枚（上面没压着别的），悬停时 <see cref="ShowProxy"/> 把它变成浮起放大的替身，
+///    捏住时 <see cref="TakeProxy"/> 正式拿走；
+///  - 小人：<see cref="ReserveTop"/> 预约最上面的一枚（别人就拿不到），跳上车后 <see cref="TakeReserved"/>，被打断就 <see cref="CancelReservation"/>；
+///  - 矿车被打中：<see cref="Spill"/>；
+///  - 落进车斗、在堆上弹几下停稳的金币：<see cref="Absorb"/>（由 Coin 调用），按落点堆进金币堆。装满之后照收。
+/// </summary>
+[RequireComponent(typeof(MineWagonGenerator))]
+public class WagonCoins : MonoBehaviour
+{
+    public static readonly List<WagonCoins> All = new();
+
+    [Tooltip("是否接收落进车斗的金币。")]
+    public bool acceptCoins = true;
+    [Tooltip("变出来的真金币用的材质（调色板材质）。")]
+    public Material coinMaterial;
+
+    readonly Dictionary<int, object> _reserved = new();   // uid → 预约者
+    Vector3 _lastPos;
+    bool _hasLast;
+
+    public MineWagonGenerator Wagon { get; private set; }
+    public CoinPileGenerator Heap { get; private set; }
+    public int Count => Heap != null ? Heap.Count : 0;
+    /// <summary>车厢当前的速度（世界坐标，米/秒）。从车上拿下的金币继承它。</summary>
+    public Vector3 Velocity { get; private set; }
+
+    /// <summary>车上金币数变化时调用（参数是新的数量）。</summary>
+    public event System.Action<int> CountChanged;
+
+    void Awake()
+    {
+        Wagon = GetComponent<MineWagonGenerator>();
+        Heap = GetComponentInChildren<CoinPileGenerator>(true);
+        if (coinMaterial == null)
+            coinMaterial = Wagon.paletteMaterial;
+    }
+
+    void OnEnable() => All.Add(this);
+    void OnDisable() => All.Remove(this);
+
+    void LateUpdate()
+    {
+        Vector3 p = transform.position;
+        if (_hasLast && Time.deltaTime > 0f)
+            Velocity = (p - _lastPos) / Time.deltaTime;
+        _lastPos = p;
+        _hasLast = true;
+    }
+
+    void Changed() => CountChanged?.Invoke(Count);
+
+    bool IsReservedIndex(int index) => _reserved.ContainsKey(Heap.UidAt(index));
+
+    // ---------------------------------------------------------------- 装车
+
+    /// <summary>真金币落进车斗停稳：按落点堆进金币堆，真金币回收。</summary>
+    public void Absorb(Coin c)
+    {
+        Heap.Deposit(c.transform.position);
+        c.Recycle();
+        Changed();
+    }
+
+    /// <summary>清空（重新开局）。</summary>
+    public void Clear()
+    {
+        _reserved.Clear();
+        Heap.SetCoins(0);
+        Changed();
+    }
+
+    // ---------------------------------------------------------------- 玩家
+
+    /// <summary>离 point 最近、radius 以内、上面没压着别的、没被预约的金币的 uid；没有返回 -1。</summary>
+    public int FindFree(Vector3 point, float radius)
+    {
+        int i = Heap.FindFree(point, radius, IsReservedIndex);
+        return i < 0 ? -1 : Heap.UidAt(i);
+    }
+
+    /// <summary>这枚还在堆里、而且还能拿（上面没被新落下的金币压住）。</summary>
+    public bool CanTake(int uid)
+    {
+        int i = Heap.IndexOf(uid);
+        return i >= 0 && Heap.IsFree(i);
+    }
+
+    public Pose CoinPose(int uid) => Heap.CoinWorldPose(Heap.IndexOf(uid));
+
+    /// <summary>悬停：把堆里的这一枚藏起来，在原处变出一枚替身（浮起、放大），挂在 holder 名下。数量不变。</summary>
+    public Coin ShowProxy(int uid, object holder, float lift, float scale)
+    {
+        int i = Heap.IndexOf(uid);
+        if (i < 0)
+            return null;
+        var pose = Heap.CoinWorldPose(i);
+        Heap.SetHidden(i, true);
+        var c = Coin.Get(coinMaterial);
+        c.transform.SetPositionAndRotation(pose.position + Vector3.up * lift, pose.rotation);
+        c.Hold(holder, null);
+        c.transform.localScale = Vector3.one * scale;
+        return c;
+    }
+
+    /// <summary>取消悬停：替身回收，堆里那一枚重新显示。</summary>
+    public void HideProxy(int uid, Coin proxy)
+    {
+        int i = Heap.IndexOf(uid);
+        if (i >= 0)
+            Heap.SetHidden(i, false);
+        if (proxy != null)
+            proxy.Recycle();
+    }
+
+    /// <summary>捏住：替身正式拿走（挂到 attach 下），堆里那一枚去掉，数量减一。</summary>
+    public bool TakeProxy(int uid, Coin proxy, object holder, Transform attach)
+    {
+        int i = Heap.IndexOf(uid);
+        if (i < 0 || proxy == null)
+            return false;
+        Heap.RemoveCoin(i);
+        _reserved.Remove(uid);
+        proxy.transform.localScale = Vector3.one;
+        proxy.Hold(holder, attach);
+        Changed();
+        return true;
+    }
+
+    // ---------------------------------------------------------------- 小人
+
+    /// <summary>预约最上面一枚可拿的金币，返回它的 uid（-1 表示没有）。预约期间玩家拿不到它。</summary>
+    public int ReserveTop(object who)
+    {
+        int i = Heap.TopFree(IsReservedIndex);
+        if (i < 0)
+            return -1;
+        int uid = Heap.UidAt(i);
+        _reserved[uid] = who;
+        return uid;
+    }
+
+    /// <summary>拿走预约的那枚：在它的位置变出真金币，挂到 attach 下（小人的手）。</summary>
+    public Coin TakeReserved(int uid, object who, Transform attach)
+    {
+        if (!_reserved.TryGetValue(uid, out var owner) || owner != who)
+            return null;
+        _reserved.Remove(uid);
+        int i = Heap.IndexOf(uid);
+        // 预约之后又有金币落在它上面（不能拿了），就换最上面的一枚
+        if (i < 0 || !Heap.IsFree(i))
+            i = Heap.TopFree(IsReservedIndex);
+        if (i < 0)
+            return null;
+        var pose = Heap.CoinWorldPose(i);
+        Heap.RemoveCoin(i);
+        var c = Coin.Get(coinMaterial);
+        c.transform.SetPositionAndRotation(pose.position, pose.rotation);
+        c.Hold(who, attach);
+        Changed();
+        return c;
+    }
+
+    public void CancelReservation(object who)
+    {
+        var keys = new List<int>();
+        foreach (var kv in _reserved)
+            if (kv.Value == who)
+                keys.Add(kv.Key);
+        foreach (var k in keys)
+            _reserved.Remove(k);
+    }
+
+    // ---------------------------------------------------------------- 撒出
+
+    /// <summary>把最上面 n 枚撒出去（矿车被打中）。</summary>
+    public void Spill(int n, Vector3 direction, float speed)
+    {
+        int done = 0;
+        for (; done < n; done++)
+        {
+            int i = Heap.TopFree(IsReservedIndex);
+            if (i < 0)
+                break;
+            var pose = Heap.CoinWorldPose(i);
+            Heap.RemoveCoin(i);
+            var c = Coin.Get(coinMaterial);
+            Vector3 v = Velocity + (direction.normalized + Random.insideUnitSphere * 0.5f + Vector3.up).normalized * speed;
+            c.Launch(pose.position + Vector3.up * 0.01f, pose.rotation, v, Random.insideUnitSphere * 10f);
+        }
+        if (done > 0)
+            Changed();
+    }
+}

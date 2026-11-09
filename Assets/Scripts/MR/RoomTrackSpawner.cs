@@ -61,6 +61,10 @@ public class RoomTrackSpawner : MonoBehaviour
             if (c != null)
                 c.SetActive(true);
         runner.enabled = true;
-        runner.Teleport(0f);
+        var stations = GetComponent<TrackStations>();
+        if (stations != null)
+            stations.Build();
+        else
+            runner.Teleport(0f);
     }
 }
