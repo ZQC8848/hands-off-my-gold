@@ -195,7 +195,7 @@ flowchart TD
 | 拽麻袋姿势 | 完成 | `Pose_CarrySack.anim`；右臂用两段 IK 算出来，指尖正好够到袋口 |
 | 下蹲捡东西（档 5） | 初版 | `PickUp.anim`，约 0.6 秒；下蹲时脚会离地约 9 cm（按 0.14 倍缩放后约 1.3 cm），待修 |
 | Animator | 完成 | `Scavenger.controller`：基础层 Idle、Run、Jump、Fall、PickUp、Dizzy（代码里用 CrossFade 切换），第二层 Carry 是覆盖层 |
-| 行为代码（寻路、捡金币、撤离） | 未开始 | 属于玩法代码，不在美术试点范围内 |
+| 行为代码（寻路、捡金币、撤离） | 编辑器里跑通 | 见设计文档 §10.3 的实现状态；真机还没测 |
 
 ![基础版：正面、侧面、3/4、背面](art-pipeline/scavenger-base.jpg)
 

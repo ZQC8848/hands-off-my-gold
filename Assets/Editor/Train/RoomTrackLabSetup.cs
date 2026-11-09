@@ -59,6 +59,8 @@ static class RoomTrackLabSetup
         runner.Teleport(0f);
         var stations = TrainLabSetup.AddStations(runner.gameObject, track, runner, cars, material);
         stations.buildOnStart = true;
+        // 测试场景里地上不停掉金币，一次能看到很多拾荒者
+        MinionSetup.AddDirector(runner.gameObject, track, material).debugCoinInterval = 1.2f;
 
         // 地板碰撞体（RoomFloor 层）：没倒进车里的金币落在地上。真机上由 RoomWalls 按扫描的地板生成。
         var floor = new GameObject("FloorCollider").AddComponent<BoxCollider>();

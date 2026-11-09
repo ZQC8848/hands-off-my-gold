@@ -142,6 +142,8 @@ public static class MinionClipAuthor
             }
             var hips = tf["Hips"];
             Vector3 hipsRestWorld = hips.position;
+            Transform footL = tf["LeftFoot"], footR = tf["RightFoot"];
+            float footRestL = footL.position.y, footRestR = footR.position.y;
 
             // 每个关键姿势 → 每根骨骼的局部旋转 + Hips 局部位置
             var keyLocal = new Quaternion[poses.Length][];
@@ -214,13 +216,21 @@ public static class MinionClipAuthor
                 {
                     float t = f / fps;
                     Segment(poses, t, out int a, out int b, out float u);
-                    Vector3 p = Vector3.Lerp(keyHips[a], keyHips[b], u);
+                    // 把这一帧的姿势摆出来，量脚的高度，再把胯部上下挪到"较低的那只脚正好踩在地上"。
+                    // 腿的弯曲是按角度插值的、胯部是按位置插值的，两者中间对不上，不这样修脚会离地或者陷进地里。
+                    for (int i = 0; i < n; i++)
+                        bone[i].localRotation = Quaternion.Slerp(keyLocal[a][i], keyLocal[b][i], u);
+                    hips.localPosition = Vector3.Lerp(keyHips[a], keyHips[b], u);
+                    float lift = Mathf.Min(footL.position.y - footRestL, footR.position.y - footRestR);
+                    hips.position -= Vector3.up * lift;
+                    Vector3 p = hips.localPosition;
                     px.AddKey(t, p.x); py.AddKey(t, p.y); pz.AddKey(t, p.z);
                 }
                 string path = AnimationUtility.CalculateTransformPath(hips, go.transform);
                 clip.SetCurve(path, typeof(Transform), "localPosition.x", px);
                 clip.SetCurve(path, typeof(Transform), "localPosition.y", py);
                 clip.SetCurve(path, typeof(Transform), "localPosition.z", pz);
+                MixamoClipBuilder.PinArmature(clip, hips.parent, go.transform, length);
             }
             clip.EnsureQuaternionContinuity();
             var settings = AnimationUtility.GetAnimationClipSettings(clip);
@@ -279,11 +289,14 @@ public static class MinionClipAuthor
             importer.SaveAndReimport();
         }
         Transform spine2 = null;
+        Transform oldSack = null;
         foreach (var t in root.GetComponentsInChildren<Transform>(true))
         {
             if (t.name == "Spine2") spine2 = t;
-            if (t.name == "Sack") { UnityEngine.Object.DestroyImmediate(t.gameObject); }
+            if (t.name == "Sack") oldSack = t;
         }
+        if (oldSack != null)
+            UnityEngine.Object.DestroyImmediate(oldSack.gameObject);
         // 外面套一个空物体定位（原点在袋口，-Y 是袋身垂下的方向），模型自己的导入缩放和旋转留在里面不动
         var sack = new GameObject("Sack");
         sack.transform.SetParent(spine2, false);

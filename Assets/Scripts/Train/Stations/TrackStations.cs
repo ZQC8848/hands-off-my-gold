@@ -55,6 +55,11 @@ public class TrackStations : MonoBehaviour
     public float StartGateS { get; private set; } = -1f;
     public float FinishGateS { get; private set; } = -1f;
     public IReadOnlyList<(CoinStation station, float s)> Stations => _stations;
+    /// <summary>所有门架和装金币站立柱的脚（房间 XZ）。小人寻路要绕开它们。</summary>
+    public IReadOnlyList<Vector2> PostFeet => _postFeet;
+    /// <summary>每次 Build 加一，别的系统据此知道站点重新摆过了。</summary>
+    public int BuildVersion { get; private set; }
+    readonly List<Vector2> _postFeet = new();
 
     void Start()
     {
@@ -74,6 +79,7 @@ public class TrackStations : MonoBehaviour
                 Destroy(go);
         _spawned.Clear();
         _stations.Clear();
+        _postFeet.Clear();
         var plan = track != null ? track.LastPlan : null;
         if (plan?.path == null)
         {
@@ -95,7 +101,7 @@ public class TrackStations : MonoBehaviour
         }
         StartGateS = s0;
         _startLead = s0 - frontZ - gateGap;
-        Place(gateModel, s0, "StartGate");
+        Place(gateModel, s0, "StartGate", 0.62f, 0f);
         taken.Add(s0);
 
         // 终点门架：只往后找
@@ -106,7 +112,7 @@ public class TrackStations : MonoBehaviour
             log.Append("终点门架没有合格位置，放在最后面；");
         }
         FinishGateS = sf;
-        Place(gateModel, sf, "FinishGate");
+        Place(gateModel, sf, "FinishGate", 0.62f, 0f);
         taken.Add(sf);
 
         // 装金币站：门架下面（也就是矿车停的地方）前后各 0.5 m 要在地面上、基本是直的；车头停在弯道或坡上没关系
@@ -156,7 +162,7 @@ public class TrackStations : MonoBehaviour
         {
             float s = sx;
             taken.Add(s);
-            var go = Place(stationModel, s, $"CoinStation_{_stations.Count}");
+            var go = Place(stationModel, s, $"CoinStation_{_stations.Count}", 0.56f, 0.36f);
             var st = go.AddComponent<CoinStation>();
             st.Bind(paletteMaterial);
             _stations.Add((st, s));
@@ -175,6 +181,7 @@ public class TrackStations : MonoBehaviour
 
         ResetRun();
         runner.SetStops(stops, OnFinished);
+        BuildVersion++;
         runner.Restart(_startLead);
     }
 
@@ -208,11 +215,17 @@ public class TrackStations : MonoBehaviour
         runner.Restart(_startLead);
     }
 
-    GameObject Place(GameObject model, float s, string name)
+    /// <param name="postX">立柱离中线的横向距离。</param>
+    /// <param name="postY">立柱离门架中心的纵向距离（0 表示只有一排立柱）。</param>
+    GameObject Place(GameObject model, float s, string name, float postX, float postY)
     {
         var pose = track.PoseAt(s);
         Vector3 fwd = pose.forward;
         fwd.y = 0f;
+        Vector3 f = fwd.normalized, right = Vector3.Cross(Vector3.up, f);
+        foreach (float sx in new[] { -1f, 1f })
+            foreach (float sy in postY > 0f ? new[] { -1f, 1f } : new[] { 0f })
+                _postFeet.Add(RoomLayout.XZ(pose.position + right * (sx * postX) + f * (sy * postY)));
         var holder = new GameObject(name).transform;
         holder.SetParent(track.transform, false);
         holder.SetLocalPositionAndRotation(pose.position, Quaternion.LookRotation(fwd.normalized, Vector3.up));

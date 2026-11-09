@@ -29,6 +29,22 @@ public static class MixamoClipBuilder
     static Quaternion ToUnity(float w, float x, float y, float z) => new Quaternion(-x, -z, -y, w);
     static Vector3 ToUnity(float x, float y, float z) => new Vector3(x, z, y);
 
+
+    /// <summary>
+    /// 把骨架根节点（Hips 的父物体 Armature）的静止位置和旋转也写进动画。
+    /// 素材包自带的动画会移动 Armature（例如 Idle 把它抬到 y=0.76），我们的动画里 Hips 的位置是按 Armature 在静止位置算的。
+    /// 不写的话，Animator 会沿用"默认值"，而小人从对象池里再次启用时，默认值是上一个动画留下的姿势，整个身体就被抬高了。
+    /// </summary>
+    public static void PinArmature(AnimationClip clip, Transform armature, Transform root, float length)
+    {
+        string path = AnimationUtility.CalculateTransformPath(armature, root);
+        Vector3 p = armature.localPosition;
+        Quaternion q = armature.localRotation;
+        void Const(string prop, float v) => clip.SetCurve(path, typeof(Transform), prop, AnimationCurve.Constant(0f, Mathf.Max(length, 1f / 30f), v));
+        Const("localPosition.x", p.x); Const("localPosition.y", p.y); Const("localPosition.z", p.z);
+        Const("localRotation.x", q.x); Const("localRotation.y", q.y); Const("localRotation.z", q.z); Const("localRotation.w", q.w);
+    }
+
     public static AnimationClip Build(string jsonPath, bool loop)
     {
         var d = JsonUtility.FromJson<Data>(File.ReadAllText(jsonPath));
@@ -52,6 +68,8 @@ public static class MixamoClipBuilder
             }
             var hips = byName["Hips"];
             Vector3 hipsRest = hips.position;
+            Vector3 armaturePos = hips.parent.localPosition;
+            Quaternion armatureRot = hips.parent.localRotation;
 
             var curves = new AnimationCurve[nb, 4];
             for (int b = 0; b < nb; b++)
@@ -97,6 +115,9 @@ public static class MixamoClipBuilder
             clip.SetCurve(hipsPath, typeof(Transform), "localPosition.x", px);
             clip.SetCurve(hipsPath, typeof(Transform), "localPosition.y", py);
             clip.SetCurve(hipsPath, typeof(Transform), "localPosition.z", pz);
+            hips.parent.localPosition = armaturePos;
+            hips.parent.localRotation = armatureRot;
+            PinArmature(clip, hips.parent, go.transform, (d.frames - 1) / d.fps);
             clip.EnsureQuaternionContinuity();
 
             var settings = AnimationUtility.GetAnimationClipSettings(clip);
