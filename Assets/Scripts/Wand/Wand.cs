@@ -24,8 +24,6 @@ public class Wand : MonoBehaviour
     public GameObject model;
 
     [Header("发射")]
-    [Tooltip("扳机按到多深算扣下、松到多浅算松开。")]
-    public float triggerOn = 0.6f, triggerOff = 0.35f;
     [Tooltip("两发之间的最短间隔（秒）。")]
     public float fireInterval = 0.28f;
     public float projectileSpeed = 9f, maxDistance = 12f;
@@ -41,6 +39,10 @@ public class Wand : MonoBehaviour
     public Vector3 AimDirection { get; private set; }
     public Vector3 AimPoint { get; private set; }
     public int ShotsFired { get; private set; }
+    /// <summary>握的位置（世界坐标）。杖身是从这里到 <see cref="Tip"/> 的一段，近战判定用。</summary>
+    public Vector3 Grip { get; private set; }
+    /// <summary>这一帧手柄在追踪、杖显示着。</summary>
+    public bool Visible { get; private set; }
 
     Transform _visual, _ring;
     LineRenderer _line;
@@ -50,7 +52,7 @@ public class Wand : MonoBehaviour
 
     void Awake()
     {
-        Hand = new ControllerHand(leftHand);
+        Hand = ControllerHand.Get(leftHand);
         _visual = new GameObject("WandVisual").transform;
         _visual.SetParent(transform, false);
         if (model != null)
@@ -107,6 +109,7 @@ public class Wand : MonoBehaviour
     {
         var s = Hand.Read();
         bool show = s.tracked || Hand.Override.HasValue;
+        Visible = show;
         _visual.gameObject.SetActive(show);
         _line.enabled = show;
         _ring.gameObject.SetActive(show);
@@ -117,12 +120,13 @@ public class Wand : MonoBehaviour
         }
         Quaternion rot = s.rotation * Quaternion.Euler(gripEuler);
         Vector3 grip = s.position + s.rotation * gripOffset;
+        Grip = grip;
         _visual.SetPositionAndRotation(grip, rot);
         Tip = grip + rot * Vector3.forward * tipDistance;
         UpdateAim(rot * Vector3.forward);
 
         _cooldown -= Time.deltaTime;
-        bool down = _triggerDown ? s.trigger > triggerOff : s.trigger > triggerOn;
+        bool down = s.triggerDown;
         if (down && !_triggerDown && _cooldown <= 0f)
             Fire();
         _triggerDown = down;

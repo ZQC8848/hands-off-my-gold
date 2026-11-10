@@ -66,12 +66,8 @@ static class MRTrainSetup
         director.debugCoinInterval = 0f;   // 小偷做好了：地上的金币来自被打掉的赃物和站点撒出的，不再随机掉
         director.debugMaxLooseCoins = 10;
         director.scavengerDelay = 0.5f;
-        // 玩家双手捏金币
-        foreach (var h in new[] { UnityEngine.XR.Hands.Handedness.Left, UnityEngine.XR.Hands.Handedness.Right })
-        {
-            root.AddComponent<CoinGrabber>().hand = h;
-            root.AddComponent<MinionGrabber>().hand = h;   // 抓小人、扔小人、打小人
-        }
+        // 玩家：一只手拿火杖，另一只手空着抓小人、拿金币（都读手柄）
+        WandSetup.AddPlayerHands(root);
 
         root.AddComponent<GuardianOff>();
 

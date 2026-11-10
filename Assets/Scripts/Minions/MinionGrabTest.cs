@@ -2,7 +2,7 @@
 using UnityEngine;
 
 /// <summary>
-/// 只在编辑器里用：没有手部追踪时，用脚本模拟一只手去抓、轻放、往上抛、往下砸、挥拳打一个小人，
+/// 只在编辑器里用：没有手柄时，用脚本模拟一只手柄去抓、轻放、往上抛、往下砸、挥拳打一个小人，
 /// 验证 <see cref="MinionGrabber"/> 和小人的反应。调用 Run("gentle" / "toss" / "slam" / "punch")，结果打在 Console 里。
 /// </summary>
 public class MinionGrabTest : MonoBehaviour
@@ -16,6 +16,7 @@ public class MinionGrabTest : MonoBehaviour
     public string LastResult { get; private set; } = "";
     public bool Busy => _scenario != null;
 
+    /// <summary>scenario 前面加 "wand-"（只对 punch 有意义）表示用法杖敲。</summary>
     public bool Run(string scenario)
     {
         var d = MinionDirector.Instance;
@@ -51,16 +52,16 @@ public class MinionGrabTest : MonoBehaviour
         bool closed = false;
         if (_scenario == "punch")
         {
-            // 张开的手从侧面以 3 米/秒扫过小人
+            // 没按握键的手从侧面以 3 米/秒扫过小人
             if (_t < 0.3f)
-                _hand += Vector3.right * (3f * dt);
+                _hand = _target.BodyCenter + Vector3.right * (-0.45f + 3f * _t);   // 小人在走，手相对它扫过去
         }
         else
         {
-            if (_t < 0.2f) { }                                             // 手停在小人身上，张开
+            if (_t < 0.2f) { _hand = _target.BodyCenter; _start = _hand; }   // 手跟着小人，没按握键
             else if (_t < 1.0f)
             {
-                closed = true;                                             // 捏住，慢慢举到 1 米高
+                closed = true;                                             // 按住握键，慢慢举到 1 米高
                 if (_t > 0.3f)
                     _hand = Vector3.MoveTowards(_hand, _start + Vector3.up * 0.9f, 1.4f * dt);
             }
@@ -77,20 +78,7 @@ public class MinionGrabTest : MonoBehaviour
                 _released = true;
             }
         }
-        var s = new MinionGrabber.HandSample { palm = _hand + Vector3.up * 0.03f, wristRotation = Quaternion.identity };
-        if (closed)
-            s.thumbTip = s.indexTip = _hand;
-        else
-        {
-            s.thumbTip = _hand + Vector3.left * 0.05f;
-            s.indexTip = _hand + Vector3.right * 0.05f;
-        }
-        // 其余三指张开（离掌心 10 cm），不触发"握住"
-        s.middleTip = s.palm + Vector3.forward * 0.1f;
-        s.ringTip = s.palm + Vector3.forward * 0.1f;
-        s.littleTip = s.palm + Vector3.forward * 0.1f;
-        if (closed)
-            s.indexTip = _hand;
+        var s = new MinionGrabber.HandSample { position = _hand, rotation = Quaternion.identity, grip = closed };
         _grabber.Tick(s);
 
         if (_scenario != "punch" && !_reported && _t > 0.6f && _t < 0.7f)

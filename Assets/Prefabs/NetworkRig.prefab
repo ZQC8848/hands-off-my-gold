@@ -57,6 +57,8 @@ MonoBehaviour:
   blastDistance: 10
   palmForwardOffset: 0.4
   groundRayLength: 10
+  maxPitchDown: 60
+  maxPitchUp: 40
   palmFacingTolerance: 45
   palmUpThreshold: 0.5
 --- !u!114 &1384178215055091797
@@ -1071,7 +1073,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!4 &7345286068305531040
 Transform:
   m_ObjectHideFlags: 0
@@ -1137,7 +1139,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!4 &4653252487198235397
 Transform:
   m_ObjectHideFlags: 0
@@ -2322,6 +2324,10 @@ PrefabInstance:
     - target: {fileID: 3309532503963047405, guid: 12e7c6e2a052ca344a4b1b5616e1597c, type: 3}
       propertyPath: m_Name
       value: Gesture Detection
+      objectReference: {fileID: 0}
+    - target: {fileID: 3309532503963047405, guid: 12e7c6e2a052ca344a4b1b5616e1597c, type: 3}
+      propertyPath: m_IsActive
+      value: 0
       objectReference: {fileID: 0}
     - target: {fileID: 3397980797659034764, guid: 12e7c6e2a052ca344a4b1b5616e1597c, type: 3}
       propertyPath: m_AnchorMax.y
@@ -4755,17 +4761,14 @@ PrefabInstance:
     - targetCorrespondingSourceObject: {fileID: 2019015149840301767, guid: 40f46c4bf7ec3db4f9cf2504d1dfcc4f, type: 3}
       insertIndex: -1
       addedObject: {fileID: 2279133450935872918}
-    m_AddedComponents:
-    - targetCorrespondingSourceObject: {fileID: 6284067486132734850, guid: 40f46c4bf7ec3db4f9cf2504d1dfcc4f, type: 3}
-      insertIndex: -1
-      addedObject: {fileID: 4633366723590566753}
+    m_AddedComponents: []
   m_SourcePrefab: {fileID: 100100000, guid: 40f46c4bf7ec3db4f9cf2504d1dfcc4f, type: 3}
 --- !u!114 &1270284429104345402 stripped
 MonoBehaviour:
   m_CorrespondingSourceObject: {fileID: 7374952366241269064, guid: 40f46c4bf7ec3db4f9cf2504d1dfcc4f, type: 3}
   m_PrefabInstance: {fileID: 8645201471379715186}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 2363425509431558128}
+  m_GameObject: {fileID: 0}
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 258220a0c57f94df6bd1de1a1b923192, type: 3}
@@ -4776,31 +4779,6 @@ Transform:
   m_CorrespondingSourceObject: {fileID: 7935579008181733988, guid: 40f46c4bf7ec3db4f9cf2504d1dfcc4f, type: 3}
   m_PrefabInstance: {fileID: 8645201471379715186}
   m_PrefabAsset: {fileID: 0}
---- !u!1 &2363425509431558128 stripped
-GameObject:
-  m_CorrespondingSourceObject: {fileID: 6284067486132734850, guid: 40f46c4bf7ec3db4f9cf2504d1dfcc4f, type: 3}
-  m_PrefabInstance: {fileID: 8645201471379715186}
-  m_PrefabAsset: {fileID: 0}
---- !u!114 &4633366723590566753
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 2363425509431558128}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: f6947bf192b8e214c87492c8389898a3, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::MagicManager
-  leftHandInput: {fileID: 1270284429104345402}
-  rightHandInput: {fileID: 8008338173156262760}
-  magicCircle: {fileID: 5669118936420643442}
-  spellContainer: {fileID: 7781401552427240117}
-  fireClip: {fileID: 8300000, guid: 1c35ce45c05a6024fb726a011419e2a4, type: 3}
-  windClip: {fileID: 8300000, guid: 25e5e6ff67e7fa540870102311817dec, type: 3}
-  waterClip: {fileID: 8300000, guid: f12228b98f8bacf419b1e337402c1530, type: 3}
-  earthClip: {fileID: 8300000, guid: a4e787a8660b6f54ab5207c19fa8bcc5, type: 3}
 --- !u!1 &4083656860464563284 stripped
 GameObject:
   m_CorrespondingSourceObject: {fileID: 5716753101874425894, guid: 40f46c4bf7ec3db4f9cf2504d1dfcc4f, type: 3}

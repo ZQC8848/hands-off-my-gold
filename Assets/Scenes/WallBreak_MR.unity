@@ -11944,11 +11944,11 @@ GameObject:
   - component: {fileID: 980404188}
   - component: {fileID: 980404187}
   - component: {fileID: 980404186}
-  - component: {fileID: 980404185}
-  - component: {fileID: 980404184}
-  - component: {fileID: 980404183}
-  - component: {fileID: 980404182}
   - component: {fileID: 980404181}
+  - component: {fileID: 980404194}
+  - component: {fileID: 980404193}
+  - component: {fileID: 980404192}
+  - component: {fileID: 980404191}
   m_Layer: 0
   m_Name: RoomTrain
   m_TagString: Untagged
@@ -11968,98 +11968,6 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 9dad3772003324e398242ea9e3148488, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::GuardianOff
---- !u!114 &980404182
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 980404180}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: a82e83b0d62eb4b19bae38f3d47e6d57, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::MinionGrabber
-  hand: 2
-  pinchOn: 0.025
-  pinchOff: 0.045
-  gripOn: 0.065
-  gripOff: 0.085
-  grabRadius: 0.12
-  throwScale: 1.2
-  punchSpeed: 1.2
-  punchRadius: 0.13
-  punchGain: 1.6
-  punchDamage: 6
-  driveManually: 0
---- !u!114 &980404183
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 980404180}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: ed1e6dece31e74188a37a13031f78d13, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::CoinGrabber
-  hand: 2
-  pinchOn: 0.022
-  pinchOff: 0.04
-  grabRadius: 0.07
-  hoverLift: 0.025
-  hoverScale: 1.3
-  hoverBob: 0.006
-  hoverSpin: 90
-  throwScale: 1.1
-  driveManually: 0
---- !u!114 &980404184
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 980404180}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: a82e83b0d62eb4b19bae38f3d47e6d57, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::MinionGrabber
-  hand: 1
-  pinchOn: 0.025
-  pinchOff: 0.045
-  gripOn: 0.065
-  gripOff: 0.085
-  grabRadius: 0.12
-  throwScale: 1.2
-  punchSpeed: 1.2
-  punchRadius: 0.13
-  punchGain: 1.6
-  punchDamage: 6
-  driveManually: 0
---- !u!114 &980404185
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 980404180}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: ed1e6dece31e74188a37a13031f78d13, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::CoinGrabber
-  hand: 1
-  pinchOn: 0.022
-  pinchOff: 0.04
-  grabRadius: 0.07
-  hoverLift: 0.025
-  hoverScale: 1.3
-  hoverBob: 0.006
-  hoverSpin: 90
-  throwScale: 1.1
-  driveManually: 0
 --- !u!114 &980404186
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -12094,6 +12002,7 @@ MonoBehaviour:
   goosePrefab: {fileID: 969796969621882628, guid: 6b2787929a0aa47d7bf60aa0302db094, type: 3}
   gooseDelay: 8
   gooseInterval: 6
+  maxGeese: 3
   gooseScale: 1
   seats:
   - {x: 0, y: -0.6}
@@ -12194,6 +12103,101 @@ Transform:
   - {fileID: 1473576002}
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &980404191
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 980404180}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ed1e6dece31e74188a37a13031f78d13, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::CoinGrabber
+  hand: 1
+  grabOffset: {x: 0, y: 0, z: 0.05}
+  grabRadius: 0.09
+  hoverLift: 0.025
+  hoverScale: 1.3
+  hoverBob: 0.006
+  hoverSpin: 90
+  throwScale: 1.1
+  driveManually: 0
+--- !u!114 &980404192
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 980404180}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a82e83b0d62eb4b19bae38f3d47e6d57, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::MinionGrabber
+  hand: 1
+  wand: {fileID: 0}
+  grabOffset: {x: 0, y: 0, z: 0.03}
+  grabRadius: 0.15
+  throwScale: 1.2
+  punchSpeed: 1.2
+  punchRadius: 0.13
+  punchGain: 1.6
+  punchDamage: 6
+  wandStrikePoint: 0.7
+  wandDamageScale: 0.35
+  wandGainScale: 0.5
+  driveManually: 0
+--- !u!114 &980404193
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 980404180}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a82e83b0d62eb4b19bae38f3d47e6d57, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::MinionGrabber
+  hand: 2
+  wand: {fileID: 980404194}
+  grabOffset: {x: 0, y: 0, z: 0.03}
+  grabRadius: 0.15
+  throwScale: 1.2
+  punchSpeed: 1.2
+  punchRadius: 0.13
+  punchGain: 1.6
+  punchDamage: 6
+  wandStrikePoint: 0.7
+  wandDamageScale: 0.35
+  wandGainScale: 0.5
+  driveManually: 0
+--- !u!114 &980404194
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 980404180}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: eadf00030f2a8422ea0b6bd6d63225fa, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Wand
+  leftHand: 0
+  element: 1
+  gripOffset: {x: 0, y: -0.02, z: 0.02}
+  gripEuler: {x: 35, y: 0, z: 0}
+  tipDistance: 0.335
+  gripHeight: 0.075
+  model: {fileID: 919132149155446097, guid: 04988a5156d3e4318999fb61d072a38a, type: 3}
+  fireInterval: 0.28
+  projectileSpeed: 9
+  maxDistance: 12
+  assistAngle: 7
+  lineColor: {r: 1, g: 0.55, b: 0.2, a: 0.35}
 --- !u!1 &994676660
 GameObject:
   m_ObjectHideFlags: 0

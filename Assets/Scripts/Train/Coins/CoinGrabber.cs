@@ -1,34 +1,31 @@
 using System.Collections.Generic;
-using Unity.XR.CoreUtils;
 using UnityEngine;
 using UnityEngine.XR.Hands;
 
 /// <summary>
-/// 玩家用手捏金币：拇指尖和食指尖靠近（捏合）时，拿起捏合点附近的一枚金币——车里金币堆最上层的（上面没压着别的），
+/// 玩家用手柄拿金币：按下握键时，拿起手边的一枚金币——车里金币堆最上层的（上面没压着别的），
 /// 或者地上散落的。松开时按手最近几帧的速度扔出去：落回车斗就在堆上弹几下被吸收，落在地上就是散落金币。
 ///
 /// 悬停提示：手靠近车里的一枚时，金币堆里那一枚藏起来，原处变出一枚浮起、放大的替身（<see cref="WagonCoins.ShowProxy"/>），
 /// 捏住就直接拿走这枚替身，所以拿到的正是手指对着的那枚。靠近地上的金币时它直接放大。
 ///
-/// 每只手一个组件，直接读 XR Hands 的关节。手里拿着金币、或者正对着一枚可拿的金币时，这只手算"忙"（<see cref="IsHandBusy"/>），
-/// 法术系统据此不触发施法，免得捏金币时误放法术。
+/// 空着的那只手一个组件，读手柄（<see cref="ControllerHand"/>）。手里拿着金币、或者正对着一枚可拿的金币时，
+/// 这只手算"忙"（<see cref="IsHandBusy"/>），抓小人的组件据此让金币优先。
 /// </summary>
 public class CoinGrabber : MonoBehaviour
 {
     public Handedness hand = Handedness.Right;
-    [Tooltip("拇指尖和食指尖距离小于它算捏合（米）。")]
-    public float pinchOn = 0.022f;
-    [Tooltip("距离大于它算松开（米），和 pinchOn 之间留滞后，避免抖动。")]
-    public float pinchOff = 0.04f;
-    [Tooltip("捏合点离金币多近才能抓到（米）。")]
-    public float grabRadius = 0.07f;
+    [Tooltip("抓取点相对手柄的位置（手柄自己的坐标，米）：大致在握着手柄的手指前面。")]
+    public Vector3 grabOffset = new Vector3(0f, 0f, 0.05f);
+    [Tooltip("抓取点离金币多近才能抓到（米）。")]
+    public float grabRadius = 0.09f;
     [Tooltip("悬停时替身浮起的高度（米）和放大倍数。")]
     public float hoverLift = 0.025f, hoverScale = 1.3f;
     [Tooltip("悬停替身上下浮动的幅度（米）和自转速度（度/秒）。")]
     public float hoverBob = 0.006f, hoverSpin = 90f;
     [Tooltip("扔出时速度的放大系数。")]
     public float throwScale = 1.1f;
-    [Tooltip("由外部（测试脚本）每帧调用 Tick，不读手部追踪。")]
+    [Tooltip("由外部（测试脚本）每帧调用 Tick，不读手柄。")]
     public bool driveManually;
 
     static readonly bool[] s_Busy = new bool[2];
@@ -36,8 +33,6 @@ public class CoinGrabber : MonoBehaviour
     /// <summary>这只手现在拿着金币，或者正对着一枚可拿的金币（法术系统据此不触发施法）。</summary>
     public static bool IsHandBusy(Handedness h) => h == Handedness.Left ? s_Busy[0] : h == Handedness.Right && s_Busy[1];
 
-    XRHandSubsystem _hands;
-    Transform _space;
     Transform _anchor;
     bool _pinching;
     readonly Queue<(Vector3 p, float t)> _history = new();
@@ -72,7 +67,8 @@ public class CoinGrabber : MonoBehaviour
     {
         if (driveManually)
             return;
-        if (!TryGetPinch(out Vector3 pinchPoint, out float gap, out Quaternion wristRot))
+        var s = ControllerHand.Get(hand == Handedness.Left).Read();
+        if (!s.tracked)
         {
             if (_held != null)
                 ReleaseHeld();
@@ -80,14 +76,14 @@ public class CoinGrabber : MonoBehaviour
             SetBusy(false);
             return;
         }
-        Tick(pinchPoint, gap, wristRot);
+        Tick(s.position + s.rotation * grabOffset, s.gripDown, s.rotation);
     }
 
-    /// <summary>每帧逻辑（编辑器里没有手部追踪时，测试可以直接喂捏合点和间距）。</summary>
-    public void Tick(Vector3 pinchPoint, float gap, Quaternion wristRot)
+    /// <summary>每帧逻辑（编辑器里没有手柄时，测试可以直接喂抓取点和握键状态）。</summary>
+    public void Tick(Vector3 pinchPoint, bool gripDown, Quaternion wristRot)
     {
         bool wasPinching = _pinching;
-        _pinching = _pinching ? gap < pinchOff : gap < pinchOn;
+        _pinching = gripDown;
         _anchor.SetPositionAndRotation(pinchPoint, wristRot);
 
         // 速度历史（最近 0.1 秒），用来算扔出速度
@@ -240,9 +236,10 @@ public class CoinGrabber : MonoBehaviour
         }
         if (c == null)
             return;
-        // 金币吸到捏合点上
+        // 金币吸到抓取点上
         c.transform.position = _anchor.position;
         _held = c;
+        ControllerHand.Get(hand == Handedness.Left).Haptic(0.35f, 0.04f);
     }
 
     void ReleaseHeld()
@@ -265,42 +262,5 @@ public class CoinGrabber : MonoBehaviour
     {
         if (hand == Handedness.Left) s_Busy[0] = busy;
         else if (hand == Handedness.Right) s_Busy[1] = busy;
-    }
-
-    // ---------------------------------------------------------------- XR Hands
-
-    bool TryGetPinch(out Vector3 point, out float gap, out Quaternion wristRot)
-    {
-        point = default;
-        gap = float.MaxValue;
-        wristRot = Quaternion.identity;
-        if (_hands == null || !_hands.running)
-        {
-            var list = new List<XRHandSubsystem>();
-            SubsystemManager.GetSubsystems(list);
-            _hands = list.Find(s => s.running);
-            if (_hands == null)
-                return false;
-        }
-        if (_space == null)
-        {
-            // XR Hands 的关节位姿在 XR Origin 的"相机地面偏移"空间里
-            var origin = FindFirstObjectByType<XROrigin>();
-            if (origin == null)
-                return false;
-            _space = origin.CameraFloorOffsetObject != null ? origin.CameraFloorOffsetObject.transform : origin.transform;
-        }
-        var h = hand == Handedness.Left ? _hands.leftHand : _hands.rightHand;
-        if (!h.isTracked)
-            return false;
-        if (!h.GetJoint(XRHandJointID.ThumbTip).TryGetPose(out var thumb) ||
-            !h.GetJoint(XRHandJointID.IndexTip).TryGetPose(out var index) ||
-            !h.GetJoint(XRHandJointID.Wrist).TryGetPose(out var wrist))
-            return false;
-        Vector3 t = _space.TransformPoint(thumb.position), i = _space.TransformPoint(index.position);
-        point = (t + i) * 0.5f;
-        gap = Vector3.Distance(t, i);
-        wristRot = _space.rotation * wrist.rotation;
-        return true;
     }
 }
