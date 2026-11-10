@@ -211,8 +211,12 @@ public class HandInput : NetworkBehaviour
     // 保证每个 OnPoseEnter 都有配对的 OnPoseExit（Beam / Shield 依赖它关闭）。
 
     /// <summary>这只手拿着金币或正对着一枚可拿的金币（见 CoinGrabber），这时不触发施法。</summary>
-    bool IsBusyWithCoin() => CoinGrabber.IsHandBusy(handSide == HandSide.Left
-        ? UnityEngine.XR.Hands.Handedness.Left : UnityEngine.XR.Hands.Handedness.Right);
+    bool IsBusyWithCoin()
+    {
+        var h = handSide == HandSide.Left ? UnityEngine.XR.Hands.Handedness.Left : UnityEngine.XR.Hands.Handedness.Right;
+        // 手在拿金币，或者在抓小人、挥拳打小人（见 MinionGrabber）
+        return CoinGrabber.IsHandBusy(h) || MinionGrabber.IsHandBusy(h);
+    }
 
     void EnterPose(HandPose pose)
     {

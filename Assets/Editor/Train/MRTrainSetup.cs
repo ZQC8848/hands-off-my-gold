@@ -68,7 +68,10 @@ static class MRTrainSetup
         director.scavengerDelay = 0.5f;
         // 玩家双手捏金币
         foreach (var h in new[] { UnityEngine.XR.Hands.Handedness.Left, UnityEngine.XR.Hands.Handedness.Right })
+        {
             root.AddComponent<CoinGrabber>().hand = h;
+            root.AddComponent<MinionGrabber>().hand = h;   // 抓小人、扔小人、打小人
+        }
 
         root.AddComponent<GuardianOff>();
 

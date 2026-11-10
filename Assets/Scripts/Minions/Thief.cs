@@ -309,6 +309,14 @@ public class Thief : Minion
         _seat = -1;
     }
 
+    protected override void OnGrabbed()
+    {
+        LetGo();
+        Current = State.Approach;
+    }
+
+    protected override void OnLanded() => Enter(State.Approach);
+
     protected override void OnHit(float damage)
     {
         bool wasOffGrid = OffGrid;

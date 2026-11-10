@@ -38,6 +38,10 @@ public class MinionDirector : MonoBehaviour
     [Tooltip("测试掉金币时，地上最多同时有这么多枚。")]
     public int debugMaxLooseCoins = 12;
 
+    public static MinionDirector Instance { get; private set; }
+    void OnEnable() => Instance = this;
+    void OnDisable() { if (Instance == this) Instance = null; }
+
     public MinionNavGrid Grid { get; private set; }
     public Transform Room => track.transform;
     public float FloorY { get; private set; }

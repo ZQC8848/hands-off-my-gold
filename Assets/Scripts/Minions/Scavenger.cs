@@ -303,6 +303,10 @@ public class Scavenger : Minion
             _sackCoins[i].SetActive(i < Carried);
     }
 
+    protected override void OnGrabbed() => ReleaseTarget();
+
+    protected override void OnLanded() => Enter(Carried > 0 ? State.Wander : State.Seek);
+
     protected override void OnHit(float damage)
     {
         ReleaseTarget();

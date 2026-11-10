@@ -32,6 +32,31 @@ public class Minion : MonoBehaviour, ISpellDamageable
     protected readonly List<Vector3> path = new();
     protected int pathIndex;
     protected float stagger;
+    // 被玩家的手抓住、被扔出去（或被打飞）
+    [Header("被手抓、被扔")]
+    [Tooltip("松手时手速低于它算轻轻放下：慢慢落到下面的地面或桌面，不受伤（米/秒）。")]
+    public float gentleSpeed = 0.8f;
+    [Tooltip("落地速度超过它才受伤（米/秒），以及每超过 1 米/秒扣多少血。")]
+    public float safeImpactSpeed = 2.5f, damagePerSpeed = 5f;
+    [Tooltip("落地后晕多久再爬起来（秒）。")]
+    public float landedDaze = 1.1f;
+
+    Transform _holdAnchor;
+    bool _held, _thrown, _gentle;
+    Vector3 _velocity, _spinAxis;
+    float _spinSpeed, _heldTime, _flightTime;
+    Collider _collider;
+    readonly HashSet<Minion> _bumped = new();
+    static readonly MinionExpression[] HeldFaces = { MinionExpression.Hit, MinionExpression.Crying, MinionExpression.Scared };
+
+    /// <summary>正被玩家的手抓着。</summary>
+    public bool Held => _held;
+    /// <summary>被扔出去或被打飞，还在半空。</summary>
+    public bool Thrown => _thrown;
+    public bool CanBeGrabbed => !Dead && !_held && gameObject.activeInHierarchy;
+    /// <summary>身体中心的世界坐标（抓取、拳击判定用）。</summary>
+    public Vector3 BodyCenter => transform.position + transform.up * (1.2f * _baseScale);
+
     bool _hopping;           // 正在跳上或跳下桌子
     float _hopT, _hopTime, _hopApex;
     Vector3 _hopFrom, _hopTo;
@@ -49,7 +74,7 @@ public class Minion : MonoBehaviour, ISpellDamageable
     /// </summary>
     public bool OffGrid { get; protected set; }
     /// <summary>现在不会被火车撞开（例如正要上车的小偷）。</summary>
-    public virtual bool IgnoresTrain => OffGrid || _hopping;
+    public virtual bool IgnoresTrain => OffGrid || _hopping || _held || _thrown;
     /// <summary>正在跳上或跳下桌子。</summary>
     public bool Hopping => _hopping;
     /// <summary>最近一次被打中时，从冲击中心指向自己的水平方向（房间坐标）。</summary>
@@ -73,7 +98,8 @@ public class Minion : MonoBehaviour, ISpellDamageable
         Face = GetComponent<MinionFace>();
         _baseScale = scale;
         transform.localScale = Vector3.one * scale;
-        if (GetComponent<Collider>() == null)
+        _collider = GetComponent<Collider>();
+        if (_collider == null)
         {
             // 碰撞体用小人自己的尺寸（未缩放时高约 2.3、半径约 0.5）
             var col = gameObject.AddComponent<CapsuleCollider>();
@@ -83,11 +109,16 @@ public class Minion : MonoBehaviour, ISpellDamageable
             var rb = gameObject.AddComponent<Rigidbody>();
             rb.isKinematic = true;
             rb.useGravity = false;
+            _collider = col;
         }
+        _collider.enabled = true;
         Health = maxHealth;
         Dead = false;
         OffGrid = false;
         _hopping = false;
+        _held = _thrown = false;
+        _holdAnchor = null;
+        _pendingLanded = false;
         _deadTime = 0f;
         stagger = 0f;
         _knock = Vector2.zero;
@@ -225,6 +256,16 @@ public class Minion : MonoBehaviour, ISpellDamageable
     void Update()
     {
         float dt = Time.deltaTime;
+        if (_held)
+        {
+            HeldTick(dt);
+            return;
+        }
+        if (_thrown)
+        {
+            ThrownTick(dt);
+            return;
+        }
         if (_squash > 0f)
         {
             // 压扁回弹：先扁后弹，1 → 0
@@ -269,6 +310,11 @@ public class Minion : MonoBehaviour, ISpellDamageable
             stagger -= dt;
             return;
         }
+        if (_pendingLanded)
+        {
+            _pendingLanded = false;
+            OnLanded();
+        }
         Tick(dt);
     }
 
@@ -298,13 +344,23 @@ public class Minion : MonoBehaviour, ISpellDamageable
         float damage = impact.DamageAt(Vector3.Distance(impact.Center, center));
         if (damage <= 0.01f)
             return;
+        Vector3 away = Director.Room.InverseTransformVector(center - impact.Center);
+        ApplyHit(damage, new Vector2(away.x, away.z));
+    }
+
+    /// <summary>
+    /// 受到一次伤害（法术、摔在地上、被别的小人砸到）：扣血、压扁、击退、站不稳；血没了就倒地。
+    /// away 是把它推开的水平方向（房间坐标）。被抓着或在半空时会先脱手、落到地上。
+    /// </summary>
+    public void ApplyHit(float damage, Vector2 away)
+    {
+        if (Dead || Director == null)
+            return;
         Health -= damage;
         _squash = 1f;
-        Vector3 away = Director.Room.InverseTransformVector(center - impact.Center);
-        var away2 = new Vector2(away.x, away.z);
-        if (away2.sqrMagnitude < 1e-6f)
-            away2 = Random.insideUnitCircle;
-        lastHitDir = away2.normalized;
+        if (away.sqrMagnitude < 1e-6f)
+            away = Random.insideUnitCircle;
+        lastHitDir = away.normalized;
         _knock = lastHitDir * Mathf.Min(damage * knockbackPerDamage, maxKnockback);
         stagger = staggerTime;
         if (Health <= 0f)
@@ -344,6 +400,226 @@ public class Minion : MonoBehaviour, ISpellDamageable
             Face.Flash(MinionExpression.Scared, 0.9f);
         OnHit(0f);
     }
+
+    // ---------------------------------------------------------------- 被手抓、被扔、被拳头打
+
+    /// <summary>被玩家的手抓住：跟着 anchor 走，腿乱蹬、身体扭动，AI 暂停。</summary>
+    public void Grab(Transform anchor)
+    {
+        if (!CanBeGrabbed)
+            return;
+        FinishHop();
+        Stop();
+        OnGrabbed();
+        _held = true;
+        _thrown = false;
+        _holdAnchor = anchor;
+        _heldTime = 0f;
+        OffGrid = true;
+        stagger = 0f;
+        _knock = Vector2.zero;
+        if (_collider != null)
+            _collider.enabled = false;
+        if (Face != null)
+            Face.SetBase(HeldFaces[Random.Range(0, HeldFaces.Length)]);
+        _state = null;
+        Play("Run", 0.05f, 2.4f);   // 腿乱蹬
+    }
+
+    void HeldTick(float dt)
+    {
+        if (_holdAnchor == null)
+        {
+            Release(Vector3.zero);
+            return;
+        }
+        _heldTime += dt;
+        // 抓的是身体中间；身体左右前后扭动
+        float wx = Mathf.Sin(_heldTime * 17f) * 14f, wz = Mathf.Cos(_heldTime * 13f) * 14f;
+        Vector3 f = _holdAnchor.forward;
+        f.y = 0f;
+        Quaternion yaw = f.sqrMagnitude > 1e-4f ? Quaternion.LookRotation(-f.normalized) : transform.rotation;
+        transform.rotation = yaw * Quaternion.Euler(wx, 0f, wz);
+        transform.position = _holdAnchor.position - transform.up * (1.2f * _baseScale);
+        transform.localScale = Vector3.one * _baseScale;
+    }
+
+    /// <summary>
+    /// 松手。velocity 是松手瞬间手的速度（世界坐标）：很慢就是轻轻放下，慢慢落到下面，不受伤；
+    /// 否则按这个速度飞出去，落地时按落地速度受伤。
+    /// </summary>
+    public void Release(Vector3 velocity)
+    {
+        if (!_held)
+            return;
+        _held = false;
+        _holdAnchor = null;
+        BeginFlight(velocity, velocity.magnitude < gentleSpeed);
+    }
+
+    /// <summary>被拳头（或任何挥得够快的手）打中：沿 velocity 飞出去。</summary>
+    public void Punch(Vector3 velocity, float damage)
+    {
+        if (Dead)
+            return;
+        if (_held)
+        {
+            _held = false;
+            _holdAnchor = null;
+        }
+        else
+        {
+            FinishHop();
+            Stop();
+            OnGrabbed();
+        }
+        Vector3 away = Director.Room.InverseTransformVector(velocity);
+        // 先结算这一拳的伤害（可能直接打死），再飞出去
+        float hp = Health;
+        Health -= damage;
+        lastHitDir = new Vector2(away.x, away.z).sqrMagnitude > 1e-6f ? new Vector2(away.x, away.z).normalized : lastHitDir;
+        BeginFlight(velocity, false);
+        _squash = 1f;
+        if (Face != null)
+            Face.SetBase(MinionExpression.Hit);
+        if (Health <= 0f && hp > 0f)
+            Health = 0.01f;   // 留到落地时一起结算倒地，免得在半空消失
+    }
+
+    void BeginFlight(Vector3 velocity, bool gentle)
+    {
+        _thrown = true;
+        _gentle = gentle;
+        _velocity = gentle ? Vector3.zero : velocity;
+        _flightTime = 0f;
+        _bumped.Clear();
+        OffGrid = true;
+        stagger = 0f;
+        _knock = Vector2.zero;
+        if (_collider != null)
+            _collider.enabled = false;
+        _spinAxis = gentle ? Vector3.up : Vector3.Cross(Vector3.up, velocity).normalized;
+        if (_spinAxis.sqrMagnitude < 0.5f)
+            _spinAxis = Random.onUnitSphere;
+        _spinSpeed = gentle ? 0f : Mathf.Clamp(velocity.magnitude * 180f, 200f, 900f);
+        transform.localScale = Vector3.one * _baseScale;
+        _state = null;
+        if (gentle)
+            Play("Idle", 0.1f);
+        else
+        {
+            Play("Fall", 0.05f, 1.5f);
+            if (Face != null)
+                Face.SetBase(MinionExpression.Scared);
+        }
+    }
+
+    void ThrownTick(float dt)
+    {
+        _flightTime += dt;
+        Vector3 from = transform.position + Vector3.up * (0.5f * _baseScale);
+        if (_gentle)
+            _velocity = Vector3.down * Mathf.Min(1.2f, 0.4f + _flightTime * 3f);   // 轻放：慢慢飘下去
+        else
+            _velocity += Physics.gravity * dt;
+        Vector3 step = _velocity * dt;
+        // 砸到别的小人：两边都受伤，自己减速
+        if (!_gentle)
+            foreach (var other in Director.Active)
+            {
+                if (other == this || other.Dead || other.Held || _bumped.Contains(other))
+                    continue;
+                if ((other.BodyCenter - BodyCenter).sqrMagnitude > 0.13f * 0.13f)
+                    continue;
+                float rel = _velocity.magnitude;
+                if (rel < 1.5f)
+                    continue;
+                _bumped.Add(other);
+                Vector3 away = Director.Room.InverseTransformVector(_velocity);
+                other.ApplyHit(rel * 3f, new Vector2(away.x, away.z));
+                Health -= rel * 1.5f;
+                _velocity *= 0.5f;
+                break;
+            }
+        // 地板和桌面（RoomFloor）、墙（RoomSurface）、火车和门架（Default）
+        int mask = SpellLayers.ProjectileAimMask;
+        if (step.sqrMagnitude > 1e-8f && Physics.SphereCast(from, 0.03f, step.normalized, out RaycastHit hit, step.magnitude + 0.01f, mask, QueryTriggerInteraction.Ignore)
+            && hit.collider.GetComponentInParent<Minion>() == null)
+        {
+            if (hit.normal.y > 0.5f)
+            {
+                Land(hit.point, _velocity.magnitude);
+                return;
+            }
+            // 撞墙、撞火车、撞门架：弹回来，损失大部分速度
+            _velocity = Vector3.Reflect(_velocity, hit.normal) * 0.35f;
+            step = hit.normal * 0.02f;
+        }
+        transform.position += step;
+        if (_spinSpeed > 0f)
+            transform.rotation = Quaternion.AngleAxis(_spinSpeed * dt, _spinAxis) * transform.rotation;
+        // 掉到地板以下（飞出了房间、下面没有地板）：就近落回能站的地方，找不到就算扔出去了
+        float floorWorld = Director.FloorWorld(Vector2.zero).y;
+        if (transform.position.y < floorWorld - 0.5f || _flightTime > 6f)
+            Land(new Vector3(transform.position.x, floorWorld, transform.position.z), _velocity.magnitude);
+    }
+
+    void Land(Vector3 point, float impactSpeed)
+    {
+        _thrown = false;
+        if (_collider != null)
+            _collider.enabled = true;
+        float height = Director.HeightOf(point);
+        Vector2 room = Director.ToRoom(point);
+        // 落点要是小人能站的地方；不是的话挪到最近的能站的地方，房间外面太远就算扔出去了
+        int node = Director.Grid.NearestNode(room, height, 2.5f);
+        if (node < 0)
+            node = Director.Grid.NearestNode(room, 0f, 2.5f);
+        if (node < 0)
+        {
+            Director.OnMinionDied(this);
+            Director.Despawn(this);
+            return;
+        }
+        OffGrid = false;
+        Height = Director.Grid.NodeHeight(node);
+        Vector2 at = Director.Grid.NodePos(node);
+        Pos = (at - room).sqrMagnitude < 0.15f * 0.15f ? room : at;
+        Vector3 f = transform.forward;
+        f.y = 0f;
+        transform.rotation = f.sqrMagnitude > 1e-4f ? Quaternion.LookRotation(f.normalized) : Quaternion.identity;
+        _state = null;
+        float damage = _gentle ? 0f : Mathf.Max(0f, impactSpeed - safeImpactSpeed) * damagePerSpeed;
+        if (_gentle && Health > 0.02f)
+        {
+            // 轻轻放下：没事，接着干
+            _squash = 0.5f;
+            OnLanded();
+            return;
+        }
+        Vector3 away = Director.Room.InverseTransformVector(_velocity);
+        ApplyHit(Mathf.Max(damage, Health <= 0.02f ? 1f : 0f), new Vector2(away.x, away.z));
+        if (!Dead)
+        {
+            // 摔晕了：晕一会儿再爬起来
+            stagger = landedDaze;
+            _knock = Vector2.zero;
+            _state = null;
+            Play("Dizzy", 0.1f);
+            if (Face != null)
+            {
+                Face.SetBase(MinionExpression.Dizzy);
+            }
+            _pendingLanded = true;
+        }
+    }
+
+    bool _pendingLanded;
+
+    /// <summary>被抓住或被打飞的那一刻：子类放下手里的东西、让出车上的位置。</summary>
+    protected virtual void OnGrabbed() { }
+    /// <summary>落回地面、可以继续行动了：子类回到自己的起始状态。</summary>
+    protected virtual void OnLanded() { }
 
     protected virtual void OnHit(float damage) { }
     protected virtual void OnDied() { }

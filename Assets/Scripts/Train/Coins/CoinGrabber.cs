@@ -109,6 +109,13 @@ public class CoinGrabber : MonoBehaviour
             SetBusy(_held != null);
             return;
         }
+        // 这只手正抓着小人：不碰金币
+        if (MinionGrabber.IsHolding(hand))
+        {
+            ClearHover();
+            SetBusy(false);
+            return;
+        }
 
         UpdateHover(pinchPoint);
         if (_pinching && !wasPinching)
