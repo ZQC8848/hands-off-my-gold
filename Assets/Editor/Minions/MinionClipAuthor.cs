@@ -350,8 +350,152 @@ public static class MinionClipAuthor
     [MenuItem("Tools/Minions/Build Thief")]
     public static void BuildThief()
     {
-        var carry = BuildCarryOverheadPose();
-        const string ctrlPath = "Assets/Minions/Animations/Thief.controller";
+        BuildThiefLike("Thief", ThiefHats, ThiefColors, null, BuildCarryOverheadPose(), CoinCarry, t =>
+        {
+            t.maxHealth = 20f;
+        });
+        // 大块头：维京头盔，深色身体，体型 1.4 倍；慢、血厚、一次抱走 3 枚、占两个站位、落车时晃车、有血条、很重
+        BuildThiefLike("Brute", new[] { "viking helmet" }, new[] { "Brown", "Grey", "Red" }, "2", BuildCarryHugPose(), CoinHug, t =>
+        {
+            t.maxHealth = 60f;
+            t.sizeMultiplier = 1.4f;
+            t.approachSpeed = 0.5f;
+            t.fleeSpeed = 0.7f;
+            t.stealCount = 3;
+            t.seatsNeeded = 2;
+            t.landShakeSpill = 3;
+            t.noHatChance = 0f;
+            t.jumpTime = 0.8f;
+            t.jumpApex = 0.22f;
+            t.cartTime = 1.4f;
+            t.stealDelay = 0.8f;
+            t.showHealthBar = true;
+            t.throwFactor = 0.5f;
+            t.knockbackPerDamage = 0.004f;
+            t.staggerTime = 0.2f;
+            t.runAnimSpeed = 1.1f;
+        });
+        // 飞毛腿：交通锥，体型略小，脚上一双大红跑鞋；快。第一下把鞋打掉（变慢），第二下才倒，所以血量是 20
+        BuildThiefLike("Sprinter", new[] { "traffic cone" }, new[] { "Yellow", "Orange", "Green", "Pink" }, "0", BuildCarryOverheadPose(), CoinCarry, t =>
+        {
+            t.maxHealth = 20f;
+            t.sizeMultiplier = 0.88f;
+            t.approachSpeed = 1.8f;
+            t.fleeSpeed = 2.2f;
+            t.noHatChance = 0f;
+            t.jumpTime = 0.4f;
+            t.cartTime = 0.7f;
+            t.stealDelay = 0.4f;
+            t.runAnimSpeed = 2.2f;
+        });
+        AttachShoes("Assets/Minions/Prefabs/Sprinter.prefab");
+    }
+
+    /// <summary>
+    /// 给小人穿上跑鞋（Assets/Minions/Models/Sneaker.fbx，Tripo 生成、Blender 整理）：左右脚的骨骼下各挂一只。
+    /// 鞋的原点在脚踝正下方的鞋底，鞋头朝角色的正前方。鞋是独立的物体，被打掉时可以整只飞出去。
+    /// </summary>
+    static void AttachShoes(string prefabPath)
+    {
+        const string shoePath = "Assets/Minions/Models/Sneaker.fbx";
+        const string texPath = "Assets/Minions/Models/MinionPropsPalette.png";
+        const string matPath = "Assets/Minions/Models/MinionPropsPalette.mat";
+        var ti = (TextureImporter)AssetImporter.GetAtPath(texPath);
+        if (ti.filterMode != FilterMode.Point || ti.mipmapEnabled)
+        {
+            ti.filterMode = FilterMode.Point;
+            ti.mipmapEnabled = false;
+            ti.textureCompression = TextureImporterCompression.Uncompressed;
+            ti.SaveAndReimport();
+        }
+        var mat = AssetDatabase.LoadAssetAtPath<Material>(matPath);
+        if (mat == null)
+        {
+            mat = new Material(AssetDatabase.LoadAssetAtPath<Material>("Assets/Train/TrainPalette.mat")) { name = "MinionPropsPalette" };
+            AssetDatabase.CreateAsset(mat, matPath);
+        }
+        mat.SetTexture("_BaseMap", AssetDatabase.LoadAssetAtPath<Texture2D>(texPath));
+        EditorUtility.SetDirty(mat);
+        var mi = (ModelImporter)AssetImporter.GetAtPath(shoePath);
+        mi.bakeAxisConversion = true;
+        mi.importAnimation = false;
+        mi.importCameras = false;
+        mi.importLights = false;
+        mi.AddRemap(new AssetImporter.SourceAssetIdentifier(typeof(Material), "MinionPropsPalette"), mat);
+        mi.SaveAndReimport();
+        AssetDatabase.SaveAssets();
+
+        var root = PrefabUtility.LoadPrefabContents(prefabPath);
+        root.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+        var shoes = new List<GameObject>();
+        foreach (var t in root.GetComponentsInChildren<Transform>(true))
+            if (t.name.StartsWith("Shoe_"))
+                shoes.Add(t.gameObject);
+        foreach (var old in shoes)
+            UnityEngine.Object.DestroyImmediate(old);
+        shoes.Clear();
+        foreach (string side in new[] { "Left", "Right" })
+        {
+            Transform foot = null;
+            foreach (var t in root.GetComponentsInChildren<Transform>(true))
+                if (t.name == side + "Foot")
+                    foot = t;
+            var holder = new GameObject("Shoe_" + side[0]);
+            holder.transform.SetParent(foot, false);
+            // 脚踝正下方、踩在地上；鞋头朝正前方
+            holder.transform.position = new Vector3(foot.position.x, 0f, foot.position.z);
+            holder.transform.rotation = Quaternion.identity;
+            Vector3 ls = holder.transform.lossyScale;
+            holder.transform.localScale = new Vector3(1f / ls.x, 1f / ls.y, 1f / ls.z);
+            var turn = new GameObject("Turn").transform;
+            turn.SetParent(holder.transform, false);
+            var model = (GameObject)PrefabUtility.InstantiatePrefab(AssetDatabase.LoadAssetAtPath<GameObject>(shoePath), turn);
+            // 模型导进来之后鞋头朝哪边不一定：原点在离鞋跟 30% 处，所以水平方向上离原点最远的那一头就是鞋头
+            var mf = model.GetComponentInChildren<MeshFilter>();
+            Vector3 toe = Vector3.forward;
+            float far = 0f;
+            foreach (var v in mf.sharedMesh.vertices)
+            {
+                Vector3 p = turn.InverseTransformPoint(mf.transform.TransformPoint(v));
+                p.y = 0f;
+                if (p.sqrMagnitude > far)
+                {
+                    far = p.sqrMagnitude;
+                    toe = p;
+                }
+            }
+            // 取最接近的水平坐标轴
+            toe = Mathf.Abs(toe.x) > Mathf.Abs(toe.z) ? new Vector3(Mathf.Sign(toe.x), 0f, 0f) : new Vector3(0f, 0f, Mathf.Sign(toe.z));
+            turn.localRotation = Quaternion.FromToRotation(toe, Vector3.forward);
+            foreach (var r in model.GetComponentsInChildren<Renderer>())
+            {
+                r.sharedMaterial = mat;
+                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
+            shoes.Add(holder);
+        }
+        var thief = root.GetComponent<Thief>();
+        thief.shoes = shoes.ToArray();
+        PrefabUtility.SaveAsPrefabAsset(root, prefabPath);
+        PrefabUtility.UnloadPrefabContents(root);
+    }
+
+    /// <summary>大块头抱着一摞金币时金币的位置（角色根坐标）：胸前。</summary>
+    public static readonly Vector3 CoinHug = new Vector3(0f, 1.72f, 0.66f);
+
+    /// <summary>双臂抱在胸前（覆盖层用，只有两条手臂的曲线）：两只手托在一摞金币两侧。</summary>
+    public static AnimationClip BuildCarryHugPose()
+    {
+        Pose P(float t) => new Pose().At(t)
+            .Reach("Left", CoinHug + new Vector3(-0.24f, 0.02f, -0.04f), new Vector3(-1f, -0.6f, 0.1f))
+            .Reach("Right", CoinHug + new Vector3(0.24f, 0.02f, -0.04f), new Vector3(1f, -0.6f, 0.1f));
+        return Build("Pose_CarryHug", new[] { P(0f), P(0.5f) }, BothArmBones, true);
+    }
+
+    /// <param name="shade">只用这个深浅的身体材质（素材包每种颜色有 0、1、2 三个深浅），null 表示都用。</param>
+    static void BuildThiefLike(string name, string[] hatNames, string[] colorNames, string shade, AnimationClip carry, Vector3 coinAnchor, Action<Thief> configure)
+    {
+        string ctrlPath = $"Assets/Minions/Animations/{name}.controller";
         AssetDatabase.DeleteAsset(ctrlPath);
         var ctrl = AnimatorController.CreateAnimatorControllerAtPath(ctrlPath);
         var sm = ctrl.layers[0].stateMachine;
@@ -379,9 +523,9 @@ public static class MinionClipAuthor
         AssetDatabase.SaveAssets();
 
         const string packPrefabs = "Assets/Pack_PartyCharacters/Prefabs/PrefabsInAsset/";
-        const string prefabPath = "Assets/Minions/Prefabs/Thief.prefab";
+        string prefabPath = $"Assets/Minions/Prefabs/{name}.prefab";
         var inst = (GameObject)PrefabUtility.InstantiatePrefab(AssetDatabase.LoadAssetAtPath<GameObject>(packPrefabs + "character default.prefab"));
-        inst.name = "Thief";
+        inst.name = name;
         inst.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
         Transform spine2 = null, holder = null;
         foreach (var t in inst.GetComponentsInChildren<Transform>(true))
@@ -391,7 +535,7 @@ public static class MinionClipAuthor
         }
         // 帽子：从各自的预制体里把帽子物体复制过来，局部位置照抄
         var hats = new List<GameObject>();
-        foreach (string hat in ThiefHats)
+        foreach (string hat in hatNames)
         {
             var src = AssetDatabase.LoadAssetAtPath<GameObject>($"{packPrefabs}character ({hat}).prefab");
             Transform srcHolder = null;
@@ -411,7 +555,7 @@ public static class MinionClipAuthor
         }
         var anchor = new GameObject("CoinAnchor").transform;
         anchor.SetParent(spine2, false);
-        anchor.position = inst.transform.TransformPoint(CoinCarry);
+        anchor.position = inst.transform.TransformPoint(coinAnchor);
         anchor.rotation = inst.transform.rotation;
 
         inst.GetComponent<Animator>().runtimeAnimatorController = ctrl;
@@ -419,7 +563,6 @@ public static class MinionClipAuthor
         face.faces = AssetDatabase.LoadAssetAtPath<MinionFaceSet>(MinionFaceBuilder.SetPath);
         face.startExpression = MinionExpression.Sneaky;
         var thief = inst.AddComponent<Thief>();
-        thief.maxHealth = 20f;
         thief.hats = hats.ToArray();
         thief.coinAnchor = anchor;
         var data = new SerializedObject(AssetDatabase.LoadMainAssetAtPath("Assets/Pack_PartyCharacters/Resources/Scripts/CharacterData.asset"));
@@ -428,15 +571,16 @@ public static class MinionClipAuthor
         for (int i = 0; i < bm.arraySize; i++)
         {
             var m = (Material)bm.GetArrayElementAtIndex(i).objectReferenceValue;
-            foreach (string c in ThiefColors)
-                if (m != null && m.name.StartsWith(c + " "))
+            foreach (string c in colorNames)
+                if (m != null && m.name.StartsWith(c + " ") && (shade == null || m.name.EndsWith(" " + shade)))
                     bodies.Add(m);
         }
         thief.bodyMaterials = bodies.ToArray();
+        configure(thief);
         Directory.CreateDirectory("Assets/Minions/Prefabs");
         PrefabUtility.SaveAsPrefabAsset(inst, prefabPath);
         UnityEngine.Object.DestroyImmediate(inst);
-        Debug.Log($"[MinionClipAuthor] 小偷已生成：{hats.Count} 顶帽子，{bodies.Count} 种身体颜色。");
+        Debug.Log($"[MinionClipAuthor] {name} 已生成：{hats.Count} 顶帽子，{bodies.Count} 种身体颜色。");
     }
 
     // ---------------------------------------------------------------- 拾荒者的 Animator

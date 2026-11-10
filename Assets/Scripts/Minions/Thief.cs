@@ -6,6 +6,9 @@ using UnityEngine;
 /// 落地后爬起来再去偷。在地上被打中和别的小人一样击退、站不稳。
 /// 跳上、跳下和被打飞都是脚本控制的抛物线：终点每帧按矿车当前位置重新算，所以车在动也能落准。
 /// 每个小偷进场时随机一顶帽子（也可能没有）和一种身体颜色。
+/// 大块头和飞毛腿也是这个组件，只是参数不同（各有预制体）：
+///  - 大块头：慢、血厚、体型大，一次抱走 3 枚，占车上两个站位，落在车上时把矿车砸得一晃、震出几枚金币，有血条，很重；
+///  - 飞毛腿：快、血少、体型略小，三四个一起来。
 /// </summary>
 public class Thief : Minion
 {
@@ -22,6 +25,14 @@ public class Thief : Minion
     public float stealDelay = 0.6f, cartTime = 1f;
     [Tooltip("车上没有金币时最多等多久（秒），之后空手离开。")]
     public float patience = 8f;
+    [Tooltip("一次拿走几枚（叠成一摞）。")]
+    public int stealCount = 1;
+    [Tooltip("在车上占几个站位。")]
+    public int seatsNeeded = 1;
+    [Tooltip("落在车上时把矿车砸得一晃，从金币堆顶震出这么多枚（0 = 不晃）。")]
+    public int landShakeSpill;
+    [Tooltip("不戴帽子的概率（有的小人必须戴，比如大块头的头盔，就设 0）。")]
+    [Range(0f, 1f)] public float noHatChance = 0.17f;
 
     [Header("外形（由 MinionClipAuthor 填）")]
     public Material[] bodyMaterials;
@@ -29,17 +40,27 @@ public class Thief : Minion
     public GameObject[] hats;
     [Tooltip("举着金币时金币的位置（上胸骨骼下的一个空物体）。")]
     public Transform coinAnchor;
+    [Tooltip("脚上的鞋（飞毛腿的跑鞋）。有鞋时跑得快；被打中但没倒时鞋会飞出去，之后用下面的慢速度。")]
+    public GameObject[] shoes;
+    [Tooltip("鞋被打掉之后的速度（米/秒）。")]
+    public float barefootApproachSpeed = 0.9f, barefootFleeSpeed = 1.2f;
 
     public State Current { get; private set; }
-    public bool Carrying => _coin != null;
+    /// <summary>脚上还穿着鞋（没被打掉）。</summary>
+    public bool HasShoes { get; private set; }
+    float _shodApproach = -1f, _shodFlee, _shodAnim;
+    SprintFx _sprintFx;
+    public bool Carrying => _coins.Count > 0;
+    public int CarriedCount => _coins.Count;
     public override bool IgnoresTrain => OffGrid || Current == State.Approach;
 
     static readonly MinionExpression[] ApproachFaces = { MinionExpression.Sneaky, MinionExpression.EvilGrin, MinionExpression.Angry, MinionExpression.Calm };
     static readonly MinionExpression[] GloatFaces = { MinionExpression.Greedy, MinionExpression.Cool, MinionExpression.Gleeful };
     MinionExpression _approach;
 
-    Coin _coin;
-    int _seat = -1, _reserved = -1;
+    readonly System.Collections.Generic.List<Coin> _coins = new();
+    readonly System.Collections.Generic.List<int> _reservedIds = new();
+    int _seat = -1;
     float _timer, _repath, _arc;
     Vector3 _arcFrom, _arcTo;
     Vector2 _landing, _exit;
@@ -63,15 +84,32 @@ public class Thief : Minion
         }
         if (hats != null)
         {
-            int pick = Random.Range(-1, hats.Length);   // -1：不戴帽子
+            int pick = hats.Length == 0 || Random.value < noHatChance ? -1 : Random.Range(0, hats.Length);   // -1：不戴帽子
             for (int i = 0; i < hats.Length; i++)
                 if (hats[i] != null)
                     hats[i].SetActive(i == pick);
         }
+        // 鞋：每次进场都重新穿上，恢复快的速度
+        if (_shodApproach < 0f)
+        {
+            _shodApproach = approachSpeed;
+            _shodFlee = fleeSpeed;
+            _shodAnim = runAnimSpeed;
+        }
+        approachSpeed = _shodApproach;
+        fleeSpeed = _shodFlee;
+        runAnimSpeed = _shodAnim;
+        HasShoes = shoes != null && shoes.Length > 0;
+        if (HasShoes)
+            foreach (var shoe in shoes)
+                shoe.SetActive(true);
         base.Init(director, position, scale);
+        if (HasShoes && _sprintFx == null)
+            _sprintFx = SprintFx.Create(transform);
         _approach = ApproachFaces[Random.Range(0, ApproachFaces.Length)];
-        _coin = null;
-        _seat = _reserved = -1;
+        _coins.Clear();
+        _reservedIds.Clear();
+        _seat = -1;
         SetCarry(false);
         Enter(State.Approach);
     }
@@ -103,7 +141,16 @@ public class Thief : Minion
                 break;
             case State.OnCart:
                 Play("Idle", 0.08f);
-                _reserved = Director.Coins != null ? Director.Coins.ReserveTop(this) : -1;
+                _reservedIds.Clear();
+                for (int i = 0; i < stealCount && Director.Coins != null; i++)
+                {
+                    int uid = Director.Coins.ReserveTop(this);
+                    if (uid < 0)
+                        break;
+                    _reservedIds.Add(uid);
+                }
+                if (landShakeSpill > 0)
+                    Director.ShakeWagon(landShakeSpill);
                 if (Face != null) Face.SetBase(MinionExpression.EvilGrin);
                 break;
             case State.JumpOff:
@@ -141,6 +188,9 @@ public class Thief : Minion
     protected override void Tick(float dt)
     {
         _timer += dt;
+        // 速度感（灰尘和速度线）：穿着鞋、在地上跑的时候才有
+        if (_sprintFx != null)
+            _sprintFx.Set(HasShoes && !OffGrid && HasPath && (Current == State.Approach || Current == State.Flee || Current == State.Leave));
         var wagon = Director.Wagon;
         switch (Current)
         {
@@ -182,7 +232,7 @@ public class Thief : Minion
                 {
                     Play("Idle", 0.1f);
                 }
-                if (Vector2.Distance(Pos, cart) <= jumpRange && Director.TryTakeSeat(this, out _seat))
+                if (Vector2.Distance(Pos, cart) <= jumpRange && Director.TryTakeSeat(this, seatsNeeded, out _seat))
                     Enter(State.JumpOn);
                 break;
             }
@@ -201,18 +251,25 @@ public class Thief : Minion
                 look.y = 0f;
                 if (look.sqrMagnitude > 1e-4f)
                     transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.LookRotation(look), turnSpeed * dt);
-                if (_coin == null && _reserved >= 0 && _timer >= stealDelay)
+                if (_coins.Count == 0 && _reservedIds.Count > 0 && _timer >= stealDelay)
                 {
-                    _coin = Director.Coins.TakeReserved(_reserved, this, coinAnchor);
-                    _reserved = -1;
-                    if (_coin != null)
+                    foreach (int uid in _reservedIds)
                     {
-                        _coin.transform.SetPositionAndRotation(coinAnchor.position, coinAnchor.rotation);
+                        var c = Director.Coins.TakeReserved(uid, this, coinAnchor);
+                        if (c == null)
+                            continue;
+                        // 一摞：每枚往上叠一个厚度
+                        c.transform.SetPositionAndRotation(coinAnchor.position + coinAnchor.up * (Coin.Thickness * 1.05f * _coins.Count), coinAnchor.rotation);
+                        _coins.Add(c);
+                    }
+                    _reservedIds.Clear();
+                    if (_coins.Count > 0)
+                    {
                         SetCarry(true);
                         if (Face != null) Face.SetBase(GloatFaces[Random.Range(0, GloatFaces.Length)]);
                     }
                 }
-                if (_timer >= cartTime || (_reserved < 0 && _coin == null && _timer >= stealDelay))
+                if (_timer >= cartTime || (_reservedIds.Count == 0 && _coins.Count == 0 && _timer >= stealDelay))
                     Enter(State.JumpOff);
                 break;
             }
@@ -221,7 +278,7 @@ public class Thief : Minion
                 if (FlyArc(dt, _arcTo))
                 {
                     Land();
-                    Enter(_coin != null ? State.Flee : (Director.Coins != null && Director.Coins.Count > 0 ? State.Approach : State.Leave));
+                    Enter(_coins.Count > 0 ? State.Flee : (Director.Coins != null && Director.Coins.Count > 0 ? State.Approach : State.Leave));
                 }
                 break;
 
@@ -250,11 +307,13 @@ public class Thief : Minion
                 Play("Run", 0.1f, runAnimSpeed);
                 if (Advance(dt))
                 {
-                    if (_coin != null)
+                    if (_coins.Count > 0)
                     {
-                        _coin.Recycle();
-                        _coin = null;
-                        Director.OnCoinsStolen(this, 1);
+                        int n = _coins.Count;
+                        foreach (var c in _coins)
+                            c.Recycle();
+                        _coins.Clear();
+                        Director.OnCoinsStolen(this, n);
                     }
                     Director.Despawn(this);
                 }
@@ -291,20 +350,23 @@ public class Thief : Minion
 
     void DropCoin()
     {
-        if (_coin == null)
+        if (_coins.Count == 0)
             return;
-        Vector2 side = Random.insideUnitCircle.normalized * Random.Range(0.3f, 0.8f);
-        _coin.Release(new Vector3(side.x, 1.4f, side.y), Random.insideUnitSphere * 10f);
-        _coin = null;
+        foreach (var c in _coins)
+        {
+            Vector2 side = Random.insideUnitCircle.normalized * Random.Range(0.3f, 0.8f);
+            c.Release(new Vector3(side.x, 1.4f, side.y), Random.insideUnitSphere * 10f);
+        }
+        _coins.Clear();
         SetCarry(false);
     }
 
     void LetGo()
     {
         DropCoin();
-        if (_reserved >= 0 && Director.Coins != null)
+        if (_reservedIds.Count > 0 && Director.Coins != null)
             Director.Coins.CancelReservation(this);
-        _reserved = -1;
+        _reservedIds.Clear();
         Director.ReleaseSeat(this);
         _seat = -1;
     }
@@ -317,9 +379,49 @@ public class Thief : Minion
 
     protected override void OnLanded() => Enter(State.Approach);
 
+    /// <summary>
+    /// 鞋被打掉：两只鞋各变成一个会翻滚的小物件飞出去（几秒后消失），自己从此按光脚的速度跑。
+    /// </summary>
+    void KickOffShoes()
+    {
+        if (!HasShoes)
+            return;
+        HasShoes = false;
+        if (_sprintFx != null)
+            _sprintFx.Set(false);
+        int debris = LayerMask.NameToLayer("Debris");
+        foreach (var shoe in shoes)
+        {
+            // 先摆好位置再加刚体（项目关了 autoSyncTransforms）
+            var flying = Instantiate(shoe, shoe.transform.position, shoe.transform.rotation);
+            flying.transform.localScale = shoe.transform.lossyScale;
+            flying.name = "LooseShoe";
+            float size = 0.46f * transform.lossyScale.y;
+            foreach (var t in flying.GetComponentsInChildren<Transform>())
+                if (debris >= 0)
+                    t.gameObject.layer = debris;
+            var col = flying.AddComponent<BoxCollider>();
+            col.size = new Vector3(0.3f, 0.3f, 0.46f) * transform.lossyScale.y / Mathf.Max(flying.transform.lossyScale.y, 1e-4f);
+            col.center = new Vector3(0f, 0.15f, 0.09f) * transform.lossyScale.y / Mathf.Max(flying.transform.lossyScale.y, 1e-4f);
+            var rb = flying.AddComponent<Rigidbody>();
+            rb.mass = 0.05f;
+            rb.position = flying.transform.position;
+            rb.rotation = flying.transform.rotation;
+            Vector2 side = Random.insideUnitCircle.normalized * Random.Range(0.6f, 1.3f);
+            rb.linearVelocity = new Vector3(side.x, Random.Range(1.6f, 2.4f), side.y);
+            rb.angularVelocity = Random.insideUnitSphere * 14f;
+            Destroy(flying, 6f);
+            shoe.SetActive(false);
+        }
+        approachSpeed = barefootApproachSpeed;
+        fleeSpeed = barefootFleeSpeed;
+        runAnimSpeed = 1.5f;
+    }
+
     protected override void OnHit(float damage)
     {
         bool wasOffGrid = OffGrid;
+        KickOffShoes();
         LetGo();
         if (wasOffGrid)
         {
@@ -337,6 +439,7 @@ public class Thief : Minion
     protected override void OnDied()
     {
         bool wasOffGrid = OffGrid;
+        KickOffShoes();
         LetGo();
         if (wasOffGrid)
         {
@@ -357,14 +460,12 @@ public class Thief : Minion
 
     public override void OnDespawn()
     {
-        if (_coin != null)
-        {
-            _coin.Recycle();
-            _coin = null;
-        }
-        if (_reserved >= 0 && Director.Coins != null)
+        foreach (var c in _coins)
+            c.Recycle();
+        _coins.Clear();
+        if (_reservedIds.Count > 0 && Director.Coins != null)
             Director.Coins.CancelReservation(this);
-        _reserved = -1;
+        _reservedIds.Clear();
         Director.ReleaseSeat(this);
         _seat = -1;
         SetCarry(false);

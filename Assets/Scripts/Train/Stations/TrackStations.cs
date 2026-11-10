@@ -173,7 +173,7 @@ public class TrackStations : MonoBehaviour
             {
                 leadS = s + wagonOff,
                 dwell = st.Duration + stationExtraDwell,
-                onArrive = () => st.Pour(wagon, floorY),
+                onArrive = () => { st.Pour(wagon, floorY); StationPoured?.Invoke(); },
             });
         }
         stops.Add(new TrackRunner.Stop { leadS = sf + finishOvershoot - frontZ, dwell = 0.01f });
@@ -210,6 +210,9 @@ public class TrackStations : MonoBehaviour
         if (loop)
             Invoke(nameof(RestartRun), finishHold);
     }
+
+    /// <summary>火车停进一个装金币站、开始倒金币时。</summary>
+    public event System.Action StationPoured;
 
     /// <summary>重新开局时（到终点后循环，或者失败后）。</summary>
     public event System.Action RunRestarted;

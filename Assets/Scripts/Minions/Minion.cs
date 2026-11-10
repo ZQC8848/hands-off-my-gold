@@ -40,6 +40,13 @@ public class Minion : MonoBehaviour, ISpellDamageable
     public float safeImpactSpeed = 2.5f, damagePerSpeed = 5f;
     [Tooltip("落地后晕多久再爬起来（秒）。")]
     public float landedDaze = 1.1f;
+    [Tooltip("有多重：被扔出去、被打飞时的速度乘以它（大块头很重，小于 1）。")]
+    public float throwFactor = 1f;
+    [Tooltip("体型：在总管给的缩放上再乘它。")]
+    public float sizeMultiplier = 1f;
+    [Tooltip("受伤后在头顶显示几秒血条。")]
+    public bool showHealthBar;
+    MinionHealthBar _bar;
 
     Transform _holdAnchor;
     bool _held, _thrown, _gentle;
@@ -96,8 +103,12 @@ public class Minion : MonoBehaviour, ISpellDamageable
         Director = director;
         Anim = GetComponent<Animator>();
         Face = GetComponent<MinionFace>();
-        _baseScale = scale;
-        transform.localScale = Vector3.one * scale;
+        _baseScale = scale * sizeMultiplier;
+        transform.localScale = Vector3.one * _baseScale;
+        if (showHealthBar && _bar == null)
+            _bar = MinionHealthBar.Create(this);
+        if (_bar != null)
+            _bar.Hide();
         _collider = GetComponent<Collider>();
         if (_collider == null)
         {
@@ -357,6 +368,8 @@ public class Minion : MonoBehaviour, ISpellDamageable
         if (Dead || Director == null)
             return;
         Health -= damage;
+        if (_bar != null)
+            _bar.Show(Health / maxHealth);
         _squash = 1f;
         if (away.sqrMagnitude < 1e-6f)
             away = Random.insideUnitCircle;
@@ -454,7 +467,7 @@ public class Minion : MonoBehaviour, ISpellDamageable
             return;
         _held = false;
         _holdAnchor = null;
-        BeginFlight(velocity, velocity.magnitude < gentleSpeed);
+        BeginFlight(velocity * throwFactor, velocity.magnitude < gentleSpeed);
     }
 
     /// <summary>被拳头（或任何挥得够快的手）打中：沿 velocity 飞出去。</summary>
@@ -477,6 +490,9 @@ public class Minion : MonoBehaviour, ISpellDamageable
         // 先结算这一拳的伤害（可能直接打死），再飞出去
         float hp = Health;
         Health -= damage;
+        velocity *= throwFactor;
+        if (_bar != null)
+            _bar.Show(Mathf.Max(Health, 0f) / maxHealth);
         lastHitDir = new Vector2(away.x, away.z).sqrMagnitude > 1e-6f ? new Vector2(away.x, away.z).normalized : lastHitDir;
         BeginFlight(velocity, false);
         _squash = 1f;

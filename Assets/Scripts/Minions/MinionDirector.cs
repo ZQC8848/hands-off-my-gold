@@ -29,6 +29,15 @@ public class MinionDirector : MonoBehaviour
     public int maxThieves = 3;
     [Tooltip("车上有金币时，每隔多久放一个小偷进来（秒）。")]
     public float thiefInterval = 5f;
+    [Header("大块头和飞毛腿")]
+    public GameObject brutePrefab;
+    [Tooltip("每个装金币站开始倒金币后，过这么多秒来一个大块头。")]
+    public float bruteDelay = 5f;
+    public GameObject sprinterPrefab;
+    [Tooltip("车上有金币时，每隔多久来一群飞毛腿（秒），以及一群几个。")]
+    public float sprinterPackInterval = 22f;
+    public int sprinterPackSize = 3;
+
     [Tooltip("矿车上的站位（车斗开口上的位置，u 沿车宽、v 沿车长，范围 -1 到 1）。同一时间车上最多站这么多个小偷。")]
     public Vector2[] seats = { new Vector2(0f, -0.6f), new Vector2(0f, 0.6f), new Vector2(0f, 0f) };
 
@@ -60,7 +69,10 @@ public class MinionDirector : MonoBehaviour
     public float trainMargin = 0.1f;
     int _stationsVersion = -1;
     readonly Stack<Scavenger> _pool = new();
-    readonly Stack<Thief> _thiefPool = new();
+    readonly Dictionary<GameObject, Stack<Thief>> _thiefPools = new();
+    readonly Dictionary<Thief, GameObject> _thiefSource = new();
+    float _bruteTimer = -1f, _sprinterWait;
+    WagonShake _wagonShake;
     Thief[] _seatOwner;
     float _thiefWait;
     bool _hadCoins;
@@ -81,7 +93,10 @@ public class MinionDirector : MonoBehaviour
         {
             _stations = GetComponent<TrackStations>();
             if (_stations != null)
+            {
                 _stations.RunRestarted += OnRunRestarted;
+                _stations.StationPoured += () => _bruteTimer = bruteDelay;
+            }
         }
         // 站点摆好（或重新摆过）之后再建图：立柱是障碍
         int version = _stations != null ? _stations.BuildVersion : 0;
@@ -290,9 +305,28 @@ public class MinionDirector : MonoBehaviour
             _thiefWait = 0f;
             return;
         }
+        // 大块头：每个装金币站倒金币之后来一个
+        if (_bruteTimer >= 0f)
+        {
+            _bruteTimer -= Time.deltaTime;
+            if (_bruteTimer < 0f && brutePrefab != null)
+                SpawnThief(brutePrefab, "Brute");
+        }
+        // 飞毛腿：隔一阵来一群
+        if (sprinterPrefab != null)
+        {
+            _sprinterWait += Time.deltaTime;
+            if (_sprinterWait >= sprinterPackInterval)
+            {
+                _sprinterWait = 0f;
+                for (int i = 0; i < sprinterPackSize; i++)
+                    SpawnThief(sprinterPrefab, "Sprinter");
+            }
+        }
+        // 普通小偷：按间隔补到上限（只数普通小偷）
         int thieves = 0;
         foreach (var m in _active)
-            if (m is Thief && !m.Dead)
+            if (m is Thief t && !m.Dead && _thiefSource.TryGetValue(t, out var src) && src == thiefPrefab)
                 thieves++;
         if (thieves >= maxThieves)
             return;
@@ -300,10 +334,10 @@ public class MinionDirector : MonoBehaviour
         if (_thiefWait < thiefInterval)
             return;
         _thiefWait = 0f;
-        SpawnThief();
+        SpawnThief(thiefPrefab, "Thief");
     }
 
-    void SpawnThief()
+    void SpawnThief(GameObject prefab, string label)
     {
         // 进场点：和铁轨连通、离矿车不太近的贴墙格子里随机挑一个
         Vector2 cart = ToRoom(Wagon.transform.position);
@@ -317,14 +351,17 @@ public class MinionDirector : MonoBehaviour
         }
         if (pick < 0)
             return;
+        if (!_thiefPools.TryGetValue(prefab, out var pool))
+            _thiefPools[prefab] = pool = new Stack<Thief>();
         Thief t = null;
-        while (_thiefPool.Count > 0 && t == null)
-            t = _thiefPool.Pop();
+        while (pool.Count > 0 && t == null)
+            t = pool.Pop();
         if (t == null)
         {
-            var go = Instantiate(thiefPrefab, Room);
-            go.name = "Thief";
+            var go = Instantiate(prefab, Room);
+            go.name = label;
             t = go.GetComponent<Thief>();
+            _thiefSource[t] = prefab;
         }
         t.Init(this, Grid.Center(pick), minionScale);
         Vector2 dir = cart - t.Pos;
@@ -332,16 +369,27 @@ public class MinionDirector : MonoBehaviour
         _active.Add(t);
     }
 
-    public bool TryTakeSeat(Thief who, out int seat)
+    /// <summary>占 count 个站位（大块头占两个）。返回的 seat 是它站的那一个。</summary>
+    public bool TryTakeSeat(Thief who, int count, out int seat)
     {
         _seatOwner ??= new Thief[seats.Length];
-        for (int i = 0; i < _seatOwner.Length; i++)
+        int free = 0;
+        foreach (var o in _seatOwner)
+            if (o == null)
+                free++;
+        seat = -1;
+        if (free < count)
+            return false;
+        for (int i = 0; i < _seatOwner.Length && count > 0; i++)
             if (_seatOwner[i] == null)
             {
                 _seatOwner[i] = who;
-                seat = i;
-                return true;
+                if (seat < 0)
+                    seat = i;
+                count--;
             }
+        if (seat >= 0)
+            return true;
         seat = -1;
         return false;
     }
@@ -361,6 +409,22 @@ public class MinionDirector : MonoBehaviour
         var w = Wagon;
         Vector2 uv = seats[Mathf.Clamp(seat, 0, seats.Length - 1)];
         return w.BinOpeningPoint(uv.x, uv.y, w.wallHeight);
+    }
+
+    /// <summary>矿车被砸得一晃，从金币堆顶震出 spill 枚金币掉到车外。</summary>
+    public void ShakeWagon(int spill)
+    {
+        var w = Wagon;
+        if (w == null)
+            return;
+        if (_wagonShake == null && !w.TryGetComponent(out _wagonShake))
+            _wagonShake = w.gameObject.AddComponent<WagonShake>();
+        _wagonShake.Kick();
+        if (Coins != null && spill > 0)
+        {
+            Vector2 d = Random.insideUnitCircle.normalized;
+            Coins.Spill(spill, new Vector3(d.x, 0f, d.y), 1.3f);
+        }
     }
 
     public Vector3 FloorWorld(Vector2 room) => Room.TransformPoint(new Vector3(room.x, FloorY, room.y));
@@ -401,6 +465,8 @@ public class MinionDirector : MonoBehaviour
         _hadCoins = false;
         Failed = false;
         _thiefWait = 0f;
+        _sprinterWait = 0f;
+        _bruteTimer = -1f;
         if (_seatOwner != null)
             System.Array.Clear(_seatOwner, 0, _seatOwner.Length);
     }
@@ -528,8 +594,8 @@ public class MinionDirector : MonoBehaviour
         m.gameObject.SetActive(false);
         if (m is Scavenger s)
             _pool.Push(s);
-        else if (m is Thief t)
-            _thiefPool.Push(t);
+        else if (m is Thief t && _thiefSource.TryGetValue(t, out var src))
+            _thiefPools[src].Push(t);
     }
 
     public void OnCoinsStolen(Minion m, int count)
