@@ -45,6 +45,21 @@ public class BombFx : MonoBehaviour
         Destroy(go, 1.2f);
     }
 
+    /// <summary>一小团往四周散开的东西（鹅被打下来时的羽毛），没有火球。</summary>
+    public static void Puff(Vector3 position, float size, Color color)
+    {
+        if (s_PuffMat == null)
+            s_PuffMat = Unlit(Color.white);
+        s_PuffMat.SetColor("_BaseColor", color);
+        s_PuffMat.color = color;
+        var go = new GameObject("PuffFx");
+        go.transform.position = position;
+        Burst(go.transform, "Puff", s_PuffMat, Resources.GetBuiltinResource<Mesh>("Sphere.fbx"), 12, size * 0.25f, size * 0.5f, size * 2.5f, size * 5f, 0.3f, 0.6f, 0.5f);
+        Destroy(go, 1f);
+    }
+
+    static Material s_PuffMat;
+
     static void Part(Transform parent, string name, Mesh mesh, Material mat, float scale)
     {
         var go = new GameObject(name);

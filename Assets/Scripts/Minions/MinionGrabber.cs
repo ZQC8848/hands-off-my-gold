@@ -160,6 +160,19 @@ public class MinionGrabber : MonoBehaviour
                     _punchCooldown = 0.35f;
                     break;   // Punch 会改 Active 之外的状态，但不增删列表；一拳只打一个
                 }
+                // 鹅也能一巴掌打下来
+                if (_punchCooldown <= 0f)
+                    foreach (var g in Goose.Live)
+                    {
+                        if (!g.CanBeGrabbed)
+                            continue;
+                        Vector3 c = g.GrabCenter;
+                        if (DistanceToSegment(c, _prevPalm, s.palm) > punchRadius || Vector3.Dot(Velocity, c - _prevPalm) <= 0f)
+                            continue;
+                        g.Kill(Velocity * punchGain);
+                        _punchCooldown = 0.35f;
+                        break;
+                    }
                 // 炸药也能一巴掌扇飞
                 if (_punchCooldown <= 0f)
                     foreach (var b in Bomb.Live)
@@ -200,6 +213,8 @@ public class MinionGrabber : MonoBehaviour
                 // 炸药排在小人后面比较，所以一样近时优先抓炸药
                 foreach (var b in Bomb.Live)
                     Consider(b);
+                foreach (var g in Goose.Live)
+                    Consider(g);
                 nearGrabbable = best != null;
                 if (best != null && bestD <= grabRadius && (pinchStart || gripStart))
                 {

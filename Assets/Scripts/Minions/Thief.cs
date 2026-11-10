@@ -379,6 +379,14 @@ public class Thief : Minion
 
     protected override void OnLanded() => Enter(State.Approach);
 
+    /// <summary>挂在鹅脚下时双手举过头（和举金币是同一个姿势）。</summary>
+    protected override void OnCarried(bool on)
+    {
+        SetCarry(on || _coins.Count > 0);
+        if (on && _sprintFx != null)
+            _sprintFx.Set(false);
+    }
+
     /// <summary>
     /// 鞋被打掉：两只鞋各变成一个会翻滚的小物件飞出去（几秒后消失），自己从此按光脚的速度跑。
     /// </summary>

@@ -61,6 +61,14 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
     /// <summary>被扔出去或被打飞，还在半空。</summary>
     public bool Thrown => _thrown;
     public bool CanBeGrabbed => !Dead && !_held && gameObject.activeInHierarchy;
+    /// <summary>正挂在笨鹅脚下。</summary>
+    public bool Carried => _held && _carried;
+    bool _carried;
+    float _dropFromY = float.NaN;   // 从鹅脚上掉下来时的高度（世界坐标）；NaN 表示这次不是从鹅上掉的
+    /// <summary>从鹅脚上掉下来：低于 safeDropHeight 不受伤，到 lethalDropHeight 是 lethalDropDamage，中间线性（更高按同样的斜率继续加）。</summary>
+    public const float SafeDropHeight = 0.3f, LethalDropHeight = 1.5f, LethalDropDamage = 20f;
+    public static float DropDamage(float height) =>
+        Mathf.Max(0f, height - SafeDropHeight) / (LethalDropHeight - SafeDropHeight) * LethalDropDamage;
     /// <summary>身体中心的世界坐标（抓取、拳击判定用）。</summary>
     public Vector3 BodyCenter => transform.position + transform.up * (1.2f * _baseScale);
     Vector3 IHandGrabbable.GrabCenter => BodyCenter;
@@ -129,6 +137,8 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
         OffGrid = false;
         _hopping = false;
         _held = _thrown = false;
+        _carried = false;
+        _dropFromY = float.NaN;
         _holdAnchor = null;
         _pendingLanded = false;
         _deadTime = 0f;
@@ -448,6 +458,18 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
             return;
         }
         _heldTime += dt;
+        if (_carried)
+        {
+            // 挂在鹅脚下：手举过头抓着鹅脚，身体垂在下面，轻轻前后左右晃
+            float sx = Mathf.Sin(_heldTime * 6f) * 9f, sz = Mathf.Cos(_heldTime * 4.3f) * 7f;
+            Vector3 cf = _holdAnchor.forward;
+            cf.y = 0f;
+            Quaternion cyaw = cf.sqrMagnitude > 1e-4f ? Quaternion.LookRotation(cf.normalized) : transform.rotation;
+            transform.rotation = cyaw * Quaternion.Euler(sx, 0f, sz);
+            transform.position = _holdAnchor.position - transform.up * (HangLength * _baseScale);
+            transform.localScale = Vector3.one * _baseScale;
+            return;
+        }
         // 抓的是身体中间；身体左右前后扭动
         float wx = Mathf.Sin(_heldTime * 17f) * 14f, wz = Mathf.Cos(_heldTime * 13f) * 14f;
         Vector3 f = _holdAnchor.forward;
@@ -458,6 +480,57 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
         transform.localScale = Vector3.one * _baseScale;
     }
 
+    /// <summary>举过头的手到脚底的距离（小人自己的单位）：挂在鹅脚下时，手在挂点上。</summary>
+    public const float HangLength = 2.4f;
+
+    /// <summary>
+    /// 挂到笨鹅脚下（anchor 是鹅脚的位置）。和被玩家抓住不同：手里的东西不掉，AI 只是暂停，放下来之后接着干。
+    /// </summary>
+    public void HangFrom(Transform anchor)
+    {
+        if (Dead || _held)
+            return;
+        FinishHop();
+        Stop();
+        _held = true;
+        _carried = true;
+        _thrown = false;
+        _holdAnchor = anchor;
+        _heldTime = Random.value * 10f;
+        OffGrid = true;
+        stagger = 0f;
+        _knock = Vector2.zero;
+        if (_collider != null)
+            _collider.enabled = false;
+        if (Face != null)
+            Face.SetBase(MinionExpression.Scared);
+        _state = null;
+        Play("Run", 0.05f, 1.6f);   // 腿在半空乱蹬
+        OnCarried(true);
+    }
+
+    /// <summary>
+    /// 从鹅脚上放下或掉下来。velocity 是那一刻鹅的速度。落地时按下落的高度算伤害（见 <see cref="DropDamage"/>）。
+    /// </summary>
+    public void DropFromCarry(Vector3 velocity)
+    {
+        if (!Carried)
+            return;
+        _held = false;
+        _carried = false;
+        _holdAnchor = null;
+        OnCarried(false);
+        _dropFromY = transform.position.y;
+        BeginFlight(velocity, false);
+        _spinSpeed = 0f;                       // 直着掉下去，不翻跟头
+        transform.rotation = Quaternion.LookRotation(Vector3.ProjectOnPlane(transform.forward, Vector3.up).normalized, Vector3.up);
+        if (Face != null)
+            Face.SetBase(MinionExpression.Scared);
+    }
+
+    /// <summary>挂上鹅脚 / 离开鹅脚时调用：子类可以换手臂的姿势。</summary>
+    protected virtual void OnCarried(bool on) { }
+
     /// <summary>
     /// 松手。velocity 是松手瞬间手的速度（世界坐标）：很慢就是轻轻放下，慢慢落到下面，不受伤；
     /// 否则按这个速度飞出去，落地时按落地速度受伤。
@@ -466,6 +539,11 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
     {
         if (!_held)
             return;
+        if (_carried)
+        {
+            DropFromCarry(velocity);
+            return;
+        }
         _held = false;
         _holdAnchor = null;
         BeginFlight(velocity * throwFactor, velocity.magnitude < gentleSpeed);
@@ -478,6 +556,13 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
             return;
         if (_held)
         {
+            if (_carried)
+            {
+                // 从鹅脚上被打下来：和被抓住一样，手里的东西掉了
+                _carried = false;
+                OnCarried(false);
+                OnGrabbed();
+            }
             _held = false;
             _holdAnchor = null;
         }
@@ -607,6 +692,19 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
         transform.rotation = f.sqrMagnitude > 1e-4f ? Quaternion.LookRotation(f.normalized) : Quaternion.identity;
         _state = null;
         float damage = _gentle ? 0f : Mathf.Max(0f, impactSpeed - safeImpactSpeed) * damagePerSpeed;
+        if (!float.IsNaN(_dropFromY))
+        {
+            // 从鹅脚上掉下来的：按下落的高度算，不按速度
+            damage = DropDamage(_dropFromY - point.y);
+            _dropFromY = float.NaN;
+            if (damage <= 0f && Health > 0.02f)
+            {
+                // 低空放下：稳稳落地，接着干
+                _squash = 0.6f;
+                OnLanded();
+                return;
+            }
+        }
         if (_gentle && Health > 0.02f)
         {
             // 轻轻放下：没事，接着干

@@ -44,6 +44,13 @@ public class MinionDirector : MonoBehaviour
     [Tooltip("条件满足后过多久来第一个，以及上一个离场（或倒下）后隔多久再来（秒）。同时只有一个。")]
     public float bomberDelay = 12f, bomberInterval = 20f;
 
+    [Header("笨鹅")]
+    public GameObject goosePrefab;
+    [Tooltip("第一个装金币站倒金币后过多久来第一只，以及上一只离场（或被打下来）后隔多久再来（秒）。同时只有一只。")]
+    public float gooseDelay = 8f, gooseInterval = 16f;
+    [Tooltip("鹅相对模型原始尺寸的缩放。")]
+    public float gooseScale = 1f;
+
     [Tooltip("矿车上的站位（车斗开口上的位置，u 沿车宽、v 沿车长，范围 -1 到 1）。同一时间车上最多站这么多个小偷。")]
     public Vector2[] seats = { new Vector2(0f, -0.6f), new Vector2(0f, 0.6f), new Vector2(0f, 0f) };
 
@@ -78,6 +85,11 @@ public class MinionDirector : MonoBehaviour
     readonly Dictionary<GameObject, Stack<Minion>> _pools = new();     // 按预制体分的对象池（拾荒者除外）
     readonly Dictionary<Minion, GameObject> _source = new();
     float _bomberWait = -1f;
+    float _gooseWait = -1f;
+    bool _gooseUnlocked;
+    readonly Stack<Goose> _goosePool = new();
+    /// <summary>被打下来的鹅的数量。</summary>
+    public int GeeseDowned { get; private set; }
     float _bruteTimer = -1f, _sprinterWait;
     WagonShake _wagonShake;
     Thief[] _seatOwner;
@@ -102,7 +114,11 @@ public class MinionDirector : MonoBehaviour
             if (_stations != null)
             {
                 _stations.RunRestarted += OnRunRestarted;
-                _stations.StationPoured += () => _bruteTimer = bruteDelay;
+                _stations.StationPoured += () =>
+                {
+                    _bruteTimer = bruteDelay;
+                    _gooseUnlocked = true;
+                };
             }
         }
         // 站点摆好（或重新摆过）之后再建图：立柱是障碍
@@ -330,6 +346,23 @@ public class MinionDirector : MonoBehaviour
                     Spawn(sprinterPrefab, "Sprinter");
             }
         }
+        // 笨鹅：第一个装金币站之后才有，同时只有一只
+        if (goosePrefab != null && _gooseUnlocked)
+        {
+            if (Goose.Live.Count > 0)
+                _gooseWait = gooseInterval;
+            else
+            {
+                if (_gooseWait < 0f)
+                    _gooseWait = gooseDelay;
+                _gooseWait -= Time.deltaTime;
+                if (_gooseWait <= 0f)
+                {
+                    _gooseWait = gooseInterval;
+                    SpawnGoose();
+                }
+            }
+        }
         // 炸药手：车上金币够多才来，同时只有一个
         if (bomberPrefab != null)
         {
@@ -380,6 +413,32 @@ public class MinionDirector : MonoBehaviour
         }
         if (pick < 0)
             return null;
+        var t = Take(prefab, label);
+        t.Init(this, Grid.Center(pick), minionScale);
+        Vector2 dir = cart - t.Pos;
+        t.transform.localRotation = Quaternion.LookRotation(new Vector3(dir.x, 0f, dir.y), Vector3.up);
+        _active.Add(t);
+        return t;
+    }
+
+    /// <summary>从对象池里取一个这种小人（没有就新建）。还没进场，调用方自己 Init。</summary>
+    Minion Take(GameObject prefab, string label)
+    {
+        if (prefab == scavengerPrefab)
+        {
+            Scavenger s = null;
+            while (_pool.Count > 0 && s == null)
+                s = _pool.Pop();
+            if (s == null)
+            {
+                var sgo = Instantiate(scavengerPrefab, Room);
+                sgo.name = "Scavenger";
+                s = sgo.GetComponent<Scavenger>();
+                if (s == null)
+                    s = sgo.AddComponent<Scavenger>();
+            }
+            return s;
+        }
         if (!_pools.TryGetValue(prefab, out var pool))
             _pools[prefab] = pool = new Stack<Minion>();
         Minion t = null;
@@ -392,11 +451,127 @@ public class MinionDirector : MonoBehaviour
             t = go.GetComponent<Minion>();
             _source[t] = prefab;
         }
-        t.Init(this, Grid.Center(pick), minionScale);
-        Vector2 dir = cart - t.Pos;
-        t.transform.localRotation = Quaternion.LookRotation(new Vector3(dir.x, 0f, dir.y), Vector3.up);
-        _active.Add(t);
         return t;
+    }
+
+    // ---------------------------------------------------------------- 笨鹅
+
+    void SpawnGoose()
+    {
+        // 乘客：除了大块头都能带。拾荒者要地上有金币才带，炸药手要车上金币够多、场上没有别的炸药手才带
+        var options = new List<(GameObject prefab, string label)>();
+        if (thiefPrefab != null) { options.Add((thiefPrefab, "Thief")); options.Add((thiefPrefab, "Thief")); }
+        if (sprinterPrefab != null) options.Add((sprinterPrefab, "Sprinter"));
+        if (scavengerPrefab != null && Coin.LooseCoins.Count > 0) options.Add((scavengerPrefab, "Scavenger"));
+        bool bomberHere = false;
+        foreach (var m in _active)
+            if (m is Bomber && !m.Dead)
+                bomberHere = true;
+        if (bomberPrefab != null && !bomberHere && Coins != null && Coins.Count >= bomberMinCoins) options.Add((bomberPrefab, "Bomber"));
+        if (options.Count == 0 || Wagon == null)
+            return;
+        // 进场点：离矿车最远的那几个贴墙格子里随机一个（飞得久一点，玩家有时间抬头）
+        Vector2 cart = ToRoom(Wagon.transform.position);
+        int pick = -1;
+        float best = -1f;
+        for (int attempt = 0; attempt < 12; attempt++)
+        {
+            int k = Grid.edgeCells[Random.Range(0, Grid.edgeCells.Count)];
+            float d = (Grid.Center(k) - cart).sqrMagnitude;
+            if (d > best)
+            {
+                best = d;
+                pick = k;
+            }
+        }
+        if (pick < 0)
+            return;
+        var (prefab, label) = options[Random.Range(0, options.Count)];
+        var passenger = Take(prefab, label);
+        passenger.Init(this, Grid.Center(pick), minionScale);
+        _active.Add(passenger);
+        Goose g = null;
+        while (_goosePool.Count > 0 && g == null)
+            g = _goosePool.Pop();
+        if (g == null)
+            g = Instantiate(goosePrefab, Room).GetComponent<Goose>();
+        g.name = "Goose";
+        g.Init(this, Grid.Center(pick), passenger, gooseScale);
+        Debug.Log($"[MinionDirector] 笨鹅带着 {label} 进场");
+    }
+
+    /// <summary>
+    /// 鹅该把这个乘客放在哪（房间坐标）：拾荒者放在离鹅最近的一枚没人要的散落金币旁边，没有金币就和别人一样放在矿车旁边；
+    /// 其他小人放在矿车两侧里离鹅近、能站的一边。
+    /// </summary>
+    public bool GooseDropPoint(Minion passenger, Vector2 from, out Vector2 point)
+    {
+        point = default;
+        if (passenger is Scavenger)
+        {
+            float bestD = float.MaxValue;
+            int bestNode = -1;
+            foreach (var c in Coin.LooseCoins)
+            {
+                if (c.ReservedBy != null)
+                    continue;
+                int node = NodeOf(c);
+                if (node < 0 || Grid.NodeHeight(node) > 0.05f || Grid.IsTrack(node))
+                    continue;
+                float d = (Grid.NodePos(node) - from).sqrMagnitude;
+                if (d < bestD)
+                {
+                    bestD = d;
+                    bestNode = node;
+                }
+            }
+            if (bestNode >= 0)
+            {
+                point = Grid.NodePos(bestNode);
+                return true;
+            }
+        }
+        var w = Wagon;
+        if (w == null)
+            return false;
+        Vector2 cart = ToRoom(w.transform.position);
+        Vector3 r = Room.InverseTransformDirection(w.transform.right);
+        Vector2 side = new Vector2(r.x, r.z).normalized;
+        float reach = passenger is Bomber ? 1.3f : 0.55f;   // 炸药手要离远一点才扔得了
+        Vector2 a = cart + side * reach, b = cart - side * reach;
+        Vector2 first = (a - from).sqrMagnitude <= (b - from).sqrMagnitude ? a : b, second = first == a ? b : a;
+        foreach (var p in new[] { first, second })
+        {
+            int node = Grid.NearestNode(p, 0f, 0.3f);
+            if (node >= 0 && !Grid.IsTrack(node) && Grid.NodeHeight(node) < 0.05f && !Grid.DynamicBlocked(Grid.NodePos(node)))
+            {
+                point = Grid.NodePos(node);
+                return true;
+            }
+        }
+        int any = Grid.NearestNode(cart, 0f, 2f);
+        if (any < 0 || Grid.IsTrack(any))
+            return false;
+        point = Grid.NodePos(any);
+        return true;
+    }
+
+    /// <summary>p 周围 margin 米内最高的家具顶面离地板多高（米）；没有家具返回 0。</summary>
+    public float FurnitureTopUnder(Vector2 p, float margin)
+    {
+        float top = 0f;
+        foreach (var b in track.Room.boxes)
+            if (b.Contains(p, margin))
+                top = Mathf.Max(top, b.topY - FloorY);
+        return top;
+    }
+
+    public void OnGooseGone(Goose g) => _goosePool.Push(g);
+
+    public void OnGooseDowned(Goose g)
+    {
+        GeeseDowned++;
+        Debug.Log($"[MinionDirector] 笨鹅被打下来了（累计 {GeeseDowned} 只）");
     }
 
     /// <summary>占 count 个站位（大块头占两个）。返回的 seat 是它站的那一个。</summary>
@@ -539,6 +714,15 @@ public class MinionDirector : MonoBehaviour
         _sprinterWait = 0f;
         _bruteTimer = -1f;
         _bomberWait = -1f;
+        _gooseWait = -1f;
+        _gooseUnlocked = false;
+        GeeseDowned = 0;
+        for (int i = Goose.Live.Count - 1; i >= 0; i--)
+        {
+            var g = Goose.Live[i];
+            g.Clear();
+            _goosePool.Push(g);
+        }
         Bomb.RecycleAll();
         if (_seatOwner != null)
             System.Array.Clear(_seatOwner, 0, _seatOwner.Length);

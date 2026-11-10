@@ -17,6 +17,7 @@ public static class MinionSetup
         d.brutePrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Minions/Prefabs/Brute.prefab");
         d.sprinterPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Minions/Prefabs/Sprinter.prefab");
         d.bomberPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Minions/Prefabs/Bomber.prefab");
+        d.goosePrefab = AssetDatabase.LoadAssetAtPath<GameObject>(GooseSetup.PrefabPath);
         d.scavengerPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Minions/Prefabs/Scavenger.prefab");
         return d;
     }

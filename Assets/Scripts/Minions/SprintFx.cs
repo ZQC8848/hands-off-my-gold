@@ -67,6 +67,9 @@ public class SprintFx : MonoBehaviour
         renderer.sharedMaterial = s_Dust;
         renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
 
+        // 刚加上的粒子系统在运行时会自己开始播放，这里先停掉，等 Set(true) 再开
+        _dust.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+
         // 速度线：身体两侧各一条，另外头顶后面一条
         Vector3[] at = { new Vector3(-0.55f, 1.5f, -0.1f), new Vector3(0.55f, 1.2f, -0.1f), new Vector3(0f, 2.1f, -0.2f) };
         _lines = new TrailRenderer[at.Length];
