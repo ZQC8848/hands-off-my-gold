@@ -511,7 +511,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: be784cc362f73104d89ade46156dd20c, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::ProjectileVfxEffect
-  firePrefab: {fileID: 6711413474410208331, guid: 517852af340fbbf48b5e3a3354d5b1c6, type: 3}
+  firePrefab: {fileID: 6711413474410208331, guid: c94cb50845cd34cf091a59b8db802264, type: 3}
   windPrefab: {fileID: 997526328670155853, guid: 8aa5512f204a0274d80bce4139091835, type: 3}
   waterPrefab: {fileID: 8922685332341523063, guid: 5b3a8c681827ab6408bea47c56c72ead, type: 3}
   earthPrefab: {fileID: 1223186538155393123, guid: 61d1412613e23644c876c1db05591fe9, type: 3}

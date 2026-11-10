@@ -121,6 +121,120 @@ public class RoomWalls : MonoBehaviour
         await Load(launchRoomCaptureWhenEmpty);
     }
 
+    // ── 回到游戏时重新对齐 ───────────────────────────────────────────────────
+    // 应用退到后台再回来，系统可能重定位或重置 tracking 原点：锚点在 tracking 空间里的位姿变了，
+    // 而铁轨、火车、小人都是按启动时的位姿摆在世界坐标里的，于是虚拟场景和真实房间错开。
+    // 做法：回来后重新查询锚点，用新旧位姿算出 tracking 空间的偏移（只取水平转角和平移），
+    // 把 XR Origin 挪过去抵消它；世界里的东西都不动。Room 根节点挂在 Origin 下面，所以反向补偿一次。
+
+    bool _realigning;
+
+    void OnApplicationPause(bool paused)
+    {
+        if (!paused && IsReady && !Application.isEditor && !_realigning)
+            _ = RealignAfterResume();
+    }
+
+    async Task RealignAfterResume()
+    {
+        _realigning = true;
+        try
+        {
+            // 重定位需要一点时间，所以回来后的几秒里对几次
+            foreach (int wait in new[] { 300, 700, 1500, 2500 })
+            {
+                await Task.Delay(wait);
+                if (this == null)
+                    return;
+                var query = await PXR_MixedReality.QuerySceneAnchorAsync((PxrSemanticLabel[])null);
+                if (query.result != PxrResult.SUCCESS || query.anchorHandleList == null)
+                {
+                    Debug.Log($"[RoomWalls] realign: query = {query.result}");
+                    continue;
+                }
+                var fresh = new Dictionary<string, Pose>();
+                foreach (ulong h in query.anchorHandleList)
+                    if (PXR_MixedReality.LocateAnchor(h, out var pos, out var rot) == PxrResult.SUCCESS)
+                        fresh[h.ToString()] = new Pose(pos, rot);
+                Realign(fresh);
+            }
+        }
+        catch (Exception e)
+        {
+            Debug.LogWarning($"[RoomWalls] realign failed: {e.Message}");
+        }
+        finally
+        {
+            _realigning = false;
+        }
+    }
+
+    /// <summary>
+    /// 用锚点现在的位姿（tracking 空间，按句柄对应快照里的锚点）重新对齐。返回算出的偏移（米、度），没法对齐时返回 false。
+    /// </summary>
+    public bool Realign(Dictionary<string, Pose> fresh) => Realign(fresh, out _, out _);
+
+    public bool Realign(Dictionary<string, Pose> fresh, out float shift, out float yaw)
+    {
+        shift = yaw = 0f;
+        var origin = FindFirstObjectByType<XROrigin>();
+        if (origin == null || Snapshot == null || Root == null)
+            return false;
+        // 对应的锚点：旧位置 a、新位置 b；转角取各锚点水平转角的平均
+        Vector3 meanA = Vector3.zero, meanB = Vector3.zero;
+        float sin = 0f, cos = 0f;
+        int n = 0;
+        foreach (var a in Snapshot.anchors)
+        {
+            if (!fresh.TryGetValue(a.handle, out Pose b))
+                continue;
+            meanA += a.position;
+            meanB += b.position;
+            Vector3 f = a.rotation * Quaternion.Inverse(b.rotation) * Vector3.forward;
+            float angle = Mathf.Atan2(f.x, f.z);
+            sin += Mathf.Sin(angle);
+            cos += Mathf.Cos(angle);
+            n++;
+        }
+        if (n < 3)
+        {
+            Debug.Log($"[RoomWalls] realign: 只对上 {n} 个锚点，跳过");
+            return false;
+        }
+        meanA /= n;
+        meanB /= n;
+        yaw = Mathf.Atan2(sin, cos) * Mathf.Rad2Deg;
+        // D 把新的 tracking 坐标变回旧的：a = D · b
+        Quaternion dRot = Quaternion.Euler(0f, yaw, 0f);
+        Vector3 dPos = meanA - dRot * meanB;
+        // 检查：对齐后各锚点还差多少。差得多说明房间被重新扫描过或者数据不对，不动
+        float worst = 0f;
+        foreach (var a in Snapshot.anchors)
+            if (fresh.TryGetValue(a.handle, out Pose b))
+                worst = Mathf.Max(worst, Vector3.Distance(a.position, dPos + dRot * b.position));
+        if (worst > 0.15f)
+        {
+            Debug.Log($"[RoomWalls] realign: 对齐后最大误差 {worst:F2} m，跳过");
+            return false;
+        }
+        Matrix4x4 d = Matrix4x4.TRS(dPos, dRot, Vector3.one);
+        // Room 根节点在世界里的位置就是"锚点原来在哪"（它从不在世界里移动）。
+        // 让 TrackablesParent 的矩阵变成 Room 的世界矩阵 × D：Origin 新矩阵 = 目标 × 现在的逆 × Origin 现在的
+        Transform tp = origin.TrackablesParent, ot = origin.transform;
+        Matrix4x4 target = Root.localToWorldMatrix * d;
+        Matrix4x4 current = tp.localToWorldMatrix;
+        Vector3 before = tp.position;
+        Matrix4x4 o = target * current.inverse * ot.localToWorldMatrix;
+        Vector3 fwd = o.GetColumn(2), up = o.GetColumn(1);
+        ot.SetPositionAndRotation(o.GetColumn(3), Quaternion.LookRotation(fwd, up));
+        // Room 根节点跟着 Origin 动了，反向补偿，让墙留在原来的世界位置
+        Matrix4x4 inv = d.inverse;
+        Root.SetLocalPositionAndRotation(inv.GetColumn(3), Quaternion.LookRotation(inv.GetColumn(2), inv.GetColumn(1)));
+        shift = Vector3.Distance(before, tp.position);
+        Debug.Log($"[RoomWalls] realign: {n} 个锚点，tracking 偏移 {dPos.magnitude:F3} m / {yaw:F1}°，这次挪了 {shift:F3} m，残差 {worst:F3} m");
+        return true;
+    }
+
     void OnDestroy()
     {
         if (Application.isEditor)

@@ -15,7 +15,7 @@ public class Wand : MonoBehaviour
     [Header("握持")]
     [Tooltip("杖相对手柄的位置和朝向：让杖看起来握在手里、指向手柄指的方向。")]
     public Vector3 gripOffset = new Vector3(0f, -0.02f, 0.02f);
-    public Vector3 gripEuler = new Vector3(35f, 0f, 0f);
+    public Vector3 gripEuler = new Vector3(-10f, 0f, 0f);
     [Tooltip("杖尖离握的位置多远（米）。模型总长 0.41，握在离底部 0.075 的地方。")]
     public float tipDistance = 0.335f;
     [Tooltip("握的位置离模型底部多远（米）。")]
@@ -41,6 +41,8 @@ public class Wand : MonoBehaviour
     public int ShotsFired { get; private set; }
     /// <summary>握的位置（世界坐标）。杖身是从这里到 <see cref="Tip"/> 的一段，近战判定用。</summary>
     public Vector3 Grip { get; private set; }
+    /// <summary>杖的朝向（+Z 指向杖尖）。</summary>
+    public Quaternion Rotation { get; private set; } = Quaternion.identity;
     /// <summary>这一帧手柄在追踪、杖显示着。</summary>
     public bool Visible { get; private set; }
 
@@ -121,6 +123,7 @@ public class Wand : MonoBehaviour
         Quaternion rot = s.rotation * Quaternion.Euler(gripEuler);
         Vector3 grip = s.position + s.rotation * gripOffset;
         Grip = grip;
+        Rotation = rot;
         _visual.SetPositionAndRotation(grip, rot);
         Tip = grip + rot * Vector3.forward * tipDistance;
         UpdateAim(rot * Vector3.forward);

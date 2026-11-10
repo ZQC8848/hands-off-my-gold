@@ -11945,6 +11945,8 @@ GameObject:
   - component: {fileID: 980404187}
   - component: {fileID: 980404186}
   - component: {fileID: 980404181}
+  - component: {fileID: 980404196}
+  - component: {fileID: 980404195}
   - component: {fileID: 980404194}
   - component: {fileID: 980404193}
   - component: {fileID: 980404192}
@@ -12112,6 +12114,46 @@ MonoBehaviour:
   m_GameObject: {fileID: 980404180}
   m_Enabled: 1
   m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 66531a00149c8412f94d79eff4488056, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::ControllerHandVisual
+  leftHand: 1
+  handModel: {fileID: 8924322415948272515, guid: 814fa524bf762ee4fafde3bb2f561611, type: 3}
+  wand: {fileID: 0}
+  wandFlex: 0.84
+  wandHandPosition: {x: 0, y: 0, z: 0}
+  wandHandRotation: {x: 0, y: 0, z: 0, w: 1}
+  freeHandPosition: {x: 0, y: 0, z: 0.03}
+  freeHandEuler: {x: 60.000015, y: 0, z: 90}
+--- !u!114 &980404192
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 980404180}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 66531a00149c8412f94d79eff4488056, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::ControllerHandVisual
+  leftHand: 0
+  handModel: {fileID: 1174122799968222861, guid: bbe1b25275c702c4a80f203311c3eed2, type: 3}
+  wand: {fileID: 980404196}
+  wandFlex: 0.84
+  wandHandPosition: {x: 0.035799585, y: -0.015979256, z: 0.03308577}
+  wandHandRotation: {x: -0.42917144, y: 0.31797716, z: 0.62051, w: 0.57416886}
+  freeHandPosition: {x: 0, y: 0, z: 0}
+  freeHandEuler: {x: 0, y: 0, z: 0}
+--- !u!114 &980404193
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 980404180}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: ed1e6dece31e74188a37a13031f78d13, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::CoinGrabber
@@ -12124,7 +12166,7 @@ MonoBehaviour:
   hoverSpin: 90
   throwScale: 1.1
   driveManually: 0
---- !u!114 &980404192
+--- !u!114 &980404194
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -12149,7 +12191,7 @@ MonoBehaviour:
   wandDamageScale: 0.35
   wandGainScale: 0.5
   driveManually: 0
---- !u!114 &980404193
+--- !u!114 &980404195
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -12162,7 +12204,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::MinionGrabber
   hand: 2
-  wand: {fileID: 980404194}
+  wand: {fileID: 980404196}
   grabOffset: {x: 0, y: 0, z: 0.03}
   grabRadius: 0.15
   throwScale: 1.2
@@ -12174,7 +12216,7 @@ MonoBehaviour:
   wandDamageScale: 0.35
   wandGainScale: 0.5
   driveManually: 0
---- !u!114 &980404194
+--- !u!114 &980404196
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -12189,7 +12231,7 @@ MonoBehaviour:
   leftHand: 0
   element: 1
   gripOffset: {x: 0, y: -0.02, z: 0.02}
-  gripEuler: {x: 35, y: 0, z: 0}
+  gripEuler: {x: -10, y: 0, z: 0}
   tipDistance: 0.335
   gripHeight: 0.075
   model: {fileID: 919132149155446097, guid: 04988a5156d3e4318999fb61d072a38a, type: 3}
