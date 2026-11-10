@@ -177,6 +177,14 @@ public class WagonCoins : MonoBehaviour
             _reserved.Remove(k);
     }
 
+    /// <summary>金币堆最上面那一枚的位置（世界坐标）。车上没有金币返回 false。</summary>
+    public bool TryGetTop(out Vector3 position)
+    {
+        int i = Heap != null ? Heap.TopFree() : -1;
+        position = i >= 0 ? Heap.CoinWorldPose(i).position : default;
+        return i >= 0;
+    }
+
     // ---------------------------------------------------------------- 撒出
 
     /// <summary>把最上面 n 枚撒出去（矿车被打中）。</summary>
@@ -196,5 +204,30 @@ public class WagonCoins : MonoBehaviour
         }
         if (done > 0)
             Changed();
+    }
+
+    /// <summary>
+    /// 把最上面的几枚炸飞到指定的落点（炸药爆炸）：先定落点，再反算初速度，flightTime 秒后落到。
+    /// 这样金币只会落在小人和玩家够得着的地面上，不会飞到柜子顶上。返回实际炸飞了几枚。
+    /// </summary>
+    public int SpillTo(IReadOnlyList<Vector3> targets, float flightTime)
+    {
+        int done = 0;
+        for (; done < targets.Count; done++)
+        {
+            int i = Heap.TopFree(IsReservedIndex);
+            if (i < 0)
+                break;
+            var pose = Heap.CoinWorldPose(i);
+            Heap.RemoveCoin(i);
+            var c = Coin.Get(coinMaterial);
+            Vector3 from = pose.position + Vector3.up * 0.02f;
+            float t = flightTime * Random.Range(0.85f, 1.15f);
+            Vector3 v = (targets[done] - from) / t - 0.5f * t * Physics.gravity;
+            c.Launch(from, pose.rotation, v, Random.insideUnitSphere * 12f);
+        }
+        if (done > 0)
+            Changed();
+        return done;
     }
 }

@@ -37,6 +37,12 @@ public class MinionDirector : MonoBehaviour
     [Tooltip("车上有金币时，每隔多久来一群飞毛腿（秒），以及一群几个。")]
     public float sprinterPackInterval = 22f;
     public int sprinterPackSize = 3;
+    [Header("炸药手")]
+    public GameObject bomberPrefab;
+    [Tooltip("车上的金币达到这么多枚才会来炸药手。")]
+    public int bomberMinCoins = 6;
+    [Tooltip("条件满足后过多久来第一个，以及上一个离场（或倒下）后隔多久再来（秒）。同时只有一个。")]
+    public float bomberDelay = 12f, bomberInterval = 20f;
 
     [Tooltip("矿车上的站位（车斗开口上的位置，u 沿车宽、v 沿车长，范围 -1 到 1）。同一时间车上最多站这么多个小偷。")]
     public Vector2[] seats = { new Vector2(0f, -0.6f), new Vector2(0f, 0.6f), new Vector2(0f, 0f) };
@@ -69,8 +75,9 @@ public class MinionDirector : MonoBehaviour
     public float trainMargin = 0.1f;
     int _stationsVersion = -1;
     readonly Stack<Scavenger> _pool = new();
-    readonly Dictionary<GameObject, Stack<Thief>> _thiefPools = new();
-    readonly Dictionary<Thief, GameObject> _thiefSource = new();
+    readonly Dictionary<GameObject, Stack<Minion>> _pools = new();     // 按预制体分的对象池（拾荒者除外）
+    readonly Dictionary<Minion, GameObject> _source = new();
+    float _bomberWait = -1f;
     float _bruteTimer = -1f, _sprinterWait;
     WagonShake _wagonShake;
     Thief[] _seatOwner;
@@ -310,7 +317,7 @@ public class MinionDirector : MonoBehaviour
         {
             _bruteTimer -= Time.deltaTime;
             if (_bruteTimer < 0f && brutePrefab != null)
-                SpawnThief(brutePrefab, "Brute");
+                Spawn(brutePrefab, "Brute");
         }
         // 飞毛腿：隔一阵来一群
         if (sprinterPrefab != null)
@@ -320,13 +327,34 @@ public class MinionDirector : MonoBehaviour
             {
                 _sprinterWait = 0f;
                 for (int i = 0; i < sprinterPackSize; i++)
-                    SpawnThief(sprinterPrefab, "Sprinter");
+                    Spawn(sprinterPrefab, "Sprinter");
+            }
+        }
+        // 炸药手：车上金币够多才来，同时只有一个
+        if (bomberPrefab != null)
+        {
+            bool present = false;
+            foreach (var m in _active)
+                if (m is Bomber && !m.Dead)
+                    present = true;
+            if (present)
+                _bomberWait = bomberInterval;
+            else if (coins.Count >= bomberMinCoins)
+            {
+                if (_bomberWait < 0f)
+                    _bomberWait = bomberDelay;
+                _bomberWait -= Time.deltaTime;
+                if (_bomberWait <= 0f)
+                {
+                    _bomberWait = bomberInterval;
+                    Spawn(bomberPrefab, "Bomber");
+                }
             }
         }
         // 普通小偷：按间隔补到上限（只数普通小偷）
         int thieves = 0;
         foreach (var m in _active)
-            if (m is Thief t && !m.Dead && _thiefSource.TryGetValue(t, out var src) && src == thiefPrefab)
+            if (m is Thief && !m.Dead && _source.TryGetValue(m, out var src) && src == thiefPrefab)
                 thieves++;
         if (thieves >= maxThieves)
             return;
@@ -334,10 +362,11 @@ public class MinionDirector : MonoBehaviour
         if (_thiefWait < thiefInterval)
             return;
         _thiefWait = 0f;
-        SpawnThief(thiefPrefab, "Thief");
+        Spawn(thiefPrefab, "Thief");
     }
 
-    void SpawnThief(GameObject prefab, string label)
+    /// <summary>从房间边缘放一个小人进来（小偷、大块头、飞毛腿、炸药手；拾荒者有自己的进场规则）。</summary>
+    public Minion Spawn(GameObject prefab, string label)
     {
         // 进场点：和铁轨连通、离矿车不太近的贴墙格子里随机挑一个
         Vector2 cart = ToRoom(Wagon.transform.position);
@@ -350,23 +379,24 @@ public class MinionDirector : MonoBehaviour
                 pick = k;
         }
         if (pick < 0)
-            return;
-        if (!_thiefPools.TryGetValue(prefab, out var pool))
-            _thiefPools[prefab] = pool = new Stack<Thief>();
-        Thief t = null;
+            return null;
+        if (!_pools.TryGetValue(prefab, out var pool))
+            _pools[prefab] = pool = new Stack<Minion>();
+        Minion t = null;
         while (pool.Count > 0 && t == null)
             t = pool.Pop();
         if (t == null)
         {
             var go = Instantiate(prefab, Room);
             go.name = label;
-            t = go.GetComponent<Thief>();
-            _thiefSource[t] = prefab;
+            t = go.GetComponent<Minion>();
+            _source[t] = prefab;
         }
         t.Init(this, Grid.Center(pick), minionScale);
         Vector2 dir = cart - t.Pos;
         t.transform.localRotation = Quaternion.LookRotation(new Vector3(dir.x, 0f, dir.y), Vector3.up);
         _active.Add(t);
+        return t;
     }
 
     /// <summary>占 count 个站位（大块头占两个）。返回的 seat 是它站的那一个。</summary>
@@ -427,6 +457,47 @@ public class MinionDirector : MonoBehaviour
         }
     }
 
+    /// <summary>
+    /// 炸药在车斗里爆炸：矿车一晃，从金币堆顶炸飞 n 枚。落点先选好——矿车周围 1 到 2.5 米、
+    /// 和铁轨连通的能走的地面——再让金币沿抛物线飞过去，免得飞到柜子顶上谁都够不着。
+    /// </summary>
+    public void BlastWagon(Vector3 at, int n)
+    {
+        var w = Wagon;
+        if (w == null || Coins == null)
+            return;
+        if (_wagonShake == null && !w.TryGetComponent(out _wagonShake))
+            _wagonShake = w.gameObject.AddComponent<WagonShake>();
+        _wagonShake.Kick();
+        n = Mathf.Min(n, Coins.Count);
+        if (n <= 0)
+            return;
+        Vector2 cart = ToRoom(w.transform.position);
+        int trackRegion = Grid.trackPos.Length > 0 ? Grid.region[2 * Grid.CellCount] : -1;
+        _blastTargets.Clear();
+        float start = Random.value * Mathf.PI * 2f;
+        // 第一轮按设计的距离（1 到 2.5 米）找；矿车在很挤的地方找不够，第二轮放宽到 0.5 到 3.5 米
+        for (int attempt = 0; attempt < n * 24 && _blastTargets.Count < n; attempt++)
+        {
+            bool wide = attempt >= n * 12;
+            // 方向大致均匀地绕一圈，每次再随机偏一点
+            float a = start + (attempt * 2.399963f) + Random.Range(-0.3f, 0.3f);
+            Vector2 p = cart + new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * (wide ? Random.Range(0.5f, 3.5f) : Random.Range(1f, 2.5f));
+            int node = Grid.NearestNode(p, 0f, 0.12f);
+            if (node < 0 || Grid.IsTrack(node) || Grid.NodeHeight(node) > 0.05f || (trackRegion >= 0 && Grid.region[node] != trackRegion))
+                continue;
+            _blastTargets.Add(FloorWorld(Grid.NodePos(node)) + Vector3.up * 0.03f);
+        }
+        int before = Coins.Count;
+        int done = Coins.SpillTo(_blastTargets, 0.75f);
+        // 周围实在找不到落点：剩下的照老办法往外撒
+        if (done < n)
+            Coins.Spill(n - done, Vector3.up, 1.6f);
+        Debug.Log($"[MinionDirector] 炸药在车斗里爆炸：想炸飞 {n} 枚，找到 {_blastTargets.Count} 个落点，{done} 枚飞向落点，车上 {before} → {Coins.Count} 枚");
+    }
+
+    readonly List<Vector3> _blastTargets = new();
+
     public Vector3 FloorWorld(Vector2 room) => Room.TransformPoint(new Vector3(room.x, FloorY, room.y));
 
     /// <summary>
@@ -467,6 +538,8 @@ public class MinionDirector : MonoBehaviour
         _thiefWait = 0f;
         _sprinterWait = 0f;
         _bruteTimer = -1f;
+        _bomberWait = -1f;
+        Bomb.RecycleAll();
         if (_seatOwner != null)
             System.Array.Clear(_seatOwner, 0, _seatOwner.Length);
     }
@@ -594,8 +667,8 @@ public class MinionDirector : MonoBehaviour
         m.gameObject.SetActive(false);
         if (m is Scavenger s)
             _pool.Push(s);
-        else if (m is Thief t && _thiefSource.TryGetValue(t, out var src))
-            _thiefPools[src].Push(t);
+        else if (_source.TryGetValue(m, out var src))
+            _pools[src].Push(m);
     }
 
     public void OnCoinsStolen(Minion m, int count)

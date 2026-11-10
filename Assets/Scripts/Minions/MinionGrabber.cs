@@ -54,14 +54,15 @@ public class MinionGrabber : MonoBehaviour
 
     XRHandSubsystem _hands;
     Transform _space, _anchor;
-    Minion _held;
+    IHandGrabbable _held;
     bool _pinching, _gripping, _hasPrev;
     Vector3 _prevPalm;
     float _punchCooldown;
     readonly Queue<(Vector3 p, float t)> _history = new();
     readonly Dictionary<Minion, float> _recentlyPunched = new();
 
-    public Minion Held => _held;
+    /// <summary>手里抓着的东西（小人或炸药）。</summary>
+    public IHandGrabbable Held => _held;
     /// <summary>最近 0.1 秒手的平均速度（世界坐标）。</summary>
     public Vector3 Velocity { get; private set; }
 
@@ -159,28 +160,46 @@ public class MinionGrabber : MonoBehaviour
                     _punchCooldown = 0.35f;
                     break;   // Punch 会改 Active 之外的状态，但不增删列表；一拳只打一个
                 }
+                // 炸药也能一巴掌扇飞
+                if (_punchCooldown <= 0f)
+                    foreach (var b in Bomb.Live)
+                    {
+                        if (!b.CanBeGrabbed)
+                            continue;
+                        Vector3 c = b.GrabCenter;
+                        if (DistanceToSegment(c, _prevPalm, s.palm) > punchRadius || Vector3.Dot(Velocity, c - _prevPalm) <= 0f)
+                            continue;
+                        b.Knock(Velocity * punchGain);
+                        _punchCooldown = 0.35f;
+                        break;
+                    }
             }
             // 抓：这一帧刚捏合或刚握住，而且这只手没在拿金币
             else if (!CoinGrabber.IsHandBusy(hand))
             {
                 bool pinchStart = _pinching && !wasPinching, gripStart = _gripping && !wasGripping;
-                Minion best = null;
+                IHandGrabbable best = null;
                 float bestD = grabRadius * 1.3f;
                 bool byPinch = true;
-                foreach (var m in director.Active)
+                void Consider(IHandGrabbable g)
                 {
-                    if (!m.CanBeGrabbed)
-                        continue;
-                    Vector3 c = m.BodyCenter;
+                    if (!g.CanBeGrabbed)
+                        return;
+                    Vector3 c = g.GrabCenter;
                     float dp = Vector3.Distance(c, pinchPoint), dg = Vector3.Distance(c, s.palm);
                     float d = Mathf.Min(dp, dg);
                     if (d < bestD)
                     {
                         bestD = d;
-                        best = m;
+                        best = g;
                         byPinch = dp <= dg;
                     }
                 }
+                foreach (var m in director.Active)
+                    Consider(m);
+                // 炸药排在小人后面比较，所以一样近时优先抓炸药
+                foreach (var b in Bomb.Live)
+                    Consider(b);
                 nearGrabbable = best != null;
                 if (best != null && bestD <= grabRadius && (pinchStart || gripStart))
                 {

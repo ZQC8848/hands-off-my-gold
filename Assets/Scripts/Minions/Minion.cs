@@ -7,7 +7,7 @@ using UnityEngine;
 /// 小人挂在房间根节点下，localPosition 就是房间坐标；位置用脚本直接设，不用刚体推。
 /// 身上有一个胶囊碰撞体（Default 层），法术的射线和范围检测靠它找到小人。
 /// </summary>
-public class Minion : MonoBehaviour, ISpellDamageable
+public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
 {
     [Header("数值")]
     public float maxHealth = 15f;
@@ -63,6 +63,7 @@ public class Minion : MonoBehaviour, ISpellDamageable
     public bool CanBeGrabbed => !Dead && !_held && gameObject.activeInHierarchy;
     /// <summary>身体中心的世界坐标（抓取、拳击判定用）。</summary>
     public Vector3 BodyCenter => transform.position + transform.up * (1.2f * _baseScale);
+    Vector3 IHandGrabbable.GrabCenter => BodyCenter;
 
     bool _hopping;           // 正在跳上或跳下桌子
     float _hopT, _hopTime, _hopApex;

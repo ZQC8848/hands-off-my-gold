@@ -826,6 +826,10 @@ MonoBehaviour:
   sprinterPrefab: {fileID: 2814737256677175621, guid: 933f7cd7a64ce455d967ca21b2424ba8, type: 3}
   sprinterPackInterval: 22
   sprinterPackSize: 3
+  bomberPrefab: {fileID: 8532737087464791658, guid: 6fc081d9d5b8749f096694167874b65c, type: 3}
+  bomberMinCoins: 6
+  bomberDelay: 12
+  bomberInterval: 20
   seats:
   - {x: 0, y: -0.6}
   - {x: 0, y: 0.6}

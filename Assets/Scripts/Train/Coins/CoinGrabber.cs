@@ -109,8 +109,12 @@ public class CoinGrabber : MonoBehaviour
             SetBusy(_held != null);
             return;
         }
-        // 这只手正抓着小人：不碰金币
-        if (MinionGrabber.IsHolding(hand))
+        // 这只手正抓着小人或炸药，或者手边就有一枚炸药（车斗里的炸药埋在金币中间，先让手去拿炸药）：不碰金币
+        bool bombNear = false;
+        foreach (var b in Bomb.Live)
+            if (b.CanBeGrabbed && Vector3.Distance(b.GrabCenter, pinchPoint) < grabRadius * 1.5f)
+                bombNear = true;
+        if (MinionGrabber.IsHolding(hand) || bombNear)
         {
             ClearHover();
             SetBusy(false);

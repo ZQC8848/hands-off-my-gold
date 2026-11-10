@@ -52,36 +52,7 @@ public static class MinionFaceBuilder
         AssetDatabase.SaveAssets();
 
         // 2. 对应表
-        var set = AssetDatabase.LoadAssetAtPath<MinionFaceSet>(SetPath);
-        if (set == null)
-        {
-            set = ScriptableObject.CreateInstance<MinionFaceSet>();
-            AssetDatabase.CreateAsset(set, SetPath);
-        }
-        set.entries = new List<MinionFaceSet.Entry>();
-        void Add(MinionExpression e, Material face, Material blink = null) =>
-            set.entries.Add(new MinionFaceSet.Entry { expression = e, face = face, blink = blink });
-        Add(MinionExpression.Calm, Pack(4), New("Blink_04"));
-        Add(MinionExpression.Sneaky, Pack(12), New("Blink_12"));
-        Add(MinionExpression.Surprised, Pack(10), New("Blink_10"));
-        Add(MinionExpression.EvilGrin, New("EvilGrin"), New("Blink_15"));
-        Add(MinionExpression.Gleeful, Pack(11));
-        Add(MinionExpression.Greedy, New("CoinEyes"));
-        Add(MinionExpression.Hit, Pack(5));
-        Add(MinionExpression.Scared, Pack(7), New("Blink_07"));
-        Add(MinionExpression.Strained, Pack(9), New("Blink_09"));
-        Add(MinionExpression.Dizzy, Pack(13));
-        Add(MinionExpression.DizzyScream, New("DizzyScream"));
-        Add(MinionExpression.KnockedOut, New("KnockedOut"));
-        Add(MinionExpression.Happy, Pack(1), New("Blink_01"));
-        Add(MinionExpression.Wink, Pack(8));
-        Add(MinionExpression.Angry, Pack(2), New("Blink_02"));
-        Add(MinionExpression.AngryShout, New("AngryShout"));
-        Add(MinionExpression.Sad, Pack(3), New("Blink_03"));
-        Add(MinionExpression.Crying, New("Crying"));
-        Add(MinionExpression.Cool, Pack(14));
-        EditorUtility.SetDirty(set);
-        AssetDatabase.SaveAssets();
+        var set = BuildSet(SetPath, Pack, New);
 
         // 3. 拾荒者挂上 MinionFace
         const string prefabPath = "Assets/Minions/Prefabs/Scavenger.prefab";
@@ -94,6 +65,42 @@ public static class MinionFaceBuilder
         PrefabUtility.SaveAsPrefabAsset(root, prefabPath);
         PrefabUtility.UnloadPrefabContents(root);
         Debug.Log($"[MinionFaceBuilder] 表情表已生成，共 {set.entries.Count} 个表情。");
+    }
+
+    /// <summary>"表情 → 脸材质"的对应表。pack(n) 给出素材包第 n 张脸的材质，own(名字) 给出自己合成的脸的材质。</summary>
+    static MinionFaceSet BuildSet(string path, System.Func<int, Material> pack, System.Func<string, Material> own)
+    {
+        var set = AssetDatabase.LoadAssetAtPath<MinionFaceSet>(path);
+        if (set == null)
+        {
+            set = ScriptableObject.CreateInstance<MinionFaceSet>();
+            AssetDatabase.CreateAsset(set, path);
+        }
+        set.entries = new List<MinionFaceSet.Entry>();
+        void Add(MinionExpression e, Material face, Material blink = null) =>
+            set.entries.Add(new MinionFaceSet.Entry { expression = e, face = face, blink = blink });
+        Add(MinionExpression.Calm, pack(4), own("Blink_04"));
+        Add(MinionExpression.Sneaky, pack(12), own("Blink_12"));
+        Add(MinionExpression.Surprised, pack(10), own("Blink_10"));
+        Add(MinionExpression.EvilGrin, own("EvilGrin"), own("Blink_15"));
+        Add(MinionExpression.Gleeful, pack(11));
+        Add(MinionExpression.Greedy, own("CoinEyes"));
+        Add(MinionExpression.Hit, pack(5));
+        Add(MinionExpression.Scared, pack(7), own("Blink_07"));
+        Add(MinionExpression.Strained, pack(9), own("Blink_09"));
+        Add(MinionExpression.Dizzy, pack(13));
+        Add(MinionExpression.DizzyScream, own("DizzyScream"));
+        Add(MinionExpression.KnockedOut, own("KnockedOut"));
+        Add(MinionExpression.Happy, pack(1), own("Blink_01"));
+        Add(MinionExpression.Wink, pack(8));
+        Add(MinionExpression.Angry, pack(2), own("Blink_02"));
+        Add(MinionExpression.AngryShout, own("AngryShout"));
+        Add(MinionExpression.Sad, pack(3), own("Blink_03"));
+        Add(MinionExpression.Crying, own("Crying"));
+        Add(MinionExpression.Cool, pack(14));
+        EditorUtility.SetDirty(set);
+        AssetDatabase.SaveAssets();
+        return set;
     }
 
     /// <summary>预览场景：一个拾荒者、相机、灯光和 MinionPreview 的按钮面板。打开后点 Play。</summary>

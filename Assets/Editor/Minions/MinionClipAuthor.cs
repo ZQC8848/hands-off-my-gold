@@ -340,8 +340,8 @@ public static class MinionClipAuthor
     // ---------------------------------------------------------------- 普通小偷
 
     static readonly string[] ThiefHats = { "party hat", "hat", "hair", "egg", "pineapple" };
-    // 不用蓝色系：蓝色留给友军
-    static readonly string[] ThiefColors = { "Cream", "Brown", "Green", "Yellow", "Orange", "Red", "Pink", "Grey" };
+    // 不用蓝色系：蓝色留给友军。也不用红色：红色留给炸药手（用户 2026-11-09 定）
+    static readonly string[] ThiefColors = { "Cream", "Brown", "Green", "Yellow", "Orange", "Pink", "Grey" };
 
     /// <summary>
     /// 普通小偷的预制体和 Animator：身体用素材包的默认小人，头上挂 5 顶可选的帽子（进场时随机开一顶或都不开），
@@ -355,7 +355,7 @@ public static class MinionClipAuthor
             t.maxHealth = 20f;
         });
         // 大块头：维京头盔，深色身体，体型 1.4 倍；慢、血厚、一次抱走 3 枚、占两个站位、落车时晃车、有血条、很重
-        BuildThiefLike("Brute", new[] { "viking helmet" }, new[] { "Brown", "Grey", "Red" }, "2", BuildCarryHugPose(), CoinHug, t =>
+        BuildThiefLike("Brute", new[] { "viking helmet" }, new[] { "Brown", "Grey" }, "2", BuildCarryHugPose(), CoinHug, t =>
         {
             t.maxHealth = 60f;
             t.sizeMultiplier = 1.4f;
@@ -581,6 +581,237 @@ public static class MinionClipAuthor
         PrefabUtility.SaveAsPrefabAsset(inst, prefabPath);
         UnityEngine.Object.DestroyImmediate(inst);
         Debug.Log($"[MinionClipAuthor] {name} 已生成：{hats.Count} 顶帽子，{bodies.Count} 种身体颜色。");
+    }
+
+    // ---------------------------------------------------------------- 炸药手
+
+    /// <summary>炸药手举着炸药时右手的位置（角色根坐标）：右肩正上方偏外一点，炸药立在手上。</summary>
+    public static readonly Vector3 BombHold = new Vector3(0.66f, 2.42f, 0.08f);
+    static readonly Vector3 BombElbowHint = new Vector3(1f, -0.3f, -0.15f);
+
+    /// <summary>右手把炸药举过头（覆盖层用，只有右臂的曲线）。</summary>
+    public static AnimationClip BuildHoldBombPose()
+    {
+        Pose P(float t) => new Pose().At(t).Aim("RightShoulder", 1f, 0.3f, 0f).Reach("Right", BombHold, BombElbowHint);
+        return Build("Pose_HoldBomb", new[] { P(0f), P(0.5f) }, RightArmBones, true);
+    }
+
+    /// <summary>
+    /// 投掷（全身，0.62 秒）：从举着的姿势往后一仰蓄力 → 上身前甩、手臂从后上方抡到前上方（0.28 秒出手）→ 随势下压 → 站直。
+    /// 出手时刻要和 <see cref="Bomber.releaseTime"/> 一致。
+    /// </summary>
+    public static AnimationClip BuildThrowBomb()
+    {
+        Pose Arm(Pose p, Vector3 upper, Vector3 fore) =>
+            p.Aim("RightShoulder", 1f, 0.3f, 0f).Aim("RightArm", upper.x, upper.y, upper.z).Aim("RightForeArm", fore.x, fore.y, fore.z).Aim("RightHand", fore.x, fore.y, fore.z);
+        var hold = Lean(ArmsDown(new Pose().At(0f)), -5f).Aim("RightShoulder", 1f, 0.3f, 0f).Reach("Right", BombHold, BombElbowHint);
+        var wind = Arm(Lean(ArmsDown(new Pose().At(0.16f)), -17f), new Vector3(0.35f, 0.75f, -0.55f), new Vector3(0.2f, 0.45f, -0.87f));
+        var release = Arm(Lean(ArmsDown(new Pose().At(0.28f)), 12f), new Vector3(0.25f, 0.72f, 0.64f), new Vector3(0.1f, 0.55f, 0.83f));
+        var follow = Arm(Lean(ArmsDown(new Pose().At(0.40f)), 24f), new Vector3(0.22f, -0.2f, 0.95f), new Vector3(0.05f, -0.55f, 0.83f));
+        var stand = ArmsDown(new Pose().At(0.62f));
+        return Build("ThrowBomb", new[] { hold, wind, release, follow, stand }, AllBones, false);
+    }
+
+    /// <summary>炸药的预制体：Blender 建的模型（Assets/Minions/Models/Bomb.fbx，小人的原始尺寸）加 <see cref="Bomb"/> 组件和一个触发碰撞体。</summary>
+    static GameObject BuildBombPrefab()
+    {
+        const string fbxPath = "Assets/Minions/Models/Bomb.fbx";
+        const string prefabPath = "Assets/Minions/Prefabs/Bomb.prefab";
+        var mat = AssetDatabase.LoadAssetAtPath<Material>("Assets/Minions/Models/MinionPropsPalette.mat");
+        var mi = (ModelImporter)AssetImporter.GetAtPath(fbxPath);
+        mi.bakeAxisConversion = true;
+        mi.importAnimation = false;
+        mi.importCameras = false;
+        mi.importLights = false;
+        mi.AddRemap(new AssetImporter.SourceAssetIdentifier(typeof(Material), "MinionPropsPalette"), mat);
+        mi.SaveAndReimport();
+
+        var root = new GameObject("Bomb");
+        var model = (GameObject)PrefabUtility.InstantiatePrefab(AssetDatabase.LoadAssetAtPath<GameObject>(fbxPath), root.transform);
+        model.name = "BombModel";
+        GameObject spark = null;
+        var bounds = new Bounds();
+        bool any = false;
+        foreach (var r in root.GetComponentsInChildren<Renderer>())
+        {
+            r.sharedMaterial = mat;
+            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            if (r.name == "Spark")
+                spark = r.gameObject;
+            else if (!any) { bounds = r.bounds; any = true; }
+            else bounds.Encapsulate(r.bounds);
+        }
+        // 触发碰撞体：比模型大一圈，法术好打中；不挡金币也不挡别的东西
+        var col = root.AddComponent<SphereCollider>();
+        col.isTrigger = true;
+        col.radius = 0.5f;
+        var bomb = root.AddComponent<Bomb>();
+        bomb.spark = spark;
+        var prefab = PrefabUtility.SaveAsPrefabAsset(root, prefabPath);
+        UnityEngine.Object.DestroyImmediate(root);
+        Debug.Log($"[MinionClipAuthor] 炸药预制体已生成：模型包围盒 {bounds.size}，中心 {bounds.center}，火花 {(spark != null ? "有" : "没找到")}。");
+        return prefab;
+    }
+
+    /// <summary>安全帽的帽檐在小人根坐标里的高度。</summary>
+    public const float HelmetY = 2.16f;
+
+    /// <summary>
+    /// 把一件 Blender 建的装备（小人的原始尺寸）挂到骨骼下。at 是模型原点在角色根坐标里的位置。
+    /// 模型里名叫 frontMarker 的子物体在正面：导进来后如果它跑到了背面，就把整件装备转 180°。
+    /// </summary>
+    /// <summary>装备模型的导入设置。要在实例化角色之前做：重新导入资源会让场景里还没存成预制体的临时物体失效。</summary>
+    static void ImportGear(string fbxPath, Material mat)
+    {
+        var mi = (ModelImporter)AssetImporter.GetAtPath(fbxPath);
+        mi.bakeAxisConversion = true;
+        mi.importAnimation = false;
+        mi.importCameras = false;
+        mi.importLights = false;
+        mi.AddRemap(new AssetImporter.SourceAssetIdentifier(typeof(Material), "MinionPropsPalette"), mat);
+        mi.SaveAndReimport();
+    }
+
+    static void AttachGear(Transform root, Transform bone, string fbxPath, string name, Vector3 at, string frontMarker, Material mat)
+    {
+        var holder = new GameObject(name).transform;
+        holder.SetParent(bone, false);
+        holder.position = root.TransformPoint(at);
+        holder.rotation = root.rotation;
+        Vector3 ls = holder.lossyScale;
+        holder.localScale = new Vector3(1f / ls.x, 1f / ls.y, 1f / ls.z);
+        var model = (GameObject)PrefabUtility.InstantiatePrefab(AssetDatabase.LoadAssetAtPath<GameObject>(fbxPath), holder);
+        foreach (var r in holder.GetComponentsInChildren<Renderer>())
+        {
+            r.sharedMaterial = mat;
+            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            if (r.name == frontMarker && root.InverseTransformPoint(r.bounds.center).z < 0f)
+                holder.rotation = root.rotation * Quaternion.Euler(0f, 180f, 0f);
+        }
+    }
+
+    /// <summary>
+    /// 炸药手的预制体和 Animator：红色身体、矿工安全帽、斜挎弹带，右手举着炸药（炸药是运行时单独的物体，跟着右手下面的 BombAnchor 走）；
+    /// 基础层多一个 Throw 状态，第二层 Carry 是"单手举过头"的覆盖层。
+    /// </summary>
+    [MenuItem("Tools/Minions/Build Bomber")]
+    public static void BuildBomber()
+    {
+        var hold = BuildHoldBombPose();
+        var toss = BuildThrowBomb();
+        var bombPrefab = BuildBombPrefab();
+        // 所有要重新导入资源的步骤都放在实例化角色之前
+        var propMat = AssetDatabase.LoadAssetAtPath<Material>("Assets/Minions/Models/MinionPropsPalette.mat");
+        ImportGear("Assets/Minions/Models/MinerHelmet.fbx", propMat);
+        ImportGear("Assets/Minions/Models/Bandolier.fbx", propMat);
+        const string ctrlPath = "Assets/Minions/Animations/Bomber.controller";
+        AssetDatabase.DeleteAsset(ctrlPath);
+        var ctrl = AnimatorController.CreateAnimatorControllerAtPath(ctrlPath);
+        var sm = ctrl.layers[0].stateMachine;
+        void Add(string state, AnimationClip clip) => sm.AddState(state).motion = clip;
+        Add("Idle", AssetDatabase.LoadAssetAtPath<AnimationClip>(PackAnims + "Idle.anim"));
+        Add("Run", AssetDatabase.LoadAssetAtPath<AnimationClip>(PackAnims + "running default.anim"));
+        Add("Jump", AssetDatabase.LoadAssetAtPath<AnimationClip>(PackAnims + "Jump.anim"));
+        Add("Fall", AssetDatabase.LoadAssetAtPath<AnimationClip>(PackAnims + "fall.anim"));
+        Add("Dizzy", AssetDatabase.LoadAssetAtPath<AnimationClip>(MixamoClipBuilder.OutDir + "/DizzyIdle.anim"));
+        Add("Throw", toss);
+        Add("PickUp", BuildPickUp());
+        var layer = new AnimatorControllerLayer
+        {
+            name = "Carry",
+            defaultWeight = 0f,
+            blendingMode = AnimatorLayerBlendingMode.Override,
+            stateMachine = new AnimatorStateMachine { name = "Carry", hideFlags = HideFlags.HideInHierarchy },
+        };
+        AssetDatabase.AddObjectToAsset(layer.stateMachine, ctrl);
+        layer.stateMachine.AddState("HoldBomb").motion = hold;
+        ctrl.AddLayer(layer);
+        // 第三层：扔完炸药去捡金币时，双手把金币举过头（和普通小偷同一个姿势）
+        var coinLayer = new AnimatorControllerLayer
+        {
+            name = "CarryCoin",
+            defaultWeight = 0f,
+            blendingMode = AnimatorLayerBlendingMode.Override,
+            stateMachine = new AnimatorStateMachine { name = "CarryCoin", hideFlags = HideFlags.HideInHierarchy },
+        };
+        AssetDatabase.AddObjectToAsset(coinLayer.stateMachine, ctrl);
+        coinLayer.stateMachine.AddState("CarryOverhead").motion = BuildCarryOverheadPose();
+        ctrl.AddLayer(coinLayer);
+        EditorUtility.SetDirty(ctrl);
+        AssetDatabase.SaveAssets();
+
+        const string packPrefabs = "Assets/Pack_PartyCharacters/Prefabs/PrefabsInAsset/";
+        var inst = (GameObject)PrefabUtility.InstantiatePrefab(AssetDatabase.LoadAssetAtPath<GameObject>(packPrefabs + "character default.prefab"));
+        inst.name = "Bomber";
+        inst.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+        Transform hand = null, fore = null, holder = null, spine2 = null;
+        foreach (var t in inst.GetComponentsInChildren<Transform>(true))
+        {
+            if (t.name == "Spine2") spine2 = t;
+            if (t.name == "RightHand") hand = t;
+            if (t.name == "RightForeArm") fore = t;
+            if (t.name == "customize_objects") holder = t;
+        }
+        // 装备：矿工安全帽戴在头上（跟着 Head 骨骼），弹带斜挎在身上（跟着 Spine1，身体弯的时候会有一点穿插）
+        Transform head = null, spine1 = null;
+        foreach (var t in inst.GetComponentsInChildren<Transform>(true))
+        {
+            if (t.name == "Head") head = t;
+            if (t.name == "Spine1") spine1 = t;
+        }
+        AttachGear(inst.transform, head, "Assets/Minions/Models/MinerHelmet.fbx", "Helmet", new Vector3(0f, HelmetY, 0f), "Lamp", propMat);
+        AttachGear(inst.transform, spine1, "Assets/Minions/Models/Bandolier.fbx", "Bandolier", Vector3.zero, "Sticks", propMat);
+        // 炸药的挂点：顺着前臂的方向再往外 0.3（举起来时就是手的正上方），炸药的中心放在这里
+        var anchor = new GameObject("BombAnchor").transform;
+        anchor.SetParent(hand, false);
+        anchor.position = hand.position + (hand.position - fore.position).normalized * 0.3f;
+
+        inst.GetComponent<Animator>().runtimeAnimatorController = ctrl;
+        var face = inst.AddComponent<MinionFace>();
+        face.faces = AssetDatabase.LoadAssetAtPath<MinionFaceSet>(MinionFaceBuilder.SetPath);
+        face.startExpression = MinionExpression.EvilGrin;
+        var bomber = inst.AddComponent<Bomber>();
+        bomber.bombPrefab = bombPrefab;
+        bomber.bombAnchor = anchor;
+        const string lineMatPath = "Assets/Minions/Models/BombWarningLine.mat";
+        var lineMat = AssetDatabase.LoadAssetAtPath<Material>(lineMatPath);
+        if (lineMat == null)
+        {
+            lineMat = new Material(AssetDatabase.LoadAssetAtPath<Shader>("Assets/Minions/Shaders/WarningLine.shader")) { name = "BombWarningLine" };
+            AssetDatabase.CreateAsset(lineMat, lineMatPath);
+        }
+        bomber.lineMaterial = lineMat;
+        var coinAnchor = new GameObject("CoinAnchor").transform;
+        coinAnchor.SetParent(spine2, false);
+        coinAnchor.position = inst.transform.TransformPoint(CoinCarry);
+        coinAnchor.rotation = inst.transform.rotation;
+        bomber.coinAnchor = coinAnchor;
+        bomber.maxHealth = 20f;
+        bomber.speed = 1f;
+        bomber.runAnimSpeed = 1.3f;
+        var data = new SerializedObject(AssetDatabase.LoadMainAssetAtPath("Assets/Pack_PartyCharacters/Resources/Scripts/CharacterData.asset"));
+        var bm = data.FindProperty("bodyMaterials");
+        var bodies = new List<Material>();
+        for (int i = 0; i < bm.arraySize; i++)
+        {
+            var m = (Material)bm.GetArrayElementAtIndex(i).objectReferenceValue;
+            // 红色的身体（用户 2026-11-09 定）：红色只给炸药手用。只用最正的那一种红（Red 1），浅红和暗红都不用
+            if (m != null && m.name == "Red 1")
+                bodies.Add(m);
+        }
+        bomber.bodyMaterials = bodies.ToArray();
+        // 预制体里默认的身体颜色也换成红的（运行时进场还会再随机一次深浅）
+        foreach (var smr in inst.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+            if (smr.bones.Length > 0 && bodies.Count > 0)
+            {
+                var mats = smr.sharedMaterials;
+                mats[0] = bodies[0];
+                smr.sharedMaterials = mats;
+                break;
+            }
+        PrefabUtility.SaveAsPrefabAsset(inst, "Assets/Minions/Prefabs/Bomber.prefab");
+        UnityEngine.Object.DestroyImmediate(inst);
+        Debug.Log($"[MinionClipAuthor] Bomber 已生成：{bodies.Count} 种身体颜色。");
     }
 
     // ---------------------------------------------------------------- 拾荒者的 Animator

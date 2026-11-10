@@ -31,7 +31,7 @@ Transform:
   m_Children: []
   m_Father: {fileID: 9010323437389185320}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!1 &8280304309874551293
+--- !u!1 &8979309825554769126
 GameObject:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -39,9 +39,9 @@ GameObject:
   m_PrefabAsset: {fileID: 0}
   serializedVersion: 6
   m_Component:
-  - component: {fileID: 1836653868159156035}
-  - component: {fileID: 8379233283640586675}
-  - component: {fileID: 3485198831511788464}
+  - component: {fileID: 3566496529935954969}
+  - component: {fileID: 4335967099239914157}
+  - component: {fileID: 6282088605588426381}
   m_Layer: 0
   m_Name: viking helmet
   m_TagString: Untagged
@@ -49,13 +49,13 @@ GameObject:
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
   m_IsActive: 0
---- !u!4 &1836653868159156035
+--- !u!4 &3566496529935954969
 Transform:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 8280304309874551293}
+  m_GameObject: {fileID: 8979309825554769126}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
   m_LocalPosition: {x: 0, y: 0.273, z: 0}
@@ -64,21 +64,21 @@ Transform:
   m_Children: []
   m_Father: {fileID: 3080310860204968579}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!33 &8379233283640586675
+--- !u!33 &4335967099239914157
 MeshFilter:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 8280304309874551293}
+  m_GameObject: {fileID: 8979309825554769126}
   m_Mesh: {fileID: -5232347102795722082, guid: 3ca4b33d6f78d8c4ca25fe7bf414829d, type: 3}
---- !u!137 &3485198831511788464
+--- !u!137 &6282088605588426381
 SkinnedMeshRenderer:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 8280304309874551293}
+  m_GameObject: {fileID: 8979309825554769126}
   m_Enabled: 1
   m_CastShadows: 1
   m_ReceiveShadows: 1
@@ -197,7 +197,7 @@ PrefabInstance:
       addedObject: {fileID: 4949323365151806744}
     - targetCorrespondingSourceObject: {fileID: 9025151698274241918, guid: 71223130e0a7e6342a89224a94b9b6b6, type: 3}
       insertIndex: -1
-      addedObject: {fileID: 1836653868159156035}
+      addedObject: {fileID: 3566496529935954969}
     m_AddedComponents:
     - targetCorrespondingSourceObject: {fileID: 8142998863013520355, guid: 71223130e0a7e6342a89224a94b9b6b6, type: 3}
       insertIndex: -1
@@ -269,10 +269,9 @@ MonoBehaviour:
   noHatChance: 0
   bodyMaterials:
   - {fileID: 2100000, guid: bf53d9a23ec78a54188d08a48e9a5017, type: 2}
-  - {fileID: 2100000, guid: acb508fb852e254428c5bca6ce3e7c59, type: 2}
   - {fileID: 2100000, guid: a21cbef944299cc468b3aee167d1df1d, type: 2}
   hats:
-  - {fileID: 8280304309874551293}
+  - {fileID: 8979309825554769126}
   coinAnchor: {fileID: 4949323365151806744}
   shoes: []
   barefootApproachSpeed: 0.9
