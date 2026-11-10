@@ -457,16 +457,27 @@ public class MinionNavGrid
         return best;
     }
 
-    /// <summary>同一层（地面或某个桌面）里两点之间直线能不能走。</summary>
+    /// <summary>
+    /// 同一层（地面或某个桌面）里两点之间直线能不能走。
+    /// 判得偏严：每隔四分之一格取一个点，点的左右前后各偏一点也要能走，这样擦着格子角过去的直线算不通。
+    /// （以前每半格只取一个点，擦着火车占的格子的角的直线会被当成能走；小人走到那个角上时
+    /// <see cref="Minion"/> 的逐步检查又说被火车挡住，重新规划出来还是同一条路，火车不动它就一直卡着。）
+    /// </summary>
     bool LineClear(Vector2 a, Vector2 b, bool table, float h)
     {
         float len = Vector2.Distance(a, b);
-        int steps = Mathf.Max(1, Mathf.CeilToInt(len / (cell * 0.5f)));
+        int steps = Mathf.Max(1, Mathf.CeilToInt(len / (cell * 0.25f)));
+        float pad = cell * 0.2f;
         for (int s = 0; s <= steps; s++)
         {
-            int k = IndexOf(Vector2.Lerp(a, b, s / (float)steps));
-            if (k < 0 || (table ? !(tableWalkable[k] && Mathf.Abs(tableHeight[k] - h) < 0.08f) : !FloorOk(k)))
-                return false;
+            Vector2 p = Vector2.Lerp(a, b, s / (float)steps);
+            for (int o = 0; o < 5; o++)
+            {
+                Vector2 q = o == 0 ? p : o == 1 ? p + new Vector2(pad, 0f) : o == 2 ? p - new Vector2(pad, 0f) : o == 3 ? p + new Vector2(0f, pad) : p - new Vector2(0f, pad);
+                int k = IndexOf(q);
+                if (k < 0 || (table ? !(tableWalkable[k] && Mathf.Abs(tableHeight[k] - h) < 0.08f) : !FloorOk(k)))
+                    return false;
+            }
         }
         return true;
     }
@@ -547,6 +558,23 @@ public class MinionNavGrid
             int a = 0;
             if (at > 0)
                 path.Add(new Vector3(_run[0].x, h, _run[0].y));
+            else if (!table && fromHeight < 0.03f && _run.Count > 1)
+            {
+                // 第一段是从小人实际站的位置出发的，不是从格子中心：按实际位置去拉直。
+                // 实际位置直接走不到下一个路点（中间擦到不能走的格子）时，先走到自己那一格的中心。
+                Vector2 center = _run[0];
+                int fk = IndexOf(from);
+                if (fk >= 0 && FloorOk(fk))
+                {
+                    _run[0] = from;
+                    if (!LineClear(from, _run[1], false, h))
+                    {
+                        _run[0] = center;
+                        if ((center - from).sqrMagnitude > 1e-6f)
+                            path.Add(new Vector3(center.x, h, center.y));
+                    }
+                }
+            }
             while (a < _run.Count - 1)
             {
                 int next = a + 1;
