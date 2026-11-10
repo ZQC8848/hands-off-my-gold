@@ -386,24 +386,50 @@ public class CoinPileGenerator : ProceduralMesh
         RefreshFlags();
     }
 
-    /// <summary>每枚金币：上面有没有压着别的（free），是不是被完全埋住（covered）。</summary>
+    /// <summary>
+    /// 每枚金币：上面有没有压着别的（free），是不是被完全埋住（covered）。
+    /// free 只看别的金币有没有压在它上面：按它自己倾斜的平面量高度，车斗的斜壁不算。
+    /// （以前拿水平面去量，靠着斜壁的和歪得厉害的金币永远算"被压着"，车里剩下的全是这种时，
+    /// 小人跳上车一枚都拿不到，下车再上车，一直循环。）
+    /// </summary>
     void RefreshFlags()
     {
         float r = coinRadius * 0.5f;
+        int highest = -1;
+        bool anyFree = false;
         for (int i = 0; i < _coins.Count; i++)
         {
             var c = _coins[i];
-            float top = c.position.y + coinThickness * (looseness - 0.5f);
+            Vector3 n = c.rotation * Vector3.up;
+            float pad = coinThickness * (looseness - 0.5f);
+            float top = c.position.y + pad;
             float above = 0f, minAbove = float.MaxValue;
             foreach (var o in new[] { Vector2.zero, new Vector2(r, 0), new Vector2(-r, 0), new Vector2(0, r), new Vector2(0, -r) })
             {
-                float h = H(c.position.x + o.x, c.position.z + o.y) - top;
-                above = Mathf.Max(above, h);
-                minAbove = Mathf.Min(minAbove, h);
+                float x = c.position.x + o.x, z = c.position.z + o.y;
+                float field = H(x, z);
+                minAbove = Mathf.Min(minAbove, field - top);
+                int ci = Mathf.Clamp(Mathf.RoundToInt((x + _half.x) / Cell), 0, _nx - 1);
+                int cj = Mathf.Clamp(Mathf.RoundToInt((z + _half.y) / Cell), 0, _nz - 1);
+                if (field <= _base[cj * _nx + ci] + 1e-5f)
+                    continue;   // 这里只有车斗的壁，没有金币
+                // 这枚金币自己的上表面在这一点的高度（它是斜的）
+                float own = top - (n.x * o.x + n.z * o.y) / Mathf.Max(n.y, 0.3f);
+                above = Mathf.Max(above, field - own);
             }
             c.free = above < coinThickness * 0.6f;
             c.covered = minAbove > coinThickness * 1.5f;
             _coins[i] = c;
+            anyFree |= c.free;
+            if (highest < 0 || c.position.y > _coins[highest].position.y)
+                highest = i;
+        }
+        // 保底：互相压着边、一枚都不算 free 时，最高的那一枚可以拿
+        if (!anyFree && highest >= 0)
+        {
+            var c = _coins[highest];
+            c.free = true;
+            _coins[highest] = c;
         }
     }
 

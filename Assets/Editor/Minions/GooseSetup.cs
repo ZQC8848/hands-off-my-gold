@@ -2,7 +2,7 @@ using UnityEditor;
 using UnityEngine;
 
 /// <summary>
-/// 笨鹅的预制体：Blender 整理过的模型（Assets/Minions/Models/Goose.fbx，Tripo 生成，单位是米）加 <see cref="Goose"/> 组件。
+/// 笨鹅的预制体：Blender 里手工建的低模（Assets/Minions/Models/Goose.fbx，单位是米，每个部件都是封闭的）加 <see cref="Goose"/> 组件。
 /// 结构：Goose（组件、触发碰撞体）→ Model（飞的时候往前倾）→ 模型（身体 + 左右翅膀）和 FeetAnchor（两只脚中间，乘客抓的地方）。
 /// </summary>
 public static class GooseSetup
@@ -19,7 +19,7 @@ public static class GooseSetup
         mi.importAnimation = false;
         mi.importCameras = false;
         mi.importLights = false;
-        // 鹅是圆滚滚的有机形体：法线按 80° 重新算成平滑的（Blender 导出的是每个面独立的硬边，减面后的小三角会显得很碎）
+        // 鹅是圆滚滚的有机形体：法线按 80° 重新算成平滑的（Blender 导出的是每个面独立的硬边）
         mi.importNormals = ModelImporterNormals.Calculate;
         mi.normalCalculationMode = ModelImporterNormalCalculationMode.AreaAndAngleWeighted;
         mi.normalSmoothingAngle = 80f;
@@ -93,11 +93,14 @@ public static class GooseSetup
             (wingL, wingR) = (wingR, wingL);
         goose.wingLeft = wingL;
         goose.wingRight = wingR;
-        // 扇翅膀绕鹅的前后方向转（换算到翅膀自己的局部坐标）
+        // 翅膀是一片朝前的板（板面的法线是鹅的前后方向）。扇的时候要沿板面的法线拍，
+        // 所以转轴是板面里垂直于翼展的那个方向，也就是鹅站着时的上下方向（换算到翅膀自己的局部坐标）。
+        // 以前绕前后方向转，翅膀是在自己的平面里上下划，像切东西，不像扇。
         if (wingL != null)
-            goose.wingAxis = wingL.InverseTransformDirection(Vector3.forward);
+            goose.wingAxis = wingL.InverseTransformDirection(Vector3.up);
+        bool hasWings = wingL != null && wingR != null;   // 下面销毁之后再判就永远是"缺"了
         PrefabUtility.SaveAsPrefabAsset(root, PrefabPath);
         Object.DestroyImmediate(root);
-        Debug.Log($"[GooseSetup] 笨鹅预制体已生成：包围盒 {bounds.size}，嘴 {beak}，脚 {feet}，翅膀 {(wingL != null && wingR != null ? "有" : "缺")}");
+        Debug.Log($"[GooseSetup] 笨鹅预制体已生成：包围盒 {bounds.size}，嘴 {beak}，脚 {feet}，翅膀 {(hasWings ? "有" : "缺")}");
     }
 }

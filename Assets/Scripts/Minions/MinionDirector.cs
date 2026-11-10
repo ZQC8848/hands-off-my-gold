@@ -46,8 +46,10 @@ public class MinionDirector : MonoBehaviour
 
     [Header("笨鹅")]
     public GameObject goosePrefab;
-    [Tooltip("第一个装金币站倒金币后过多久来第一只，以及上一只离场（或被打下来）后隔多久再来（秒）。同时只有一只。")]
-    public float gooseDelay = 8f, gooseInterval = 16f;
+    [Tooltip("第一个装金币站倒金币后过多久来第一只，以及之后每隔多久再来一只（秒）。")]
+    public float gooseDelay = 8f, gooseInterval = 6f;
+    [Tooltip("场上同时最多几只鹅（满了就等有鹅离场或被打下来）。")]
+    public int maxGeese = 3;
     [Tooltip("鹅相对模型原始尺寸的缩放。")]
     public float gooseScale = 1f;
 
@@ -346,15 +348,13 @@ public class MinionDirector : MonoBehaviour
                     Spawn(sprinterPrefab, "Sprinter");
             }
         }
-        // 笨鹅：第一个装金币站之后才有，同时只有一只
+        // 笨鹅：第一个装金币站之后才有，场上最多 maxGeese 只，每隔 gooseInterval 秒补一只
         if (goosePrefab != null && _gooseUnlocked)
         {
-            if (Goose.Live.Count > 0)
-                _gooseWait = gooseInterval;
-            else
+            if (_gooseWait < 0f)
+                _gooseWait = gooseDelay;
+            if (Goose.Live.Count < maxGeese)
             {
-                if (_gooseWait < 0f)
-                    _gooseWait = gooseDelay;
                 _gooseWait -= Time.deltaTime;
                 if (_gooseWait <= 0f)
                 {

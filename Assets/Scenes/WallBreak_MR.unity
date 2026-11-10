@@ -12093,7 +12093,7 @@ MonoBehaviour:
   bomberInterval: 20
   goosePrefab: {fileID: 969796969621882628, guid: 6b2787929a0aa47d7bf60aa0302db094, type: 3}
   gooseDelay: 8
-  gooseInterval: 16
+  gooseInterval: 6
   gooseScale: 1
   seats:
   - {x: 0, y: -0.6}
