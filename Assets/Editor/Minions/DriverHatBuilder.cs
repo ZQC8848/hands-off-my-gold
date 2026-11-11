@@ -149,8 +149,47 @@ public static class DriverHatBuilder
             mats[1] = calm.face;
         body.sharedMaterials = mats;
         driver.name = "Driver";
+
+        // 动作：只有待机、高兴、难过三个状态的控制器
+        var anim = driver.GetComponent<Animator>();
+        if (anim != null)
+        {
+            anim.runtimeAnimatorController = DriverController();
+            anim.applyRootMotion = false;
+        }
+        // 表情
+        var face = driver.GetComponent<MinionFace>();
+        if (face == null) face = driver.AddComponent<MinionFace>();
+        face.faces = faces;
+        face.body = body;
+        face.faceSlot = 1;
+        face.startExpression = MinionExpression.Calm;
+        // 对局面的反应、透视描边
+        if (driver.GetComponent<TrainDriver>() == null) driver.AddComponent<TrainDriver>();
+        var outline = driver.GetComponent<MinionOutline>();
+        if (outline == null) outline = driver.AddComponent<MinionOutline>();
+        outline.outlineShader = Shader.Find("CallMeMerlin/WandOutline");
         EditorUtility.SetDirty(driver);
         return true;
+    }
+
+    static RuntimeAnimatorController DriverController()
+    {
+        const string path = "Assets/Minions/Animations/Driver.controller";
+        var ctrl = AssetDatabase.LoadAssetAtPath<UnityEditor.Animations.AnimatorController>(path);
+        if (ctrl != null)
+            return ctrl;
+        ctrl = UnityEditor.Animations.AnimatorController.CreateAnimatorControllerAtPath(path);
+        var sm = ctrl.layers[0].stateMachine;
+        foreach (string name in new[] { "Idle", "Win", "Lose" })
+        {
+            var clip = AssetDatabase.LoadAssetAtPath<AnimationClip>($"Assets/Pack_PartyCharacters/Animations/{name}.anim");
+            var state = sm.AddState(name);
+            state.motion = clip;
+            if (name == "Idle") sm.defaultState = state;
+        }
+        AssetDatabase.SaveAssets();
+        return ctrl;
     }
 
     [MenuItem("CallMeMerlin/Dress Train Driver")]

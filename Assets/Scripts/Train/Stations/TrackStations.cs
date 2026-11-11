@@ -257,12 +257,19 @@ public class TrackStations : MonoBehaviour
     void OnFinished()
     {
         Debug.Log($"[TrackStations] 到达终点：车里 {Loaded} 枚，撒出 {Lost} 枚");
+        Finished?.Invoke();
         if (loop)
             Invoke(nameof(RestartRun), finishHold);
     }
 
     /// <summary>火车停进一个装金币站、开始倒金币时。</summary>
     public event System.Action StationPoured;
+
+    /// <summary>火车到了终点（这一局成功）。</summary>
+    public event System.Action Finished;
+
+    /// <summary>车上的金币被偷光（这一局失败）。</summary>
+    public event System.Action Failed;
 
     /// <summary>重新开局时（到终点后循环，或者失败后）。</summary>
     public event System.Action RunRestarted;
@@ -271,6 +278,7 @@ public class TrackStations : MonoBehaviour
     public void FailRun()
     {
         Debug.Log($"[TrackStations] 金币被偷光，失败。撒出 {Lost} 枚");
+        Failed?.Invoke();
         CancelInvoke(nameof(RestartRun));
         Invoke(nameof(RestartRun), finishHold);
     }

@@ -876,10 +876,18 @@
 
 用户定的方向：司机只是"活的摆设"，不参与玩法，没有播报、没有声音。
 
-- **反应**（只用现有的表情和动作）：平时平静微笑；小偷跳上车时惊讶回头；金币被偷走难过，快被偷光时流泪；进站装金币大笑；到终点庆祝。还没做。
+- **反应（已做，`Assets/Scripts/Train/TrainDriver.cs`）**：只用现有的表情和素材包的 Idle、Win、Lose 三个动作（`Assets/Minions/Animations/Driver.controller`）。
+  - 平时：平静微笑，每 9 到 16 秒回头看一眼金币（整个身体绕竖轴转 150°，1.2 秒后转回来）。
+  - 小偷跳上车：惊讶 0.9 秒，回头看着，直到车上没有小偷。
+  - 金币被偷走：难过 3 秒，回头看 1 秒；车上不多于 3 枚（而且被偷过）时流泪。
+  - 车上或刚下车的小偷被打倒（2 秒内）：眨眼 0.9 秒。
+  - 进站装金币：大笑 2.6 秒，播 Win。
+  - 到终点：大笑，一直播 Win；金币被偷光：流泪，一直播 Lose；重新开局时恢复。为此 `TrackStations` 加了 `Finished` 和 `Failed` 两个事件。
+  - 验证（编辑器）：进站、失败、重开、到终点四种是手动触发的；回头、小偷上车时惊讶回头、被偷后难过是在实际跑的一局里看到的。眨眼和"快被偷光时流泪"没有实际触发过。Win 动作里帽顶最高到 0.555，没有碰到 0.560 的顶棚。
 - **外形**：和商店里能招募的盟友同一套视觉语言，色系偏蓝。基础小人用普通小偷的模型（`Thief.prefab`），身体用比盟友深一档的海军蓝（约 #214A9E）；白色的大檐帽（列车长帽：白色帽顶，海军蓝的帽墙和帽檐，**金色**的编绳和圆徽章。用户 2026-11-11 定回金色；概念图 v2 上是浅青色，那是我当时为了避开金币的颜色改的），没有领巾和护目镜（用户 2026-11-11 给了帽子的参考图，要求帽子改成白色、不要领巾；第一版是蓝白条纹工程师帽加白领巾，已弃用）。帽子上的金色是用户指定的例外，别处仍然不用金色（和金币撞色）和红色（炸药）。帽子现有素材里没有，要新做。
 - **帽子和打扮（已做）**：`Assets/Editor/Minions/DriverHatBuilder.cs`。菜单 CallMeMerlin/Build Driver Hat 程序生成大檐帽的网格（约 1250 个三角形，一个子网格）、一张调色板贴图 `DriverHatPalette.png`（32 × 8 像素，一格一种颜色：白、海军蓝、金，点采样）、一个材质 `M_DriverHat` 和预制体 `Assets/Minions/Prefabs/DriverHat.prefab`；菜单 CallMeMerlin/Dress Train Driver 把场景里火车头上的司机打扮好（身体换成海军蓝的 `M_Driver_Body`，表情换成平静微笑，原来的帽子关掉，戴上大檐帽）。帽子的坐标系和素材包里别的帽子一样（挂在 `customize_objects` 下，`localPosition (0, 0.273, 0)`）；帽墙下沿在 0.36，脸最高到 0.20，不挡脸。`TrainLab`、`RoomTrackLab`、`WallBreak_MR` 三个场景的司机都已经换好。帽顶离驾驶室顶棚 1.3 cm。截图：`Docs/art-pipeline/driver-hat-editor-front.png`、`driver-hat-editor-side.png`。
-- **描边**：透视描边，和法杖描边同一种做法、颜色不同（待定，倾向亮青色）。没有脚下光圈。还没做。
+- **描边（已做，`Assets/Scripts/Minions/MinionOutline.cs`）**：和法杖用同一个 shader（`CallMeMerlin/WandOutline`）、同一种做法：每个正在显示的网格复制两份，一份只写模板，一份沿法线往外推、只画在模板之外，都不做深度测试。蒙皮的身体两份共用原来的骨骼。颜色是亮青色 (0.35, 0.85, 1)，宽度 4 毫米（法杖是 6 毫米）。组件是通用的，带 `SetColor`、`SetVisible`，以后友军也用它。没有脚下光圈。截图：`Docs/art-pipeline/driver-outline-editor-side.jpg`、`driver-outline-editor-occluded.jpg`。
+  - 已知的小问题：司机和法杖共用模板的同一位，两者在屏幕上重叠时，一方的描边在另一方的轮廓内会被切掉。
 - **概念图**：`Docs/art-pipeline/driver-concept-v2.png`（当前版本；`driver-concept.png` 是弃用的第一版），用 Codex 生成，参考图是海军蓝的基础小人正面和侧面渲染图加平静表情的贴图。概念图里不含描边。
 
 ## 11. 铁轨美术（自制低多边形）
