@@ -68,6 +68,7 @@ public static class DesertTownBuilder
         Sky(arena);
         string spawns = Spawns(streets);
         string baked = Bake(portal);
+        portal.AlignToSnapshot(); // 场景视图里和快照房间的线框对上（运行时还会按真实房间重新摆）
 
         EditorSceneManager.MarkSceneDirty(arena.gameObject.scene);
         return $"摆放：{_source.GetComponentsInChildren<Renderer>(true).Length + 1} 个渲染器，{_tris} 个三角形\n{spawns}\n{baked}";
@@ -608,7 +609,7 @@ public static class DesertTownBuilder
     // ───────── 烘焙：删看不到的面，按材质合并 ─────────
 
     // 玩家眼睛可能在的范围（ArenaRoot 局部坐标）：比支持的最大房间还大一圈的圆柱。
-    const float ViewRadius = 7f, ViewTop = 3.2f;
+    const float ViewRadius = 8.5f, ViewTop = 3.2f; // 半径要大于房间的最小外接圆半径（测试房间 7.3 m），ArenaPortal 在房间超出时会报警告
     const int Sectors = 4; // 合并后的网格按方位分成几块，这样背后的那几块能被视锥剔除
     const string BakedPath = MatDir + "/TownBaked.asset";
     static readonly HashSet<string> CullGroups = new HashSet<string> { "InnerRing", "OuterRing", "Scatter", "Dunes", "Cliffs" };
@@ -731,6 +732,14 @@ public static class DesertTownBuilder
         n /= len;
         float best = ViewRadius * Mathf.Sqrt(n.x * n.x + n.z * n.z) + Mathf.Max(n.y * GroundY, n.y * ViewTop) - Vector3.Dot(n, a);
         return best > 0.001f;
+    }
+
+    [MenuItem("CallMeMerlin/Desert Town 对准快照房间（预览）")]
+    static void AlignPreview()
+    {
+        var portal = Object.FindFirstObjectByType<ArenaPortal>(FindObjectsInactive.Include);
+        if (portal != null && portal.AlignToSnapshot())
+            EditorSceneManager.MarkSceneDirty(portal.gameObject.scene);
     }
 
     [MenuItem("CallMeMerlin/Desert Town 显示原件（看布局用）")]

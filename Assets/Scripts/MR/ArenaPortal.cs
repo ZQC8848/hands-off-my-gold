@@ -2,7 +2,7 @@ using UnityEngine;
 
 /// <summary>
 /// 把 DemoXRHands 的竞技场（NewLevel）和天空球摆在真实房间周围，只从墙和天花板的洞里露出来。
-/// 竞技场原点（DemoXRHands 里玩家站的位置）对准房间地板中心，原点周围约 14 m 半径是空地，房间放在里面。
+/// 竞技场原点（DemoXRHands 里玩家站的位置）对准房间的最小外接圆圆心，原点周围约 14 m 半径是空地，房间放在里面。
 ///
 /// 竞技场在 Arena 层上，URP 渲染器的常规绘制排除了这一层，再由两个 Render Objects（ArenaOpaque、
 /// ArenaTransparent）只在 stencil = 1 的地方画它。BreakableWall 背面的洞口遮罩写 stencil，完好碎块写深度挡住它，
@@ -22,6 +22,9 @@ public class ArenaPortal : MonoBehaviour
 
     [Tooltip("这些节点下面的渲染器不参与\"房间范围内隐藏\"。合并过的网格包围盒很大，会盖到房间上，但里面的东西其实都在房间外。")]
     public Transform[] neverHide;
+
+    [Tooltip("小镇烘焙时假设玩家的眼睛离房间中心不超过这么远（米，DesertTownBuilder.ViewRadius），更远的地方可能看到被删掉的面。房间比这大就报警告。")]
+    public float bakedViewRadius = 8.5f;
 
     int _layer;
     bool _placed;
@@ -48,10 +51,31 @@ public class ArenaPortal : MonoBehaviour
         // 按房间最长的墙对齐，这样每次启动竞技场的朝向都一样（tracking 原点每次不同）。
         var yaw = Quaternion.LookRotation(room.LongestWallAlong, Vector3.up);
         arenaRoot.transform.rotation = yaw;
-        arenaRoot.transform.position = room.FloorCenter - yaw * arenaCenter;
+        // 对准能包住整个房间的最小圆的圆心：小镇是圆的，这样四周离墙最匀。
+        // （FloorCenter 是地板顶点的平均值，墙角多的一侧会把它拉偏，测试房间里偏了 1 米多。）
+        arenaRoot.transform.position = room.EnclosingCenter - yaw * arenaCenter;
         _placed = true;
         _room = room;
+        if (room.EnclosingRadius > bakedViewRadius)
+            Debug.LogWarning($"[ArenaPortal] 房间半径 {room.EnclosingRadius:F2} m 超过了小镇烘焙时假设的 {bakedViewRadius:F1} m，靠墙角的洞里可能看到房子缺面。调大 DesertTownBuilder.ViewRadius 重新搭建");
         Debug.Log($"[ArenaPortal] 竞技场放在 {arenaRoot.transform.position:F2}，朝向 {yaw.eulerAngles.y:F0}°");
+    }
+
+    /// <summary>
+    /// 编辑器里预览用：把竞技场摆到运行时会在的位置（按 RoomWalls 的快照算）。不进运行模式时，场景里画的房间线框是快照的位置，
+    /// 而竞技场还在它存在场景里的位置，两者对不上是正常的；执行这个之后场景视图里看到的就和运行时一样。
+    /// 运行时 OnRoomReady 还是会按真实房间重新摆。
+    /// </summary>
+    [ContextMenu("对准快照房间（编辑器预览）")]
+    public bool AlignToSnapshot()
+    {
+        var walls = FindFirstObjectByType<RoomWalls>();
+        if (walls == null || arenaRoot == null || !walls.TryPreviewPlacement(out var center, out var along, out float radius))
+            return false;
+        var yaw = Quaternion.LookRotation(along, Vector3.up);
+        arenaRoot.transform.SetPositionAndRotation(center - yaw * arenaCenter, yaw);
+        Debug.Log($"[ArenaPortal] 预览：竞技场对准快照房间，放在 {arenaRoot.transform.position:F2}，朝向 {yaw.eulerAngles.y:F0}°，房间半径 {radius:F2} m");
+        return true;
     }
 
     void OnFirstBreach(BreakableWall wall)

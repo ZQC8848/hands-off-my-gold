@@ -29,7 +29,11 @@ public class RoomWalls : MonoBehaviour
 {
     public struct RoomInfo
     {
-        public Vector3 FloorCenter;       // 世界坐标，地板高度
+        public Vector3 FloorCenter;       // 世界坐标，地板高度。是地板多边形顶点的平均值，墙角多的一侧会把它拉过去，不是几何中心
+        /// <summary>能包住整个房间（地板轮廓和所有竖直墙的两端）的最小圆的圆心，世界坐标，地板高度。要把东西摆在房间正中、四周留得最匀，用这个。</summary>
+        public Vector3 EnclosingCenter;
+        /// <summary>上面那个圆的半径（米）：房间里离圆心最远的墙角有多远。</summary>
+        public float EnclosingRadius;
         public float FloorY;
         public Vector3 LongestWallAlong;  // 水平方向，世界坐标
         /// <summary>房间在地面上的占地矩形：坐标系原点是 FloorCenter，x 轴沿 LongestWallAlong（米）。</summary>
@@ -419,6 +423,80 @@ public class RoomWalls : MonoBehaviour
         return result;
     }
 
+    /// <summary>
+    /// 包住所有点的最小圆（近似）：从 start 出发，每一步朝当前最远的点挪一小段，步长越来越小，最后停在最小圆的圆心附近。
+    /// 2000 步之后离真正的圆心在毫米量级。没有点时返回 start、半径 0。
+    /// </summary>
+    static Vector2 EnclosingCircle(List<Vector2> points, Vector2 start, out float radius)
+    {
+        radius = 0f;
+        if (points.Count == 0)
+            return start;
+        Vector2 c = start;
+        for (int i = 1; i <= 2000; i++)
+        {
+            Vector2 far = points[0];
+            float best = -1f;
+            foreach (var p in points)
+            {
+                float d = (p - c).sqrMagnitude;
+                if (d > best) { best = d; far = p; }
+            }
+            c += (far - c) / (i + 1);
+        }
+        foreach (var p in points)
+            radius = Mathf.Max(radius, (p - c).magnitude);
+        return c;
+    }
+
+    /// <summary>
+    /// 不进运行模式，直接从快照算出运行时小镇会摆在哪：房间的最小外接圆圆心（世界坐标，地板高度）和最长墙的方向。
+    /// 编辑器里预览用（ArenaPortal.AlignToSnapshot）。算法和 Build 里的一样；没有快照或者快照里没有墙返回 false。
+    /// </summary>
+    public bool TryPreviewPlacement(out Vector3 center, out Vector3 along, out float radius)
+    {
+        center = Vector3.zero; along = Vector3.forward; radius = 0f;
+        if (snapshot == null)
+            return false;
+        var snap = JsonUtility.FromJson<RoomSnapshot>(snapshot.text);
+        var origin = FindFirstObjectByType<XROrigin>();
+        Matrix4x4 root = origin != null && origin.TrackablesParent != null
+            ? origin.TrackablesParent.localToWorldMatrix
+            : origin != null ? origin.transform.localToWorldMatrix : Matrix4x4.identity;
+        var surfaces = Classify(snap);
+        Vector3 floorCenter = root.MultiplyPoint3x4(FloorCenterOf(surfaces, out _));
+        var outline = new List<Vector2>();
+        var floorSurface = surfaces.FirstOrDefault(s => s.kind == SurfaceKind.Floor);
+        if (floorSurface.anchor != null)
+            foreach (var v in floorSurface.anchor.polygon)
+            {
+                var w = root.MultiplyPoint3x4(floorSurface.local.MultiplyPoint3x4(v));
+                outline.Add(new Vector2(w.x, w.z));
+            }
+        float longest = -1f;
+        foreach (var s in surfaces)
+        {
+            if (s.kind != SurfaceKind.Wall && s.kind != SurfaceKind.VirtualWall)
+                continue;
+            var m = root * Matrix4x4.TRS(s.anchor.position, s.anchor.rotation, Vector3.one);
+            foreach (float sx in new[] { -0.5f, 0.5f })
+            {
+                var w = m.MultiplyPoint3x4(new Vector3(s.offset.x + sx * s.extent.x, s.offset.y, 0f));
+                outline.Add(new Vector2(w.x, w.z));
+            }
+            if (s.extent.x > longest)
+            {
+                longest = s.extent.x;
+                along = Vector3.ProjectOnPlane(m.MultiplyVector(Vector3.right), Vector3.up).normalized;
+            }
+        }
+        if (longest < 0f)
+            return false;
+        Vector2 c = EnclosingCircle(outline, new Vector2(floorCenter.x, floorCenter.z), out radius);
+        center = new Vector3(c.x, floorCenter.y, c.y);
+        return true;
+    }
+
     static Vector3 FloorCenterOf(List<Surface> surfaces, out bool hasFloor)
     {
         var floor = surfaces.FirstOrDefault(s => s.kind == SurfaceKind.Floor);
@@ -500,7 +578,30 @@ public class RoomWalls : MonoBehaviour
         }
         var footprint = vertical.Count > 0 ? Rect.MinMaxRect(minX, minZ, maxX, maxZ) : new Rect(-2f, -2f, 4f, 4f);
 
-        Info = new RoomInfo { FloorCenter = floorCenter, FloorY = floorY, LongestWallAlong = along, Footprint = footprint, Walls = _walls };
+        // 房间的轮廓点：地板多边形的顶点，加上每面竖直墙的两端
+        var outline = new List<Vector2>();
+        var floorSurface = surfaces.FirstOrDefault(s => s.kind == SurfaceKind.Floor);
+        if (floorSurface.anchor != null)
+            foreach (var v in floorSurface.anchor.polygon)
+            {
+                var w = root.TransformPoint(floorSurface.local.MultiplyPoint3x4(v));
+                outline.Add(new Vector2(w.x, w.z));
+            }
+        foreach (var (s, anchor) in vertical)
+            foreach (float sx in new[] { -0.5f, 0.5f })
+            {
+                var w = anchor.TransformPoint(new Vector3(s.offset.x + sx * s.extent.x, s.offset.y, 0f));
+                outline.Add(new Vector2(w.x, w.z));
+            }
+        Vector2 circle = EnclosingCircle(outline, new Vector2(floorCenter.x, floorCenter.z), out float circleRadius);
+        var enclosingCenter = new Vector3(circle.x, floorCenter.y, circle.y);
+
+        Info = new RoomInfo
+        {
+            FloorCenter = floorCenter, EnclosingCenter = enclosingCenter, EnclosingRadius = circleRadius,
+            FloorY = floorY, LongestWallAlong = along, Footprint = footprint, Walls = _walls,
+        };
+        Debug.Log($"[RoomWalls] 最小外接圆：圆心离顶点平均的中心 {Vector3.Distance(enclosingCenter, floorCenter):F2} m，半径 {circleRadius:F2} m");
         IsReady = true;
         string Count(SurfaceKind k) => surfaces.Count(s => s.kind == k).ToString();
         string ignored = string.Join(", ", surfaces.Where(s => s.kind == SurfaceKind.Ignored).GroupBy(s => s.anchor.label).Select(g => $"{g.Key}x{g.Count()}"));
