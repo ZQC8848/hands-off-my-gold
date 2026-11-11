@@ -39,10 +39,12 @@ public class Mage : Minion
     public override void Init(MinionDirector director, Vector2 position, float scale)
     {
         base.Init(director, position, scale);
-        SetHittable(false);
         AllyLook.Apply(this);
         speed = followSpeed;
         _cast = Random.Range(0.5f, castInterval);
+        _casting = false;
+        _castTarget = null;
+        TintHat();
         _repath = 0f;
         if (orb != null)
         {
@@ -51,6 +53,66 @@ public class Mage : Minion
             if (m != null) orb.sharedMaterial = m;
         }
         if (Face != null) Face.SetBase(MinionExpression.Angry);
+    }
+
+    /// <summary>四种法师的帽子主色：火红、风绿、水蓝、土黄。</summary>
+    public static readonly Color[] HatColors =
+    {
+        new Color(0.90f, 0.22f, 0.12f), // Fire
+        new Color(0.45f, 0.85f, 0.55f), // Wind
+        new Color(0.15f, 0.45f, 0.95f), // Water
+        new Color(0.72f, 0.50f, 0.22f), // Earth
+    };
+    /// <summary>帽带的装饰色（和主色拉开）：火配明黄、风配白、水配浅青、土配深绿。带扣统一用金色。</summary>
+    public static readonly Color[] HatBandColors =
+    {
+        new Color(1.00f, 0.82f, 0.20f), // Fire
+        new Color(0.97f, 0.97f, 0.92f), // Wind
+        new Color(0.60f, 0.95f, 1.00f), // Water
+        new Color(0.20f, 0.45f, 0.22f), // Earth
+    };
+    static readonly Color HatBuckle = new Color(0.95f, 0.75f, 0.25f);
+    static readonly int BaseColorId = Shader.PropertyToID("_BaseColor"), BaseMapId = Shader.PropertyToID("_BaseMap");
+    static MaterialPropertyBlock s_HatBlock;
+    static readonly Texture2D[] s_HatPalettes = new Texture2D[4];
+
+    /// <summary>
+    /// 女巫帽的网格只用到调色板贴图上的三个点：帽身 uv (0.67, 0.98)、帽带 (0.67, 0.58)、带扣 (0.08, 0.66)。
+    /// 给每种元素做一张 4×4 的小贴图（不插值），这三个点分别落在格子 (2,3)、(2,2)、(0,2) 上。
+    /// </summary>
+    static Texture2D HatPalette(int element)
+    {
+        if (s_HatPalettes[element] != null)
+            return s_HatPalettes[element];
+        var tex = new Texture2D(4, 4, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp, name = "MageHatPalette" + element };
+        var px = new Color[16];
+        for (int i = 0; i < 16; i++) px[i] = HatColors[element];
+        px[3 * 4 + 2] = HatColors[element];
+        px[2 * 4 + 2] = HatBandColors[element];
+        px[2 * 4 + 0] = HatBuckle;
+        tex.SetPixels(px);
+        tex.Apply();
+        return s_HatPalettes[element] = tex;
+    }
+
+    /// <summary>帽子按元素换颜色：帽身用元素色，帽带用装饰色，带扣金色。</summary>
+    void TintHat()
+    {
+        if ((int)element >= HatColors.Length)
+            return;
+        if (s_HatBlock == null) s_HatBlock = new MaterialPropertyBlock();
+        foreach (var t in GetComponentsInChildren<Transform>(true))
+        {
+            if (t.name != "witch hat")
+                continue;
+            foreach (var r in t.GetComponentsInChildren<Renderer>(true))
+            {
+                r.GetPropertyBlock(s_HatBlock);
+                s_HatBlock.SetColor(BaseColorId, Color.white);
+                s_HatBlock.SetTexture(BaseMapId, HatPalette((int)element));
+                r.SetPropertyBlock(s_HatBlock);
+            }
+        }
     }
 
     Material Material => elementMaterials != null && (int)element < elementMaterials.Length ? elementMaterials[(int)element] : null;
@@ -63,6 +125,11 @@ public class Mage : Minion
             _orbPhase += dt;
             orb.transform.localPosition = _orbRest + Vector3.up * (Mathf.Sin(_orbPhase * 2.4f) * 0.08f);
         }
+        if (_casting)
+        {
+            CastTick(dt);
+            return;
+        }
         _cast -= dt;
         if (_cast <= 0f)
         {
@@ -70,45 +137,66 @@ public class Mage : Minion
             if (target != null)
             {
                 _cast = castInterval;
-                Cast(target);
+                BeginCast(target);
+                return;
             }
-            else
-                _cast = 0.3f; // 没有目标：过一会儿再看
+            _cast = 0.3f; // 没有目标：过一会儿再看
         }
         Follow(dt);
     }
 
-    /// <summary>跟车：走到矿车侧面（两侧里近的、能站的一边），到了就站着。</summary>
-    void Follow(float dt)
+    // 施法动作：站住、转向目标、挥手（素材里的投掷动作），挥到一半法术球出手，做完再回去跟车
+    [Tooltip("施法动作多长（秒）、开始后多久法术球出手。")]
+    public float castSeconds = 0.6f, castRelease = 0.22f;
+    bool _casting, _released;
+    float _castTime;
+    Minion _castTarget;
+
+    void BeginCast(Minion target)
     {
-        var wagon = Director.Wagon;
-        if (wagon == null)
-        {
-            Play("Idle", 0.15f);
-            return;
-        }
-        Vector2 goal = WagonSide(followDistance, out Vector2 other);
-        _repath -= dt;
-        if (_repath <= 0f || Blocked)
-        {
-            _repath = 0.5f;
-            if (Vector2.Distance(Pos, goal) > 0.3f)
-            {
-                bool ok = Director.Grid.Walkable(goal) && MoveTo(goal);
-                if (!ok) ok = Director.Grid.Walkable(other) && MoveTo(other);
-                if (!ok) Stop();
-            }
-            else
-                Stop();
-        }
-        if (HasPath)
-        {
-            Play("Run", 0.1f, runAnimSpeed * speed / followSpeed);
-            Advance(dt);
-        }
-        else
-            Play("Idle", 0.15f);
+        _casting = true;
+        _released = false;
+        _castTime = 0f;
+        _castTarget = target;
+        Stop();
+        TurnTo(target);
+        Play("Cast", 0.05f);
+        if (Face != null) Face.Flash(MinionExpression.AngryShout, castSeconds);
     }
+
+    void CastTick(float dt)
+    {
+        _castTime += dt;
+        bool valid = _castTarget != null && !_castTarget.Dead && _castTarget.gameObject.activeInHierarchy;
+        if (valid && !_released)
+            TurnTo(_castTarget);
+        if (!_released && _castTime >= castRelease)
+        {
+            _released = true;
+            if (valid)
+                Cast(_castTarget);
+        }
+        if (_castTime >= castSeconds)
+        {
+            _casting = false;
+            _castTarget = null;
+        }
+    }
+
+    void TurnTo(Minion target)
+    {
+        Vector3 to = target.transform.position - transform.position;
+        to.y = 0f;
+        if (to.sqrMagnitude > 1e-6f)
+            transform.rotation = Quaternion.LookRotation(to, Vector3.up);
+    }
+
+    // 被玩家打到：这次施法作废，起来之后脸色恢复
+    protected override void OnHit(float damage) { _casting = false; _castTarget = null; }
+    protected override void OnLanded() { if (Face != null) Face.SetBase(MinionExpression.Angry); }
+
+    /// <summary>跟车：走到矿车侧面（两侧里近的、能站的一边），到了就站着。</summary>
+    void Follow(float dt) => FollowWagonSide(dt, followDistance, followSpeed);
 
     /// <summary>
     /// 挑目标：射程内的敌人里，先打抱着金币逃跑的，再打车上的，最后打别的；同一档里挑最近的。
@@ -144,12 +232,7 @@ public class Mage : Minion
     void Cast(Minion target)
     {
         Vector3 from = orb != null ? orb.transform.position : transform.position + Vector3.up * (1.6f * transform.localScale.y);
-        Vector3 to = target.transform.position - transform.position;
-        to.y = 0f;
-        if (to.sqrMagnitude > 1e-6f)
-            transform.rotation = Quaternion.LookRotation(to, Vector3.up);
         Pop();
-        if (Face != null) Face.Flash(MinionExpression.AngryShout, 0.5f);
         MageBolt.Fire(from, target, Material, boltSpeed, OnBoltHit);
     }
 

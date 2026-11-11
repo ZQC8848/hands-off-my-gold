@@ -84,6 +84,8 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
 
     /// <summary>友军（商店里买的雇佣兵）：不会被法术、炸药、别的小人打到，也不算在敌人里。</summary>
     public virtual bool Friendly => false;
+    /// <summary>友军被玩家打到的反应（不掉血）：法术和一阵风把它打倒 FriendlyDown 秒、推开 FriendlyKnock 米；手或杖身敲到晕 FriendlyStun 秒。</summary>
+    public const float FriendlyDown = 1.2f, FriendlyKnock = 0.4f, FriendlyStun = 1.5f;
 
     /// <summary>友军的编号（第几个雇的）。跟车时按它错开站位，免得几个友军叠在一起。</summary>
     [System.NonSerialized] public int allySlot;
@@ -103,6 +105,100 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
         Vector2 shift = along * (0.4f * ((allySlot / 2 + 1) / 2) * ((allySlot / 2) % 2 == 0 ? 1f : -1f));
         other = cart - side * (sign * distance) + shift;
         return cart + side * (sign * distance) + shift;
+    }
+
+    float _followRepath, _followGoalSpeed;
+    bool _following, _followOther, _followHasLast;
+    Vector2 _followLast;
+
+    /// <summary>这段时间里跟车的"走/站"切换了几次（测试用：以前每秒切一两次，看起来像抽搐）。</summary>
+    public int FollowFlips { get; private set; }
+
+    /// <summary>
+    /// 友军跟车：走到矿车侧面自己的位置，车停着就站着，车在走就用和车差不多的速度一直跟着走。
+    /// 以前是"离开 0.3 米就全速跑过去、到了就站住"，车以 0.25 米/秒慢慢走的时候变成每秒一次的小冲刺加急停，
+    /// 看起来像抽搐（2026-11-12 真机）。现在：
+    ///  - 离得远快走，贴近了慢下来，不再冲刺急停；跑步动画的快慢按实际速度配（见 StrideAnimSpeed），脚不打滑；
+    ///  - 开始走和停下来用不同的距离（落后 0.35–0.5 米开始走，走到 0.12 米以内才停）；
+    ///  - 这一侧站不了才换到另一侧，换了就留在那边，不来回跑。
+    /// </summary>
+    protected void FollowWagonSide(float dt, float distance, float maxSpeed)
+    {
+        if (Director.Wagon == null)
+        {
+            Play("Idle", 0.15f);
+            return;
+        }
+        Vector2 goal = WagonSide(distance, out Vector2 other);
+        bool goalOk = Director.Grid.Walkable(goal), otherOk = Director.Grid.Walkable(other);
+        if (_followOther ? !otherOk && goalOk : !goalOk && otherOk)
+            _followOther = !_followOther;
+        if (!goalOk && !otherOk)
+        {
+            SetFollowing(false);
+            Play("Idle", 0.2f);
+            return;
+        }
+        Vector2 target = _followOther ? other : goal;
+        // 目标点（跟着车）现在走多快，平滑一下
+        float goalSpeed = _followHasLast && dt > 1e-5f ? Mathf.Min((target - _followLast).magnitude / dt, maxSpeed) : 0f;
+        _followLast = target;
+        _followHasLast = true;
+        _followGoalSpeed = Mathf.Lerp(_followGoalSpeed, goalSpeed, 1f - Mathf.Exp(-dt * 4f));
+
+        float dist = Vector2.Distance(Pos, target);
+        // 车走得很慢（这一关的车速常常只有每秒几厘米）时没法"一直跟着走"：跑步动画放得再慢脚也比地面快，看着像踩滑板。
+        // 这时候改成站着等，落后半米了再用正常的步子走几步跟上；车够快才一直跟着走。
+        bool slowGoal = _followGoalSpeed < SlowGoalSpeed;
+        if (!_following && dist > (slowGoal ? 0.5f : 0.35f))
+            SetFollowing(true);
+        else if (_following && dist < 0.12f && slowGoal)
+            SetFollowing(false);
+        if (!_following)
+        {
+            Play("Idle", 0.2f);
+            return;
+        }
+        float want = Mathf.Clamp(_followGoalSpeed + (dist - 0.1f) * 2.5f, MinWalkSpeed, maxSpeed);
+        _followRepath -= dt;
+        if (_followRepath <= 0f || ((Blocked || !HasPath) && _followRepath < 0.15f))
+        {
+            _followRepath = 0.25f;
+            if (dist > 0.03f && !MoveTo(target))
+                Stop();
+        }
+        if (HasPath)
+        {
+            Play("Run", 0.15f, StrideAnimSpeed(want));
+            float keep = speed;
+            speed = want;
+            Advance(dt);
+            speed = keep;
+        }
+        // 没有路的这一两帧（等下一次规划）保持原来的动作，不切到站立
+    }
+
+    /// <summary>
+    /// 跑步动画（running default）按原速播放时，脚在地上往后蹬的速度：模型不缩放时 3.26 米/秒（编辑器里按左脚的位置量的）。
+    /// </summary>
+    const float RunStrideSpeed = 3.26f;
+
+    /// <summary>跟车时最慢走多快（再慢动画就对不上步子了），以及车慢于多少算"很慢"（米/秒）。</summary>
+    const float MinWalkSpeed = 0.3f, SlowGoalSpeed = 0.2f;
+
+    /// <summary>以 moveSpeed（米/秒）移动时跑步动画该放多快，脚才不打滑。</summary>
+    protected float StrideAnimSpeed(float moveSpeed)
+        => Mathf.Clamp(moveSpeed / (RunStrideSpeed * Mathf.Max(0.01f, transform.lossyScale.y)), 0.35f, 3.2f);
+
+    void SetFollowing(bool on)
+    {
+        if (_following == on)
+            return;
+        _following = on;
+        FollowFlips++;
+        _followRepath = 0f;
+        if (!on)
+            Stop();
     }
 
     /// <summary>能不能被打到、被手抓到（友军关掉碰撞体）。在 Init 之后调用。</summary>
@@ -129,9 +225,10 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
     /// <summary>眩晕：原地站不稳 seconds 秒（不移动、不偷、不扔），醒来后回到正常状态。被抓着、在半空、在墙外的不受影响。</summary>
     public void Stun(float seconds)
     {
-        if (Dead || Friendly || Director == null || _held || _thrown || _passage != Passage.None)
+        if (Dead || Director == null || _held || _thrown || _passage != Passage.None)
             return;
         FinishHop();
+        Stop();
         stagger = Mathf.Max(stagger, seconds);
         _state = null;
         Play("Dizzy", 0.1f);
@@ -193,6 +290,8 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
     public virtual bool IgnoresTrain => OffGrid || _hopping || _held || _thrown;
     /// <summary>正在跳上或跳下桌子。</summary>
     public bool Hopping => _hopping;
+    /// <summary>正站不稳或躺在地上（被打中、被吹倒、摔晕之后的那一会儿）。</summary>
+    public bool Down => stagger > 0f;
     /// <summary>最近一次被打中时，从冲击中心指向自己的水平方向（房间坐标）。</summary>
     protected Vector2 lastHitDir = Vector2.up;
 
@@ -210,6 +309,7 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
     public virtual void Init(MinionDirector director, Vector2 position, float scale)
     {
         Director = director;
+        _idleOffset = Random.Range(0f, 10f);
         Anim = GetComponent<Animator>();
         Face = GetComponent<MinionFace>();
         _baseScale = scale * sizeMultiplier;
@@ -374,8 +474,13 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
         if (_state == state)
             return;
         _state = state;
-        Anim.CrossFadeInFixedTime(state, fade, 0);
+        // 待机动画从各自随机的位置开始放，几个小人站在一起时动作不会整齐划一
+        if (state == "Idle")
+            Anim.CrossFadeInFixedTime(state, fade, 0, _idleOffset);
+        else
+            Anim.CrossFadeInFixedTime(state, fade, 0);
     }
+    float _idleOffset;
 
     // ---------------------------------------------------------------- 每帧
 
@@ -421,6 +526,14 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
         if (Dead)
         {
             OnDeadTick(dt);
+            if (OutsideRoom)
+            {
+                // 在墙外被打倒（可能正跳在半空）：落到镇上的地面
+                var lp = transform.localPosition;
+                float floor = Director.FloorY + Director.OutsideY;
+                if (lp.y > floor)
+                    transform.localPosition = new Vector3(lp.x, Mathf.Max(floor, lp.y - 4f * dt), lp.z);
+            }
             _deadTime += dt;
             // 倒地 0.9 秒后缩小消失
             if (_deadTime > 0.9f)
@@ -455,7 +568,10 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
 
     // ---------------------------------------------------------------- 穿墙洞进出场
 
-    enum Passage { None, Wait, DropIn, RunIn, LeapIn, LeapOut }
+    enum Passage { None, Wait, DropIn, RunIn, LeapIn, LeapOut, RunOut, LeapUp }
+    // 离场：跳出墙洞之后跑到镇上的一个窗户或屋顶下面（_outGround），再跳上去（经过 _outApex 到 _outInside）才消失
+    bool _outTown, _outClimb;
+    Vector3 _outGround, _outApex, _outInside;
     Passage _passage;
     Vector3 _passFrom, _passVia, _passTo, _passLand;   // 房间坐标：x、离地板的高度、z
     float _passT, _passTime, _passSpeed;
@@ -487,6 +603,10 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
         }
     }
     System.Func<bool> _passGate;
+
+    /// <summary>在墙外的镇上（等着、跳下来、跑向洞口，或者离场时跑向窗户、跳上去），不含正在穿墙洞的那一下。</summary>
+    public bool OutsideRoom => _passage == Passage.Wait || _passage == Passage.DropIn || _passage == Passage.RunIn
+                               || _passage == Passage.RunOut || _passage == Passage.LeapUp;
 
     /// <summary>正在墙外跑向墙洞、或者正在跳过墙洞（进或出）。这段时间子类的状态机不运行。</summary>
     public bool Passing => _passage != Passage.None;
@@ -526,7 +646,7 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
                                float runSpeed, float delay, System.Func<bool> gate, bool walk = false)
     {
         EnterThroughHole(drop ? inside : ground, foot, via, land, runSpeed, walk);
-        ground.y = 0f;
+        ground.y = Director.OutsideY;
         _passage = Passage.Wait;
         _passFoot = foot;
         _passHoleVia = via;
@@ -552,10 +672,12 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
         _passage = Passage.LeapOut;
         _passFrom = new Vector3(Pos.x, Height, Pos.y);
         _passVia = via;
-        _passTo = outside;
+        _passTo = new Vector3(outside.x, Director.OutsideY, outside.z);
+        outside = _passTo;
         _passT = 0f;
         _passTime = walk ? Mathf.Max(0.15f, Vector3.Distance(_passFrom, outside) / Mathf.Max(0.5f, speed)) : LeapSeconds(_passFrom, via, outside);
         _passDone = done;
+        _outTown = false;
         OffGrid = true;
         if (_collider != null)
             _collider.enabled = false;
@@ -563,6 +685,22 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
         _state = null;
         if (walk) Play("Run", 0.1f, 1.4f);
         else Play("Jump", 0.05f, 1f / _passTime);
+    }
+
+    /// <summary>
+    /// 紧跟在 LeaveThroughHole 之后调用：跳出墙洞后不直接消失，而是跑到镇上的 ground，
+    /// climb 为 true 时再经过 apex 跳进窗户或跳上屋顶（inside），然后才回收。坐标都是房间坐标（x、离地高度、z）。
+    /// </summary>
+    public void ThenLeaveToTown(Vector3 ground, Vector3 apex, Vector3 inside, bool climb, float runSpeed)
+    {
+        if (_passage != Passage.LeapOut)
+            return;
+        _outTown = true;
+        _outClimb = climb;
+        _outGround = new Vector3(ground.x, Director.OutsideY, ground.z);
+        _outApex = apex;
+        _outInside = inside;
+        _passSpeed = runSpeed;
     }
 
     static float LeapSeconds(Vector3 a, Vector3 via, Vector3 b) =>
@@ -599,7 +737,8 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
         }
         if (_passage == Passage.RunIn)
         {
-            Vector3 p = new Vector3(transform.localPosition.x, 0f, transform.localPosition.z);
+            // 墙外踩在镇上的地面上（不是房间地板的高度）
+            Vector3 p = new Vector3(transform.localPosition.x, Director.OutsideY, transform.localPosition.z);
             Vector3 to = _passTo - p;
             to.y = 0f;
             float d = to.magnitude, step = _passSpeed * dt;
@@ -623,7 +762,7 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
                 return;
             }
             _passage = Passage.LeapIn;
-            _passFrom = _passTo;
+            _passFrom = new Vector3(_passTo.x, Director.OutsideY, _passTo.z);
             _passTo = _passLand;
             _passT = 0f;
             _passTime = _passWalk ? Mathf.Max(0.15f, Vector3.Distance(_passFrom, _passTo) / _passSpeed) : LeapSeconds(_passFrom, _passVia, _passTo);
@@ -633,10 +772,39 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
                 Play("Jump", 0.05f, 1f / _passTime);
             return;
         }
+        if (_passage == Passage.RunOut)
+        {
+            Vector3 p = new Vector3(transform.localPosition.x, Director.OutsideY, transform.localPosition.z);
+            Vector3 to = _passTo - p;
+            to.y = 0f;
+            float d = to.magnitude, step = _passSpeed * dt;
+            Play("Run", 0.1f, 1.4f);
+            if (d > step)
+            {
+                SetRoomPosition(p + to / d * step);
+                FacePassage(to);
+                return;
+            }
+            if (!_outClimb)
+            {
+                FinishLeaving();
+                return;
+            }
+            _passage = Passage.LeapUp;
+            _passFrom = new Vector3(_passTo.x, Director.OutsideY, _passTo.z);
+            _passVia = _outApex;
+            _passTo = _outInside;
+            _passT = 0f;
+            _passTime = LeapSeconds(_passFrom, _passVia, _passTo);
+            FacePassage(_passTo - _passFrom);
+            _state = null;
+            Play("Jump", 0.05f, 1f / _passTime);
+            return;
+        }
         // 二次曲线，t = 0.5 时正好经过洞心
         _passT = Mathf.Min(1f, _passT + dt / _passTime);
         float t = _passT, u = 1f - t;
-        if (_passWalk && _passage != Passage.DropIn)
+        if (_passWalk && _passage != Passage.DropIn && _passage != Passage.LeapUp)
         {
             // 洞开到了地面：贴着地直接跑过去
             SetRoomPosition(Vector3.Lerp(_passFrom, _passTo, t));
@@ -659,6 +827,18 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
             _state = null;
             return;
         }
+        if (_passage == Passage.LeapOut && _outTown)
+        {
+            // 跳出了墙洞：接着跑向镇上的窗户或屋顶。这一段可以被打到（用户 2026-11-12：离场途中能被打倒，金币掉在墙外就掉在墙外）
+            _passage = Passage.RunOut;
+            _passTo = _outGround;
+            if (_collider != null)
+                _collider.enabled = true;
+            if (!_passWalk)
+                _squash = 1f;
+            _state = null;
+            return;
+        }
         bool entering = _passage == Passage.LeapIn;
         _passage = Passage.None;
         _state = null;
@@ -672,11 +852,17 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
                 _squash = 1f;
         }
         else
-        {
-            var done = _passDone;
-            _passDone = null;
-            done?.Invoke();
-        }
+            FinishLeaving();
+    }
+
+    void FinishLeaving()
+    {
+        _passage = Passage.None;
+        _outTown = false;
+        _state = null;
+        var done = _passDone;
+        _passDone = null;
+        done?.Invoke();
     }
 
     // ---------------------------------------------------------------- 受击
@@ -695,7 +881,7 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
 
     public void TakeSpellImpact(SpellImpact impact)
     {
-        if (Dead || Director == null || Friendly)
+        if (Dead || Director == null)
             return;
         FinishHop();
         Vector3 center = transform.position + Vector3.up * (1.2f * _baseScale);
@@ -703,6 +889,12 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
         if (damage <= 0.01f)
             return;
         Vector3 away = Director.Room.InverseTransformVector(center - impact.Center);
+        if (Friendly)
+        {
+            // 友军被玩家的法术打中：不掉血，但被打倒在地一会儿
+            Knockdown(0f, new Vector2(away.x, away.z), FriendlyKnock, FriendlyDown);
+            return;
+        }
         ApplyHit(damage, new Vector2(away.x, away.z));
     }
 
@@ -712,10 +904,12 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
     /// </summary>
     public void ApplyHit(float damage, Vector2 away)
     {
-        if (Dead || Director == null || Friendly)
+        if (Dead || Director == null)
             return;
+        if (Friendly)
+            damage = 0f;   // 友军不掉血，但照样被打得一歪、站不稳
         Health -= damage;
-        if (_bar != null)
+        if (_bar != null && !Friendly)
             _bar.Show(Health / maxHealth);
         _squash = 1f;
         if (away.sqrMagnitude < 1e-6f)
@@ -762,7 +956,7 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
     /// </summary>
     public void Knockdown(float damage, Vector2 away, float distance, float downTime)
     {
-        if (Dead || Director == null || _held || _thrown || Friendly)
+        if (Dead || Director == null || _held || _thrown)
             return;
         if (_passage != Passage.None)
         {
@@ -773,6 +967,7 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
         ApplyHit(damage, away);
         if (Dead)
             return;
+        Stop();
         _knock = lastHitDir * distance;
         _knockSpeed = distance / 0.2f;
         stagger = downTime;
@@ -931,6 +1126,16 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
     {
         if (Dead || _passage != Passage.None)
             return;
+        if (Friendly)
+        {
+            // 友军被手或杖身敲到：不掉血、不飞出去，原地晕一会儿
+            if (_held || _thrown)
+                return;
+            Vector3 push = Director.Room.InverseTransformVector(velocity);
+            ApplyHit(0f, new Vector2(push.x, push.z));
+            Stun(FriendlyStun);
+            return;
+        }
         if (_held)
         {
             if (_carried)

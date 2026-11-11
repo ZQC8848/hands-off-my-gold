@@ -44,7 +44,6 @@ public class Collector : Minion
     public override void Init(MinionDirector director, Vector2 position, float scale)
     {
         base.Init(director, position, scale);
-        SetHittable(false);
         AllyLook.Apply(this);
         Carried = 0;
         Returned = 0;
@@ -253,36 +252,7 @@ public class Collector : Minion
     }
 
     /// <summary>走到矿车侧面 distance 米处（两侧里近的、能站的一边），到了就站着。</summary>
-    void FollowWagon(float dt, float distance)
-    {
-        var wagon = Director.Wagon;
-        if (wagon == null)
-        {
-            Play("Idle", 0.15f);
-            return;
-        }
-        Vector2 goal = WagonSide(distance, out Vector2 other);
-        _repath -= dt;
-        if (_repath <= 0f || Blocked)
-        {
-            _repath = 0.5f;
-            if (Vector2.Distance(Pos, goal) > 0.3f)
-            {
-                bool ok = Director.Grid.Walkable(goal) && MoveTo(goal);
-                if (!ok) ok = Director.Grid.Walkable(other) && MoveTo(other);
-                if (!ok) Stop();
-            }
-            else
-                Stop();
-        }
-        if (HasPath)
-        {
-            Play("Run", 0.1f, runAnimSpeed);
-            Advance(dt);
-        }
-        else
-            Play("Idle", 0.15f);
-    }
+    void FollowWagon(float dt, float distance) => FollowWagonSide(dt, distance, speed);
 
     bool TargetValid() => _target != null && _target.State == CoinState.Loose && ReferenceEquals(_target.ReservedBy, this);
 

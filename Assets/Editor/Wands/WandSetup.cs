@@ -81,8 +81,12 @@ public static class WandSetup
         wind.circleFadeEnd = 0.6f;
         wind.chargedAttack = Wand.ChargedAttack.Blast;
         wind.blastDownTime = 0.5f;
-        wind.blastRange = 6f;          // 用户 2026-11-10：吹的距离加倍（原来 3 米）
-        wind.blastVfxRadius = 3.2f;    // 特效的风锥跟着加倍，大约吹到 5 米
+        // 用户 2026-11-12：实际生效的范围压到和特效一样大。特效（blastVfxRadius = 3.2）从正上方量：
+        // 长约 3.3 米，2.5 米处半宽约 1.45 米（半角约 30°）。落点周围的额外范围取消。
+        wind.blastRange = 3.3f;
+        wind.blastAngle = 30f;
+        wind.blastSplash = 0f;
+        wind.blastVfxRadius = 3.2f;    // 特效的大小参数；实际看到的风锥长约 3.3 米
         wind.blastPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(BuildWandWindBlast()).GetComponent<PixPlays.ElementalVFX.BaseVfx>();
         BuildWandWindBullet();
 

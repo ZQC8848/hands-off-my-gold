@@ -505,9 +505,9 @@ public class Thief : Minion
         bool wasOffGrid = OffGrid;
         KickOffShoes();
         LetGo();
-        if (wasOffGrid)
+        if (wasOffGrid && !OutsideRoom)
         {
-            // 在半空被打死：继续落到地上
+            // 在半空被打死：继续落到地上（在墙外被打倒的就倒在墙外，不飞回房间）
             Current = State.Tumble;
             _arc = 0f;
             _arcFrom = transform.position;
@@ -518,7 +518,7 @@ public class Thief : Minion
 
     protected override void OnDeadTick(float dt)
     {
-        if (OffGrid && FlyArc(dt, _arcTo))
+        if (OffGrid && !OutsideRoom && FlyArc(dt, _arcTo))
             Land();
     }
 

@@ -177,6 +177,20 @@ public class MinionDirector : MonoBehaviour
     TownSpawns _town;
     bool _townSearched;
     /// <summary>墙外小镇的刷新点（场景里没有小镇时为空，小人照旧在洞外出现）。</summary>
+    /// <summary>
+    /// 墙外的地面比房间地板高多少（房间坐标，一般是略低的负数）。墙外的小人脚踩在这个高度上。
+    /// 小镇的地面和房间地板不是同一个来源（小镇按房间扫描的地板摆，小人的地板来自铁轨的房间布局），
+    /// 以前墙外的小人一律按房间地板的高度跑，真机上看着比镇上的地面高（2026-11-12）。没有小镇时是 0。
+    /// </summary>
+    public float OutsideY
+    {
+        get
+        {
+            var town = Town;
+            return town != null ? WorldToRoom3(new Vector3(0f, town.GroundWorldY, 0f) + Vector3.Scale(Room.position, new Vector3(1f, 0f, 1f))).y : 0f;
+        }
+    }
+
     public TownSpawns Town
     {
         get
@@ -629,27 +643,42 @@ public class MinionDirector : MonoBehaviour
     static int EntryChoices(string label) => label == "Sprinter" || label == "Scavenger" ? 1 : label == "Brute" ? 2 : 3;
 
     float _rerouteWait;
+    readonly List<Minion> _rerouteQueue = new();
 
     /// <summary>
     /// 还在墙外的小人每半秒看一次：赶往的入口没了（被修好、落脚点不能站了），或者别处开了明显更近的洞，就改道。
-    /// 等着某个洞撞开的小队不改道。
+    /// 等着某个洞撞开的小队不改道。每半秒排一次队，一帧只看一个小人，免得所有人挤在同一帧里算。
     /// </summary>
     void RerouteOutside()
     {
         _rerouteWait -= Time.deltaTime;
-        if (_rerouteWait > 0f || !ViaHoles || Wagon == null)
-            return;
-        _rerouteWait = 0.5f;
-        Vector2 cart = ToRoom(Wagon.transform.position);
-        foreach (var m in _active)
+        if (!ViaHoles || Wagon == null)
         {
-            if (m.Dead || !m.CanReroute)
+            _rerouteQueue.Clear();
+            return;
+        }
+        if (_rerouteQueue.Count == 0)
+        {
+            if (_rerouteWait > 0f)
+                return;
+            _rerouteWait = 0.5f;
+            foreach (var m in _active)
+                if (!m.Dead && m.CanReroute)
+                    _rerouteQueue.Add(m);
+        }
+        while (_rerouteQueue.Count > 0)
+        {
+            var m = _rerouteQueue[_rerouteQueue.Count - 1];
+            _rerouteQueue.RemoveAt(_rerouteQueue.Count - 1);
+            if (m == null || m.Dead || !m.CanReroute)
                 continue;
-            var better = Breach.BetterEntry(m.EntryHole as BreachDirector.Hole, m.OutsidePos, cart);
-            if (better == null)
-                continue;
-            m.EntryHole = better;
-            m.RetargetEntry(better.outFoot, better.via, better.land, better.walk);
+            var better = Breach.BetterEntry(m.EntryHole as BreachDirector.Hole, m.OutsidePos, ToRoom(Wagon.transform.position));
+            if (better != null)
+            {
+                m.EntryHole = better;
+                m.RetargetEntry(better.outFoot, better.via, better.land, better.walk);
+            }
+            break;
         }
     }
 
@@ -673,6 +702,7 @@ public class MinionDirector : MonoBehaviour
             if (town.Pick(kind, foot, outward, out var p, out int waiting))
             {
                 Vector3 inside = WorldToRoom3(p.inside), sill = WorldToRoom3(p.sill), ground = WorldToRoom3(p.ground);
+                ground.y = OutsideY;
                 return m.EnterFromTown(inside, TownSpawns.DropApex(inside, sill, ground), ground, p.kind != TownSpawns.Kind.Street,
                                        hole.outFoot, hole.via, hole.land, speed, waiting * 0.6f, gate, hole.walk);
             }
@@ -729,6 +759,17 @@ public class MinionDirector : MonoBehaviour
             return;
         }
         m.LeaveThroughHole(hole.via, hole.outFoot, () => Despawn(m), hole.walk);
+        // 跳出去之后不直接消失：在镇上这一侧随机挑一个窗户或屋顶，跑过去跳进去（跳上去）再回收
+        var town = Town;
+        if (town == null)
+            return;
+        Vector3 foot = Room.TransformPoint(new Vector3(hole.outFoot.x, FloorY, hole.outFoot.z));
+        Vector3 outward = Room.TransformDirection(new Vector3(-hole.inward.x, 0f, -hole.inward.y));
+        if (!town.PickExit(foot, outward, out var p))
+            return;
+        Vector3 inside = WorldToRoom3(p.inside), sill = WorldToRoom3(p.sill), ground = WorldToRoom3(p.ground);
+        ground.y = OutsideY;
+        m.ThenLeaveToTown(ground, TownSpawns.DropApex(inside, sill, ground), inside, p.kind != TownSpawns.Kind.Street, Mathf.Max(1.5f, m.speed) * 1.4f);
     }
 
     /// <summary>从对象池里取一个这种小人（没有就新建）。还没进场，调用方自己 Init。</summary>

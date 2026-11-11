@@ -37,6 +37,10 @@ public class BreachDirector : MonoBehaviour
         public bool walk;             // 开口开到了地面：直接跑进来，不用跳
         public float usedAt = -100f;  // 上一次有小人选它的时间
         public int recent;            // 短时间内被选了几次
+        // 从落脚点到某个目标的室内路程，算一次存着（见 InsideCost）
+        public float insideCost, insideAt = -100f;
+        public Vector2 insideTarget, insideLand;
+        public MinionNavGrid insideGrid;
     }
 
     [System.Serializable]
@@ -335,6 +339,9 @@ public class BreachDirector : MonoBehaviour
     // ---------------------------------------------------------------- 出入口
 
     readonly List<(Hole hole, float cost)> _ranked = new();
+    readonly List<(Hole hole, float rest, float atLeast)> _lower = new();
+    /// <summary>测试用：把寻路次数的峰值清零。</summary>
+    public void ResetPathsPeak() => PathsPeak = 0;
 
     /// <summary>
     /// 挑一个进场的入口：按总路程排（墙外要跑的 + 房间里从落脚点到 target 的寻路距离 + 拥挤 + 要不要跳），
@@ -342,12 +349,28 @@ public class BreachDirector : MonoBehaviour
     /// </summary>
     public Hole PickEntry(Vector2 target, int topN)
     {
-        _ranked.Clear();
+        // 先按"不寻路也知道的下限"（墙外的路 + 直线距离）排，从小的开始算真实路程；
+        // 下限已经比目前最好的差 3 米以上的，不可能被选中，后面的都不用算
+        _lower.Clear();
         foreach (var h in _holes)
             if (!h.ceiling && Usable(h))
-                _ranked.Add((h, EntryCost(h, target, null)));
-        if (_ranked.Count == 0)
+            {
+                float rest = RestCost(h, null);
+                _lower.Add((h, rest, rest + Vector2.Distance(new Vector2(h.land.x, h.land.z), target)));
+            }
+        if (_lower.Count == 0)
             return null;
+        _lower.Sort((a, b) => a.atLeast.CompareTo(b.atLeast));
+        _ranked.Clear();
+        float bestCost = float.MaxValue;
+        foreach (var e in _lower)
+        {
+            if (e.atLeast >= bestCost + 3f)
+                break;
+            float c = e.rest + InsideCost(e.hole, target);
+            _ranked.Add((e.hole, c));
+            if (c < bestCost) bestCost = c;
+        }
         _ranked.Sort((a, b) => a.cost.CompareTo(b.cost));
         int n = 1;
         while (n < topN && n < _ranked.Count && _ranked[n].cost < _ranked[0].cost + 3f)
@@ -364,8 +387,34 @@ public class BreachDirector : MonoBehaviour
     /// </summary>
     float EntryCost(Hole h, Vector2 target, Vector2? from)
     {
+        float rest = RestCost(h, from);
+        return rest == float.MaxValue ? rest : rest + InsideCost(h, target);
+    }
+
+    /// <summary>室内路程存多久、目标挪多远以内还算数。矿车一直在动，差这点路程不影响选哪个入口（改道要近 rerouteGain 米以上才改）。</summary>
+    const float InsideCacheSeconds = 3f, InsideCacheMove = 0.75f;
+
+    /// <summary>这一帧里真的做了几次寻路（真机上卡顿的来源，测试时看这个数）。</summary>
+    public int PathsThisFrame { get; private set; }
+    public int PathsPeak { get; private set; }
+    int _pathFrame = -1;
+
+    /// <summary>
+    /// 从这个入口的落脚点走到 target 的室内路程。这段路对所有小人都一样，所以每个入口只算一次存着：
+    /// 目标没怎么动、落脚点和地图都没变、还没过期就直接用。
+    /// （2026-11-12 真机：以前每个墙外的小人对每个入口各寻一次路，29 个入口时每半秒卡一帧 40–110 毫秒。）
+    /// </summary>
+    float InsideCost(Hole h, Vector2 target)
+    {
         var g = _director.Grid;
-        Vector2 land = new Vector2(h.land.x, h.land.z), foot = new Vector2(h.outFoot.x, h.outFoot.z);
+        Vector2 land = new Vector2(h.land.x, h.land.z);
+        if (h.insideGrid == g && Time.time - h.insideAt < InsideCacheSeconds
+            && (h.insideTarget - target).sqrMagnitude < InsideCacheMove * InsideCacheMove
+            && (h.insideLand - land).sqrMagnitude < 1e-4f)
+            return h.insideCost;
+        if (_pathFrame != Time.frameCount) { _pathFrame = Time.frameCount; PathsThisFrame = 0; }
+        PathsThisFrame++;
+        if (PathsThisFrame > PathsPeak) PathsPeak = PathsThisFrame;
         float inside = Vector2.Distance(land, target) * 1.3f;
         if (g.FindPath(land, 0f, target, 0f, _tmpPath) && _tmpPath.Count > 0)
         {
@@ -373,6 +422,21 @@ public class BreachDirector : MonoBehaviour
             Vector3 prev = new Vector3(land.x, 0f, land.y);
             foreach (var p in _tmpPath) { inside += Vector2.Distance(new Vector2(prev.x, prev.z), new Vector2(p.x, p.z)); prev = p; }
         }
+        h.insideCost = inside;
+        h.insideAt = Time.time;
+        h.insideTarget = target;
+        h.insideLand = land;
+        h.insideGrid = g;
+        return inside;
+    }
+
+    /// <summary>
+    /// 入口代价里不用寻路的部分：墙外的路 + 拥挤 + 要不要跳。from 不为空时从小人现在的位置算，
+    /// 要穿过房间才到得了的返回无穷大（这个判断在寻路之前，这样的入口不用再算室内路程）。
+    /// </summary>
+    float RestCost(Hole h, Vector2? from)
+    {
+        Vector2 foot = new Vector2(h.outFoot.x, h.outFoot.z);
         float outside;
         if (from.HasValue)
         {
@@ -394,12 +458,13 @@ public class BreachDirector : MonoBehaviour
             }
         }
         float crowd = Time.time - h.usedAt < 3f ? h.recent * crowdCost : 0f;
-        return inside + outside + crowd + (h.walk ? 0f : leapCost);
+        return outside + crowd + (h.walk ? 0f : leapCost);
     }
 
     /// <summary>
     /// 墙外的小人（在 from，要去 target，现在赶往 current）该不该改去别的入口：
     /// 现在的入口没了，或者有一个比它近 rerouteGain 米以上的，就返回那个更好的入口。
+    /// 室内路程不会比直线短，所以直线算下来已经赢不了的入口直接跳过，不寻路。
     /// </summary>
     public Hole BetterEntry(Hole current, Vector2 from, Vector2 target)
     {
@@ -411,7 +476,13 @@ public class BreachDirector : MonoBehaviour
         {
             if (h.ceiling || h == current || !Usable(h))
                 continue;
-            float c = EntryCost(h, target, from);
+            float rest = RestCost(h, from);
+            if (rest == float.MaxValue)
+                continue;
+            float atLeast = rest + Vector2.Distance(new Vector2(h.land.x, h.land.z), target);
+            if (atLeast >= bestCost || (!gone && atLeast + rerouteGain >= now))
+                continue;
+            float c = rest + InsideCost(h, target);
             if (c < bestCost) { bestCost = c; best = h; }
         }
         if (best == null || bestCost == float.MaxValue)

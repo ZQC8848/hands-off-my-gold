@@ -103,9 +103,9 @@ public class Wand : MonoBehaviour
     public PixPlays.ElementalVFX.BaseVfx blastPrefab;
     public float blastVfxRadius = 1f;
     [Tooltip("风吹到多远（米）、扇形的半角（度）。杖前面这个扇形里的小人都被吹到。")]
-    public float blastRange = 6f, blastAngle = 40f;
+    public float blastRange = 3.3f, blastAngle = 30f;
     [Tooltip("杖指着的落点周围这么远以内的小人也算被吹到（米）：站着往脚边指时，扇形扫不到地上的一大片。")]
-    public float blastSplash = 0.9f;
+    public float blastSplash = 0f;
     [Tooltip("被吹到的小人被推出去多远（米）、倒地多久（秒）。")]
     public float blastKnockback = 0.9f, blastDownTime = 0.5f;
 
@@ -578,7 +578,7 @@ public class Wand : MonoBehaviour
         bool InZone(Vector3 p)
         {
             Vector3 v = p - origin;
-            return (v.magnitude <= blastRange && Vector3.Angle(dir, v) <= blastAngle) || Vector3.Distance(p, aim) <= blastSplash;
+            return (v.magnitude <= blastRange && Vector3.Angle(dir, v) <= blastAngle) || (blastSplash > 0f && Vector3.Distance(p, aim) <= blastSplash);
         }
         Vector3 Push(Vector3 p)
         {
@@ -746,7 +746,7 @@ public class Wand : MonoBehaviour
             float best = assistAngle;
             foreach (var m in director.Active)
             {
-                if (m.Dead || m.Held)
+                if (m.Dead || m.Held || m.Friendly)
                     continue;
                 Vector3 to = m.BodyCenter - Tip;
                 if (to.sqrMagnitude > maxDistance * maxDistance)

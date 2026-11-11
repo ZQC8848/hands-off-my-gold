@@ -59,9 +59,11 @@ public static class AllySetup
         mage.maxHealth = health;
         mage.elementMaterials = materials;
         WearOnly(mageGo, "witch hat");
+        mageGo.GetComponent<Animator>().runtimeAnimatorController = MageController();
         var orb = GameObject.CreatePrimitive(PrimitiveType.Sphere);
         Object.DestroyImmediate(orb.GetComponent<Collider>());
         orb.name = "ElementOrb";
+        // 法师不拿法杖（用户 2026-11-12）：元素球浮在右肩外侧
         orb.transform.SetParent(mageGo.transform, false);
         orb.transform.localPosition = new Vector3(0.78f, 1.75f, 0.25f); // 右肩外侧、和脸差不多高（未缩放的小人高约 2.4）
         orb.transform.localScale = Vector3.one * 0.34f;
@@ -119,6 +121,41 @@ public static class AllySetup
             EditorSceneManager.MarkSceneDirty(director.gameObject.scene);
         }
         return $"Mage.prefab、Collector.prefab、Charger.prefab 已生成{(director != null ? "，已填到 " + director.gameObject.scene.name + " 的 MinionDirector 上" : "")}";
+    }
+
+    const string MageControllerPath = "Assets/Minions/Animations/Mage.controller";
+
+    /// <summary>
+    /// 法师的动画控制器：小偷的那一套加一个 Cast 状态（素材里的投掷动作 ThrowBomb，0.6 秒，当施法的挥手）。
+    /// 已经有了就只更新 Cast 状态，不重新生成（GUID 不变）。
+    /// </summary>
+    static RuntimeAnimatorController MageController()
+    {
+        var ctrl = AssetDatabase.LoadAssetAtPath<UnityEditor.Animations.AnimatorController>(MageControllerPath);
+        if (ctrl == null)
+        {
+            AssetDatabase.CopyAsset("Assets/Minions/Animations/Thief.controller", MageControllerPath);
+            ctrl = AssetDatabase.LoadAssetAtPath<UnityEditor.Animations.AnimatorController>(MageControllerPath);
+        }
+        AnimationClip throwClip = null;
+        var bomber = AssetDatabase.LoadAssetAtPath<UnityEditor.Animations.AnimatorController>("Assets/Minions/Animations/Bomber.controller");
+        if (bomber != null)
+            foreach (var st in bomber.layers[0].stateMachine.states)
+                if (st.state.name == "Throw") throwClip = st.state.motion as AnimationClip;
+        if (throwClip == null)
+        {
+            Debug.LogWarning("[AllySetup] 没找到投掷动作（Bomber.controller 的 Throw 状态），法师没有施法动画");
+            return ctrl;
+        }
+        var sm = ctrl.layers[0].stateMachine;
+        UnityEditor.Animations.AnimatorState cast = null;
+        foreach (var st in sm.states)
+            if (st.state.name == "Cast") cast = st.state;
+        if (cast == null) cast = sm.AddState("Cast");
+        cast.motion = throwClip;
+        EditorUtility.SetDirty(ctrl);
+        AssetDatabase.SaveAssets();
+        return ctrl;
     }
 
     /// <summary>customize_objects 下面只留这一顶帽子。</summary>

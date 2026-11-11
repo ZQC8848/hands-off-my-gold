@@ -41,6 +41,9 @@ public static class DesertTownBuilder
         var portal = Object.FindFirstObjectByType<ArenaPortal>(FindObjectsInactive.Include);
         if (portal == null || portal.arenaRoot == null) return "场景里没有 ArenaPortal";
         var arena = portal.arenaRoot.transform;
+        // 摆放按世界坐标的包围盒量尺寸，所以先把 ArenaRoot 摆正。预览对齐（AlignToSnapshot）会把它转一个角度，
+        // 带着这个角度重建的话房子的正面对不齐、窗户和屋顶的刷新点也会少（2026-11-12：屋顶从 14 个掉到 7 个）。
+        arena.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
         _rng = new System.Random(20261111);
         _houses.Clear();
         _tris = 0;
@@ -114,6 +117,10 @@ public static class DesertTownBuilder
         var rot = Quaternion.Euler(0f, yaw, 0f);
         var world = parent.TransformPoint(point);
         go.transform.SetPositionAndRotation(world - rot * anchor, rot * prefab.transform.rotation);
+        float sink = BaseLift(go);
+        foreach (var (model, extra) in ExtraSink)
+            if (path.EndsWith(model)) sink += extra;
+        if (sink > 0f) go.transform.position -= parent.up * sink;
         foreach (var c in go.GetComponentsInChildren<Collider>()) Object.DestroyImmediate(c); // 只用来看
         foreach (var r in go.GetComponentsInChildren<Renderer>())
         {
@@ -122,6 +129,40 @@ public static class DesertTownBuilder
             if (mf != null && mf.sharedMesh != null) _tris += mf.sharedMesh.triangles.Length / 3;
         }
         return go;
+    }
+
+    /// <summary>
+    /// 这个物体的"主体底面"比它的最低点高多少。有几栋房子（desert_b_04、a_03、c_05、c_01、c_04）和几块大石头的模型
+    /// 底下伸出一小块台阶或柱脚，按最低点贴地的话墙脚会悬空 5–55 厘米（2026-11-12 真机上看到房子浮着）。
+    /// 从最低点往上每 5 厘米看一次：这个高度以下的顶点占地超过整体的六成，就认为到了主体底面，物体往下沉这么多。
+    /// 只管占地 3 米以上的（房子、大石头）；树和仙人掌本来就只有树干着地，找不到这样的高度，不动。
+    /// </summary>
+    /// <summary>
+    /// 个别模型的底边不是平的（是给坡地做的），按主体底面贴地之后高的那一侧还悬着，再多沉一点。
+    /// desert_a_03（内圈的白房子）：右侧墙脚和外楼梯比左侧高约 0.3 米（2026-11-12 真机上看到它还浮着）。
+    /// </summary>
+    static readonly (string model, float extra)[] ExtraSink = { ("SM_building_desert_a_03", 0.3f) };
+
+    static float BaseLift(GameObject go)
+    {
+        var pts = new List<Vector3>();
+        foreach (var mf in go.GetComponentsInChildren<MeshFilter>())
+            if (mf.sharedMesh != null)
+                foreach (var v in mf.sharedMesh.vertices) pts.Add(mf.transform.TransformPoint(v));
+        if (pts.Count == 0) return 0f;
+        Vector3 min = pts[0], max = pts[0];
+        foreach (var q in pts) { min = Vector3.Min(min, q); max = Vector3.Max(max, q); }
+        float full = (max.x - min.x) * (max.z - min.z);
+        if (Mathf.Max(max.x - min.x, max.z - min.z) < 3f || full <= 0f) return 0f;
+        for (float h = 0.05f; h <= 0.801f; h += 0.05f)
+        {
+            float ax = float.MaxValue, bx = float.MinValue, az = float.MaxValue, bz = float.MinValue;
+            foreach (var q in pts)
+                if (q.y <= min.y + h) { ax = Mathf.Min(ax, q.x); bx = Mathf.Max(bx, q.x); az = Mathf.Min(az, q.z); bz = Mathf.Max(bz, q.z); }
+            if ((bx - ax) * (bz - az) > 0.6f * full)
+                return h - 0.05f;
+        }
+        return 0f;
     }
 
     static Vector3 Polar(float angle, float radius, float y = GroundY)

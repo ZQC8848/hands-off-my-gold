@@ -38,7 +38,6 @@ public class Charger : Minion
     public override void Init(MinionDirector director, Vector2 position, float scale)
     {
         base.Init(director, position, scale);
-        SetHittable(false);
         AllyLook.Apply(this);
         if (_armature == null)
         {
@@ -53,6 +52,10 @@ public class Charger : Minion
         _target = null;
         Enter(State.Guard);
     }
+
+    // 被玩家打到：冲锋作废，起来之后回去待命
+    protected override void OnHit(float damage) { if (Current != State.Guard) Enter(State.Guard); }
+    protected override void OnLanded() => Enter(State.Guard);
 
     void Enter(State s)
     {
@@ -91,7 +94,23 @@ public class Charger : Minion
         return false;
     }
 
+    /// <summary>没有人抱着金币时也撞的：在地上站着、跑着的敌人（躺在地上的不撞，免得追着同一个打）。</summary>
+    static bool Loiterer(Minion m)
+        => m != null && !m.Friendly && !m.Dead && !m.Passing && !m.Held && !m.OffGrid && !m.Down;
+
+    bool _targetCarries;
+
+    bool TargetValid() => _targetCarries ? Carrier(_target) : Loiterer(_target);
+
+    /// <summary>先找抱着金币的；一个都没有，再找没抱金币的敌人（用户 2026-11-12）。</summary>
     Minion PickTarget()
+    {
+        var t = PickTarget(true);
+        _targetCarries = t != null;
+        return t != null ? t : PickTarget(false);
+    }
+
+    Minion PickTarget(bool carriers)
     {
         Minion best = null;
         float bestD = noticeRange;
@@ -99,7 +118,7 @@ public class Charger : Minion
         int me = grid.NearestNode(Pos, Height);
         foreach (var m in Director.Active)
         {
-            if (!Carrier(m))
+            if (carriers ? !Carrier(m) : !Loiterer(m))
                 continue;
             float d = Vector2.Distance(m.Pos, Pos);
             if (d >= bestD)
@@ -137,7 +156,13 @@ public class Charger : Minion
 
             case State.Charge:
             {
-                if (!Carrier(_target))
+                // 正追着一个没抱金币的，这时候有人抱着金币跑了：改去撞抱金币的
+                if (!_targetCarries && _timer > 0.3f)
+                {
+                    var carrier = PickTarget(true);
+                    if (carrier != null) { _target = carrier; _targetCarries = true; _repath = 0f; }
+                }
+                if (!TargetValid())
                 {
                     // 目标没了（金币掉了、被别人打倒了、跳出墙洞了）：换一个，没有就回去
                     _target = PickTarget();
@@ -188,34 +213,7 @@ public class Charger : Minion
     }
 
     /// <summary>平时：走到矿车侧面自己的位置，到了就站着。</summary>
-    void Follow(float dt)
-    {
-        if (Director.Wagon == null)
-        {
-            Play("Idle", 0.15f);
-            return;
-        }
-        Vector2 goal = WagonSide(followDistance, out Vector2 other);
-        if (_repath <= 0f || Blocked)
-        {
-            _repath = 0.3f;
-            if (Vector2.Distance(Pos, goal) > 0.3f)
-            {
-                bool ok = Director.Grid.Walkable(goal) && MoveTo(goal);
-                if (!ok) ok = Director.Grid.Walkable(other) && MoveTo(other);
-                if (!ok) Stop();
-            }
-            else
-                Stop();
-        }
-        if (HasPath)
-        {
-            Play("Run", 0.1f, runAnimSpeed);
-            Advance(dt);
-        }
-        else
-            Play("Idle", 0.15f);
-    }
+    void Follow(float dt) => FollowWagonSide(dt, followDistance, followSpeed);
 
     float _leanTarget;
 

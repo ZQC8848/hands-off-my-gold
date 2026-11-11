@@ -23,6 +23,17 @@ public class TownSpawns : MonoBehaviour
     [Tooltip("同一个点在这么多秒内又被用到：后来的排队，晚一点再出来。")]
     public float reuseSeconds = 2.5f;
 
+    Transform _ground;
+    /// <summary>镇上地面的高度（世界坐标）：搭建脚本放的那块叫 Ground 的地面；找不到就用这个物体自己的高度。</summary>
+    public float GroundWorldY
+    {
+        get
+        {
+            if (_ground == null) _ground = transform.Find("Ground");
+            return _ground != null ? _ground.position.y : transform.position.y;
+        }
+    }
+
     float[] _usedAt;
     int[] _usedCount;
 
@@ -65,6 +76,42 @@ public class TownSpawns : MonoBehaviour
         else _usedCount[best] = 0;
         _usedAt[best] = Time.time;
         var p = points[best];
+        world = new Point
+        {
+            kind = p.kind,
+            inside = transform.TransformPoint(p.inside),
+            sill = transform.TransformPoint(p.sill),
+            ground = transform.TransformPoint(p.ground),
+        };
+        return true;
+    }
+
+    readonly List<int> _exits = new List<int>();
+
+    /// <summary>
+    /// 给从 foot（世界坐标，洞外的落脚点）离场的小人随机挑一个去处：这一侧的窗户和屋顶里随机一个，
+    /// 这一侧没有窗户和屋顶就用街口，一个都没有返回 false。返回的点是世界坐标。
+    /// </summary>
+    public bool PickExit(Vector3 foot, Vector3 outward, out Point world)
+    {
+        world = default;
+        outward.y = 0f;
+        outward.Normalize();
+        _exits.Clear();
+        int street = -1;
+        for (int i = 0; i < points.Count; i++)
+        {
+            Vector3 to = transform.TransformPoint(points[i].ground) - foot;
+            to.y = 0f;
+            if (to.magnitude < 0.5f || Vector3.Angle(to, outward) > maxAngle)
+                continue;
+            if (points[i].kind == Kind.Street) street = i;
+            else _exits.Add(i);
+        }
+        int pick = _exits.Count > 0 ? _exits[Random.Range(0, _exits.Count)] : street;
+        if (pick < 0)
+            return false;
+        var p = points[pick];
         world = new Point
         {
             kind = p.kind,
