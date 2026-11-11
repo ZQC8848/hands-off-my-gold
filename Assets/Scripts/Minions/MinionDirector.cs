@@ -67,6 +67,9 @@ public class MinionDirector : MonoBehaviour
     void OnDisable() { if (Instance == this) Instance = null; }
 
     public MinionNavGrid Grid { get; private set; }
+    /// <summary>破墙的总管。房间里有可破的墙时小人走墙洞，否则（编辑器里的实验场景）从贴墙的格子进出。</summary>
+    public BreachDirector Breach { get; private set; }
+    bool ViaHoles => Breach != null && Breach.Active;
     public Transform Room => track.transform;
     public float FloorY { get; private set; }
     /// <summary>被小人带出房间的金币总数。</summary>
@@ -180,6 +183,14 @@ public class MinionDirector : MonoBehaviour
         FloorY = track.Room.floorY;
         Grid = MinionNavGrid.Build(track.Room, track, _stations != null ? _stations.PostFeet : null);
         BuildTableTops();
+        if (Breach == null)
+        {
+            Breach = GetComponent<BreachDirector>();
+            if (Breach == null && FindFirstObjectByType<RoomWalls>() != null)
+                Breach = gameObject.AddComponent<BreachDirector>();
+        }
+        if (Breach != null)
+            Breach.BeginLevel();
         int walk = 0;
         foreach (bool w in Grid.walkable)
             if (w) walk++;
@@ -239,6 +250,15 @@ public class MinionDirector : MonoBehaviour
         int me = Grid.NearestNode(from, fromHeight);
         if (me < 0)
             return false;
+        if (ViaHoles)
+        {
+            // 从最近的墙洞出去（到了洞前由 Exit 接手，跳出去）
+            var hole = Breach.NearestExit(from, Grid.region[me]);
+            if (hole == null)
+                return false;
+            exit = new Vector2(hole.land.x, hole.land.z);
+            return true;
+        }
         float best = float.MaxValue;
         foreach (int k in Grid.edgeCells)
         {
@@ -273,6 +293,17 @@ public class MinionDirector : MonoBehaviour
         if (target == null)
             return;
         Vector2 coin = ToRoom(target.transform.position);
+        if (ViaHoles)
+        {
+            var hole = Breach.PickEntry(coin, minSpawnDistance);
+            if (hole == null || Grid.region[hole.landNode] != Grid.region[coinCell])
+                return;
+            var sc = (Scavenger)Take(scavengerPrefab, "Scavenger");
+            sc.Init(this, new Vector2(hole.land.x, hole.land.z), minionScale);
+            _active.Add(sc);
+            SendThrough(sc, hole);
+            return;
+        }
         int pick = -1;
         float best = float.MaxValue;
         float min2 = minSpawnDistance * minSpawnDistance;
@@ -349,7 +380,7 @@ public class MinionDirector : MonoBehaviour
             }
         }
         // 笨鹅：第一个装金币站之后才有，场上最多 maxGeese 只，每隔 gooseInterval 秒补一只
-        if (goosePrefab != null && _gooseUnlocked)
+        if (goosePrefab != null && _gooseUnlocked && (!ViaHoles || Breach.HasCeilingHole))
         {
             if (_gooseWait < 0f)
                 _gooseWait = gooseDelay;
@@ -403,6 +434,8 @@ public class MinionDirector : MonoBehaviour
     {
         // 进场点：和铁轨连通、离矿车不太近的贴墙格子里随机挑一个
         Vector2 cart = ToRoom(Wagon.transform.position);
+        if (ViaHoles)
+            return SpawnThrough(prefab, label, Breach.PickEntry(cart, minSpawnDistance));
         int trackRegion = Grid.trackPos.Length > 0 ? Grid.region[2 * Grid.CellCount] : -1;
         int pick = -1;
         for (int attempt = 0; attempt < 40 && pick < 0; attempt++)
@@ -419,6 +452,52 @@ public class MinionDirector : MonoBehaviour
         t.transform.localRotation = Quaternion.LookRotation(new Vector3(dir.x, 0f, dir.y), Vector3.up);
         _active.Add(t);
         return t;
+    }
+
+    /// <summary>从指定的墙洞放一个小人进来：在墙外出现，跑到洞外面，跳进来。洞是空的（还没有洞）就不放。</summary>
+    public Minion SpawnThrough(GameObject prefab, string label, BreachDirector.Hole hole)
+    {
+        if (hole == null || prefab == null)
+            return null;
+        var t = Take(prefab, label);
+        t.Init(this, new Vector2(hole.land.x, hole.land.z), minionScale);
+        _active.Add(t);
+        SendThrough(t, hole);
+        return t;
+    }
+
+    readonly Dictionary<BreachDirector.Hole, (float until, int count)> _queue = new();
+
+    void SendThrough(Minion m, BreachDirector.Hole hole)
+    {
+        // 同一个洞外面短时间内来了好几个：一个排在一个后面，免得叠在一起
+        _queue.TryGetValue(hole, out var q);
+        int index = Time.time < q.until ? q.count : 0;
+        _queue[hole] = (Time.time + 2.5f, index + 1);
+        m.EnterThroughHole(Breach.OutsideStart(hole, index), hole.outFoot, hole.via, hole.land, Mathf.Max(1.2f, m.speed));
+    }
+
+    /// <summary>一个侧墙的洞刚被撞开：车上有金币就从这个洞进来一小队普通小偷。</summary>
+    public void OnHoleOpened(BreachDirector.Hole hole, int squad)
+    {
+        if (thiefPrefab == null || Coins == null || Coins.Count == 0 || Failed || Wagon == null)
+            return;
+        for (int i = 0; i < squad; i++)
+            SpawnThrough(thiefPrefab, "Thief", hole);
+    }
+
+    /// <summary>
+    /// 小人跑到了出口：有墙洞就从洞里跳出去再回收，没有就直接回收。
+    /// </summary>
+    public void Exit(Minion m)
+    {
+        var hole = ViaHoles ? Breach.HoleAt(m.Pos, 0.5f) : null;
+        if (hole == null)
+        {
+            Despawn(m);
+            return;
+        }
+        m.LeaveThroughHole(hole.via, hole.outFoot, () => Despawn(m));
     }
 
     /// <summary>从对象池里取一个这种小人（没有就新建）。还没进场，调用方自己 Init。</summary>
@@ -470,25 +549,39 @@ public class MinionDirector : MonoBehaviour
         if (bomberPrefab != null && !bomberHere && Coins != null && Coins.Count >= bomberMinCoins) options.Add((bomberPrefab, "Bomber"));
         if (options.Count == 0 || Wagon == null)
             return;
-        // 进场点：离矿车最远的那几个贴墙格子里随机一个（飞得久一点，玩家有时间抬头）
+        // 进场点：离矿车最远的那几个贴墙格子里随机一个（飞得久一点，玩家有时间抬头）；有墙洞时只从天花板的洞进来
         Vector2 cart = ToRoom(Wagon.transform.position);
         int pick = -1;
         float best = -1f;
-        for (int attempt = 0; attempt < 12; attempt++)
+        Vector2 from;
+        float fromFeet = -1f;
+        if (ViaHoles)
         {
-            int k = Grid.edgeCells[Random.Range(0, Grid.edgeCells.Count)];
-            float d = (Grid.Center(k) - cart).sqrMagnitude;
-            if (d > best)
-            {
-                best = d;
-                pick = k;
-            }
+            var hole = Breach.RandomCeiling();
+            if (hole == null)
+                return;
+            from = new Vector2(hole.via.x, hole.via.z);
+            fromFeet = hole.via.y + 0.3f;
         }
-        if (pick < 0)
-            return;
+        else
+        {
+            for (int attempt = 0; attempt < 12; attempt++)
+            {
+                int k = Grid.edgeCells[Random.Range(0, Grid.edgeCells.Count)];
+                float d = (Grid.Center(k) - cart).sqrMagnitude;
+                if (d > best)
+                {
+                    best = d;
+                    pick = k;
+                }
+            }
+            if (pick < 0)
+                return;
+            from = Grid.Center(pick);
+        }
         var (prefab, label) = options[Random.Range(0, options.Count)];
         var passenger = Take(prefab, label);
-        passenger.Init(this, Grid.Center(pick), minionScale);
+        passenger.Init(this, from, minionScale);
         _active.Add(passenger);
         Goose g = null;
         while (_goosePool.Count > 0 && g == null)
@@ -496,7 +589,7 @@ public class MinionDirector : MonoBehaviour
         if (g == null)
             g = Instantiate(goosePrefab, Room).GetComponent<Goose>();
         g.name = "Goose";
-        g.Init(this, Grid.Center(pick), passenger, gooseScale);
+        g.Init(this, from, passenger, gooseScale, fromFeet);
         Debug.Log($"[MinionDirector] 笨鹅带着 {label} 进场");
     }
 
@@ -567,6 +660,23 @@ public class MinionDirector : MonoBehaviour
     }
 
     public void OnGooseGone(Goose g) => _goosePool.Push(g);
+
+    /// <summary>鹅从哪里离开：有墙洞时是最近的天花板洞（exitFeet 是要升到的高度），否则和小人一样去墙边。</summary>
+    public bool TryGetGooseExit(Vector2 from, out Vector2 exit, out float exitFeet)
+    {
+        exitFeet = -1f;
+        if (ViaHoles)
+        {
+            var hole = Breach.NearestCeiling(from);
+            if (hole != null)
+            {
+                exit = new Vector2(hole.via.x, hole.via.z);
+                exitFeet = hole.via.y + 0.3f;
+                return true;
+            }
+        }
+        return TryGetExit(from, 0f, out exit);
+    }
 
     public void OnGooseDowned(Goose g)
     {
@@ -724,6 +834,9 @@ public class MinionDirector : MonoBehaviour
             _goosePool.Push(g);
         }
         Bomb.RecycleAll();
+        _queue.Clear();
+        if (Breach != null)
+            Breach.BeginLevel();
         if (_seatOwner != null)
             System.Array.Clear(_seatOwner, 0, _seatOwner.Length);
     }

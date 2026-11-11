@@ -329,7 +329,7 @@ public class Bomber : Minion
                         _coin = null;
                         Director.OnCoinsStolen(this, 1);
                     }
-                    Director.Despawn(this);
+                    Director.Exit(this);
                 }
                 break;
         }

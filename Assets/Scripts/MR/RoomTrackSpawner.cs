@@ -17,6 +17,9 @@ public class RoomTrackSpawner : MonoBehaviour
 
     bool _spawned;
 
+    /// <summary>房间检查做完时（铁轨生成之后）。界面据此显示"房间偏小"的提示或"不能进入游戏"的原因；第一版规划器传 null。</summary>
+    public static event System.Action<RoomFit> RoomChecked;
+
     void Awake()
     {
         foreach (var c in cars)
@@ -52,6 +55,10 @@ public class RoomTrackSpawner : MonoBehaviour
         var plan = track.LastPlan;
         Debug.Log($"[RoomTrackSpawner] 规划用时 {track.PlanMilliseconds:F0} ms，三角面 {track.TriangleCount}\n" +
                   (plan != null ? string.Join("\n", plan.log) : "没有规划结果"));
+        var fit = track.Fit;
+        if (fit != null && fit.tier != RoomFit.Tier.Ok)
+            Debug.LogWarning($"[RoomTrackSpawner] 房间检查：{fit.tier}，{fit.Message}（可用 {fit.usableArea:F1} m²，离墙 {fit.wallClearance:F2} m）");
+        RoomChecked?.Invoke(fit);
         if (track.Length < minLength)
         {
             Debug.LogWarning($"[RoomTrackSpawner] 轨道只有 {track.Length:F1} m，不发车");

@@ -60,7 +60,7 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
     public bool Held => _held;
     /// <summary>被扔出去或被打飞，还在半空。</summary>
     public bool Thrown => _thrown;
-    public bool CanBeGrabbed => !Dead && !_held && gameObject.activeInHierarchy;
+    public bool CanBeGrabbed => !Dead && !_held && _passage == Passage.None && gameObject.activeInHierarchy;
     /// <summary>正挂在笨鹅脚下。</summary>
     public bool Carried => _held && _carried;
     bool _carried;
@@ -142,6 +142,8 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
         _dropFromY = float.NaN;
         _holdAnchor = null;
         _pendingLanded = false;
+        _passage = Passage.None;
+        _passDone = null;
         _deadTime = 0f;
         stagger = 0f;
         _knock = Vector2.zero;
@@ -328,6 +330,11 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
             }
             return;
         }
+        if (_passage != Passage.None)
+        {
+            PassageTick(dt);
+            return;
+        }
         if (stagger > 0f)
         {
             stagger -= dt;
@@ -343,6 +350,118 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
 
     /// <summary>子类的状态机（没死、没在硬直时每帧调用）。</summary>
     protected virtual void Tick(float dt) { }
+
+    // ---------------------------------------------------------------- 穿墙洞进出场
+
+    enum Passage { None, RunIn, LeapIn, LeapOut }
+    Passage _passage;
+    Vector3 _passFrom, _passVia, _passTo, _passLand;   // 房间坐标：x、离地板的高度、z
+    float _passT, _passTime, _passSpeed;
+    System.Action _passDone;
+
+    /// <summary>正在墙外跑向墙洞、或者正在跳过墙洞（进或出）。这段时间子类的状态机不运行。</summary>
+    public bool Passing => _passage != Passage.None;
+
+    void SetRoomPosition(Vector3 p) => transform.localPosition = new Vector3(p.x, Director.FloorY + p.y, p.z);
+
+    /// <summary>
+    /// 从墙外进场：在 start 出现，跑到洞外面的 foot，再穿过洞心 via 跳到房间里的 land（都是房间坐标：x、离地高度、z）。
+    /// 跳过墙洞不受跳跃高度限制。要在 Init 之后调用（Init 把小人放在 land 并规划好了路，落地后接着走）。
+    /// </summary>
+    public void EnterThroughHole(Vector3 start, Vector3 foot, Vector3 via, Vector3 land, float runSpeed)
+    {
+        _passage = Passage.RunIn;
+        _passFrom = start;
+        _passTo = foot;
+        _passVia = via;
+        _passLand = land;
+        _passSpeed = Mathf.Max(0.3f, runSpeed);
+        _passDone = null;
+        OffGrid = true;
+        SetRoomPosition(start);
+        FacePassage(foot - start);
+        _state = null;
+    }
+
+    /// <summary>从现在的位置穿过洞心 via 跳到墙外的 outside，落地后调用 done（一般是回收）。跳的过程中打不到它。</summary>
+    public void LeaveThroughHole(Vector3 via, Vector3 outside, System.Action done)
+    {
+        FinishHop();
+        Stop();
+        _passage = Passage.LeapOut;
+        _passFrom = new Vector3(Pos.x, Height, Pos.y);
+        _passVia = via;
+        _passTo = outside;
+        _passT = 0f;
+        _passTime = LeapSeconds(_passFrom, via, outside);
+        _passDone = done;
+        OffGrid = true;
+        if (_collider != null)
+            _collider.enabled = false;
+        FacePassage(outside - _passFrom);
+        _state = null;
+        Play("Jump", 0.05f, 1f / _passTime);
+    }
+
+    static float LeapSeconds(Vector3 a, Vector3 via, Vector3 b) =>
+        0.5f + 0.12f * Mathf.Max(0f, via.y - Mathf.Min(a.y, b.y));
+
+    void FacePassage(Vector3 dir)
+    {
+        dir.y = 0f;
+        if (dir.sqrMagnitude > 1e-6f)
+            transform.localRotation = Quaternion.LookRotation(dir, Vector3.up);
+    }
+
+    void PassageTick(float dt)
+    {
+        if (_passage == Passage.RunIn)
+        {
+            Vector3 p = new Vector3(transform.localPosition.x, 0f, transform.localPosition.z);
+            Vector3 to = _passTo - p;
+            to.y = 0f;
+            float d = to.magnitude, step = _passSpeed * dt;
+            Play("Run", 0.1f, 1.4f);
+            if (d > step)
+            {
+                SetRoomPosition(p + to / d * step);
+                FacePassage(to);
+                return;
+            }
+            _passage = Passage.LeapIn;
+            _passFrom = _passTo;
+            _passTo = _passLand;
+            _passT = 0f;
+            _passTime = LeapSeconds(_passFrom, _passVia, _passTo);
+            FacePassage(_passTo - _passFrom);
+            _state = null;
+            Play("Jump", 0.05f, 1f / _passTime);
+            return;
+        }
+        // 二次曲线，t = 0.5 时正好经过洞心
+        _passT = Mathf.Min(1f, _passT + dt / _passTime);
+        float t = _passT, u = 1f - t;
+        Vector3 c = 2f * _passVia - 0.5f * (_passFrom + _passTo);
+        SetRoomPosition(u * u * _passFrom + 2f * u * t * c + t * t * _passTo);
+        if (_passT < 1f)
+            return;
+        bool entering = _passage == Passage.LeapIn;
+        _passage = Passage.None;
+        _state = null;
+        if (entering)
+        {
+            OffGrid = false;
+            Height = _passTo.y;
+            Pos = new Vector2(_passTo.x, _passTo.z);
+            _squash = 1f;
+        }
+        else
+        {
+            var done = _passDone;
+            _passDone = null;
+            done?.Invoke();
+        }
+    }
 
     // ---------------------------------------------------------------- 受击
 
@@ -386,9 +505,22 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
         if (away.sqrMagnitude < 1e-6f)
             away = Random.insideUnitCircle;
         lastHitDir = away.normalized;
-        _knock = lastHitDir * Mathf.Min(damage * knockbackPerDamage, maxKnockback);
-        _knockSpeed = maxKnockback / 0.15f;
-        stagger = staggerTime;
+        if (_passage != Passage.None)
+        {
+            // 还在墙外或正在跳过墙洞（玩家隔着洞打中了它）：只扣血，不击退、不打断；血没了就倒在原地
+            if (Health > 0f)
+            {
+                if (Face != null)
+                    Face.Flash(MinionExpression.Hit, 0.45f);
+                return;
+            }
+        }
+        else
+        {
+            _knock = lastHitDir * Mathf.Min(damage * knockbackPerDamage, maxKnockback);
+            _knockSpeed = maxKnockback / 0.15f;
+            stagger = staggerTime;
+        }
         if (Health <= 0f)
         {
             Dead = true;
@@ -416,6 +548,11 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
     {
         if (Dead || Director == null || _held || _thrown)
             return;
+        if (_passage != Passage.None)
+        {
+            ApplyHit(damage, away);
+            return;
+        }
         FinishHop();
         ApplyHit(damage, away);
         if (Dead)
@@ -576,7 +713,7 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
     /// <summary>被拳头（或任何挥得够快的手）打中：沿 velocity 飞出去。</summary>
     public void Punch(Vector3 velocity, float damage)
     {
-        if (Dead)
+        if (Dead || _passage != Passage.None)
             return;
         if (_held)
         {

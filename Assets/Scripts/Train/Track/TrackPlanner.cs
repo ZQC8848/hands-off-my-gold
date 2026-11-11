@@ -103,6 +103,17 @@ public static class TrackPlanner
         public Vector3 forward;
     }
 
+    public enum SlotKind { StartGate, CoinStation, FinishGate }
+
+    public struct Slot
+    {
+        public SlotKind kind;
+        /// <summary>站位中心的弧长。</summary>
+        public float s;
+        /// <summary>站位下面的支撑面离地高度：0 是地板，大于 0 是桌面。</summary>
+        public float support;
+    }
+
     public struct Bridge
     {
         public float startS, endS, maxHeight;
@@ -123,6 +134,12 @@ public static class TrackPlanner
         public List<Vector2> loop, simplified;
         public int tightCorners;
         public bool ok;
+        /// <summary>房间大小检查的结果（只有 <see cref="TrackGrowPlanner"/> 填）。</summary>
+        public RoomFit fit;
+        /// <summary>规划器预留的站位：起点门架、装金币站、终点门架，按弧长排列（只有 <see cref="TrackGrowPlanner"/> 填）。</summary>
+        public List<Slot> slots = new();
+        /// <summary>轨道和自己交叉的位置（上层的弧长）。</summary>
+        public List<float> crossings = new();
     }
 
     // ---------------------------------------------------------------- 栅格
@@ -139,6 +156,8 @@ public static class TrackPlanner
         public int[] owner;
         /// <summary>到最近障碍（墙或家具）的距离（米）。</summary>
         public float[] dist;
+        /// <summary>到最近的墙（含地板外面、垂到地面的窗帘）的距离，和到最近的只能绕开的家具的距离（米）。</summary>
+        public float[] dWall, dFurn;
         /// <summary>离墙、离家具的余量取较小值：min(到墙距离 − wallClearance, 到家具距离 − furnitureClearance)。路线骨架是它的零等值线。</summary>
         public float[] margin;
         /// <summary>
@@ -164,7 +183,7 @@ public static class TrackPlanner
         public bool Hard(Vector2 p) => !Cell(p, out int i, out int j) || hard[j * nx + i];
     }
 
-    static Grid Rasterize(RoomLayout room, Settings st, HashSet<int> demoted)
+    internal static Grid Rasterize(RoomLayout room, Settings st, HashSet<int> demoted)
     {
         var min = new Vector2(float.MaxValue, float.MaxValue);
         var max = new Vector2(float.MinValue, float.MinValue);
@@ -239,6 +258,8 @@ public static class TrackPlanner
         g.dist = DistanceTransform(g.hard, g.nx, g.ny, g.cell);
         var dWall = DistanceTransform(wallMask, g.nx, g.ny, g.cell);
         var dFurn = DistanceTransform(furnMask, g.nx, g.ny, g.cell);
+        g.dWall = dWall;
+        g.dFurn = dFurn;
         g.margin = new float[n];
         for (int k = 0; k < n; k++)
             g.margin[k] = Mathf.Min(dWall[k] - st.wallClearance, dFurn[k] - st.furnitureClearance);
@@ -266,7 +287,7 @@ public static class TrackPlanner
     }
 
     /// <summary>Felzenszwalb–Huttenlocher 精确欧氏距离变换，先按列后按行各做一遍一维变换（用 double，避免大数相减丢精度）。</summary>
-    static float[] DistanceTransform(bool[] mask, int nx, int ny, float cell)
+    internal static float[] DistanceTransform(bool[] mask, int nx, int ny, float cell)
     {
         const double inf = 1e10;
         var result = new float[nx * ny];
@@ -1006,7 +1027,7 @@ public static class TrackPlanner
         return order;
     }
 
-    static float Dilate1(float[] a, int k, int w)
+    internal static float Dilate1(float[] a, int k, int w)
     {
         float m = 0f;
         for (int x = Mathf.Max(0, k - w); x <= Mathf.Min(a.Length - 1, k + w); x++)
@@ -1014,7 +1035,7 @@ public static class TrackPlanner
         return m;
     }
 
-    static float[] Dilate(float[] a, int w)
+    internal static float[] Dilate(float[] a, int w)
     {
         var r = new float[a.Length];
         for (int k = 0; k < a.Length; k++)
@@ -1023,7 +1044,7 @@ public static class TrackPlanner
     }
 
     /// <summary>前后各扫一遍，相邻两点高度差不超过 maxStep；只抬高。</summary>
-    static void LimitSlope(float[] h, float maxStep)
+    internal static void LimitSlope(float[] h, float maxStep)
     {
         for (int k = 1; k < h.Length; k++)
             h[k] = Mathf.Max(h[k], h[k - 1] - maxStep);
@@ -1031,7 +1052,7 @@ public static class TrackPlanner
             h[k] = Mathf.Max(h[k], h[k + 1] - maxStep);
     }
 
-    static float[] Smooth(float[] a, int w)
+    internal static float[] Smooth(float[] a, int w)
     {
         var r = new float[a.Length];
         for (int k = 0; k < a.Length; k++)
@@ -1048,7 +1069,7 @@ public static class TrackPlanner
         return r;
     }
 
-    static Vector2 Centroid(List<Vector2> poly)
+    internal static Vector2 Centroid(List<Vector2> poly)
     {
         Vector2 c = Vector2.zero;
         foreach (var p in poly)

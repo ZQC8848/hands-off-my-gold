@@ -307,15 +307,10 @@ public class Thief : Minion
                 Play("Run", 0.1f, runAnimSpeed);
                 if (Advance(dt))
                 {
+                    // 金币还拿在手上，跟着它一起跳出墙洞，回收时（OnDespawn）才收走
                     if (_coins.Count > 0)
-                    {
-                        int n = _coins.Count;
-                        foreach (var c in _coins)
-                            c.Recycle();
-                        _coins.Clear();
-                        Director.OnCoinsStolen(this, n);
-                    }
-                    Director.Despawn(this);
+                        Director.OnCoinsStolen(this, _coins.Count);
+                    Director.Exit(this);
                 }
                 break;
         }

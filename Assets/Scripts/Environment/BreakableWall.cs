@@ -144,6 +144,18 @@ public class BreakableWall : MonoBehaviour, ISpellDamageable
     static readonly int JitterId = Shader.PropertyToID("_Jitter");
     static readonly int PatternSeedId = Shader.PropertyToID("_PatternSeed");
     static readonly int OverlayId = Shader.PropertyToID("_Overlay");
+    static readonly int WallShocksId = Shader.PropertyToID("_WallShocks");
+    static readonly int WallShockCountId = Shader.PropertyToID("_WallShockCount");
+
+    // 冲击波：墙面上从撞击点扩出去的一圈亮环（xy = 墙面坐标，z = 当前半径，w = 强度 1 → 0）
+    const int MaxShocks = 4;
+    readonly Vector4[] _shocks = new Vector4[MaxShocks];
+    readonly float[] _shockAge = new float[MaxShocks];
+    int _shockCount;
+    [Header("冲击波（小人在墙外撞墙）")]
+    [Tooltip("亮环扩到多大（米）、用多久（秒）。")]
+    public float shockRadius = 1.1f, shockSeconds = 0.5f;
+    Vector3? _pushOverride;   // 这次脱落的碎块朝哪边飞（世界方向）；空 = 远离相机
 
     public bool IsCollapsed => _collapsed;
     public int PieceCount => _pieces.Count;
@@ -395,6 +407,106 @@ public class BreakableWall : MonoBehaviour, ISpellDamageable
         }
         if (changed)
             ApplyCrackUniforms();
+        if (_shockCount > 0)
+            UpdateShocks();
+    }
+
+    void UpdateShocks()
+    {
+        int n = 0;
+        for (int i = 0; i < _shockCount; i++)
+        {
+            float age = _shockAge[i] + Time.deltaTime;
+            if (age >= shockSeconds)
+                continue;
+            float k = age / shockSeconds;
+            // 先快后慢地扩开，同时变淡
+            _shocks[n] = new Vector4(_shocks[i].x, _shocks[i].y, shockRadius * (1f - (1f - k) * (1f - k)), 1f - k);
+            _shockAge[n] = age;
+            n++;
+        }
+        _shockCount = n;
+        foreach (var m in _uniformTargets)
+        {
+            if (m == null) continue;
+            m.SetVectorArray(WallShocksId, _shocks);
+            m.SetFloat(WallShockCountId, _shockCount);
+        }
+    }
+
+    // ── 小人从墙外撞墙（BreachDirector 用）─────────────────────────────────────
+
+    /// <summary>墙面的宽和高（米）。墙面坐标的原点在左下角。</summary>
+    public Vector2 Size => LocalBounds.size;
+    /// <summary>天花板这类水平的面。</summary>
+    public bool Horizontal => Mathf.Abs(Vector3.Dot(transform.forward, Vector3.up)) > 0.7f;
+    /// <summary>朝房间里面的法线（世界方向）。</summary>
+    public Vector3 Inward => -transform.forward;
+    /// <summary>世界坐标里的点投到墙面上的墙面坐标。</summary>
+    public Vector2 WallPoint(Vector3 world) => (Vector2)transform.InverseTransformPoint(world) - (Vector2)_origin;
+    /// <summary>墙面坐标 → 世界坐标。depth01：0 是朝房间的那一面，1 是背面。</summary>
+    public Vector3 WorldPoint(Vector2 p, float depth01 = 0.5f) =>
+        transform.TransformPoint(new Vector3(_origin.x + p.x, _origin.y + p.y, Mathf.Lerp(LocalBounds.min.z, LocalBounds.max.z, depth01)));
+
+    /// <summary>p 这里是不是已经有洞：离它最近的那块、以及种子在 radius 内的碎块都已经脱落。</summary>
+    public bool IsOpenAt(Vector2 p, float radius)
+    {
+        if (!_built || _pieces.Count == 0)
+            return false;
+        Piece nearest = null;
+        float best = float.MaxValue;
+        foreach (var piece in _pieces)
+        {
+            float d = (piece.seed - p).sqrMagnitude;
+            if (d < best) { best = d; nearest = piece; }
+            if (d <= radius * radius && piece.attached)
+                return false;
+        }
+        return !nearest.attached;
+    }
+
+    /// <summary>墙外撞了一下，还没破：裂纹扩到 crackRadius、加深 depth，墙面上扩出一圈冲击波。</summary>
+    public void Pound(Vector2 p, float crackRadius, float depth)
+    {
+        if (_collapsed || !_built)
+            return;
+        AddCrack(p, crackRadius, depth / Mathf.Max(1e-4f, crackDepthPerDamage));
+        AddShock(p);
+    }
+
+    /// <summary>把 p 周围 radius 内的碎块全部打掉（至少打掉离 p 最近的那一块），碎块朝 push 方向飞。返回脱落了几块。</summary>
+    public int BreachAt(Vector2 p, float radius, Vector3 push)
+    {
+        if (_collapsed || !_built)
+            return 0;
+        AddCrack(p, radius + cellSize, 1.2f / Mathf.Max(1e-4f, crackDepthPerDamage));
+        AddShock(p);
+        var broken = new List<Piece>();
+        Piece nearest = null;
+        float best = float.MaxValue;
+        foreach (var piece in _pieces)
+        {
+            float d = (piece.seed - p).sqrMagnitude;
+            if (d < best) { best = d; nearest = piece; }
+            if (piece.attached && d <= radius * radius)
+                broken.Add(piece);
+        }
+        if (nearest != null && nearest.attached && !broken.Contains(nearest))
+            broken.Add(nearest);
+        Vector3 from = WorldPoint(p) - push.normalized * 0.3f;
+        _pushOverride = push;
+        foreach (var piece in broken)
+            Detach(piece, from);
+        _pushOverride = null;
+        Debug.Log($"[BreakableWall] {name} 被从外面撞穿：墙面 ({p.x:F2}, {p.y:F2})，半径 {radius:F2}m，脱落 {broken.Count} 块");
+        return broken.Count;
+    }
+
+    void AddShock(Vector2 p)
+    {
+        int i = _shockCount < MaxShocks ? _shockCount++ : 0;
+        _shocks[i] = new Vector4(p.x, p.y, 0f, 1f);
+        _shockAge[i] = 0f;
     }
 
     /// <summary>
@@ -519,7 +631,9 @@ public class BreakableWall : MonoBehaviour, ISpellDamageable
         // 天花板这类水平面：不推，碎块直接掉进房间，只带一点散开。
         Vector3 normal = transform.forward;
         var cam = Camera.main;
-        if (cam != null && Vector3.Dot(cam.transform.position - transform.position, normal) > 0f)
+        if (_pushOverride.HasValue)
+            normal = Vector3.Dot(_pushOverride.Value, normal) >= 0f ? normal : -normal;
+        else if (cam != null && Vector3.Dot(cam.transform.position - transform.position, normal) > 0f)
             normal = -normal;
         Vector3 along = Vector3.ProjectOnPlane(t.position - hitPoint, normal);
         along = along.sqrMagnitude > 1e-6f ? along.normalized : Random.insideUnitSphere;

@@ -60,10 +60,12 @@ public class Goose : MonoBehaviour, ISpellDamageable, IHandGrabbable
     float _feet, _time, _retarget, _scale = 1f, _fade = 1f, _fallTime;
     Vector3 _velocity, _spinAxis, _lastWorld;
     bool _hasTarget;
+    float _exitFeet = -1f;   // 从天花板的洞离开时要升到的高度；小于 0 表示从墙边离开
 
     // ---------------------------------------------------------------- 进场和离场
 
-    public void Init(MinionDirector director, Vector2 from, Minion passenger, float scale)
+    /// <param name="fromFeet">进场时乘客的脚离地板多高；小于 0 用巡航高度。从天花板的洞进来时是洞上面一点。</param>
+    public void Init(MinionDirector director, Vector2 from, Minion passenger, float scale, float fromFeet = -1f)
     {
         _director = director;
         _collider = GetComponent<Collider>();
@@ -74,7 +76,8 @@ public class Goose : MonoBehaviour, ISpellDamageable, IHandGrabbable
         transform.SetParent(director.Room, false);
         transform.localScale = Vector3.zero;
         _pos = from;
-        _feet = cruiseHeight;
+        _feet = fromFeet >= 0f ? fromFeet : cruiseHeight;
+        _exitFeet = -1f;
         _time = Random.value * 10f;
         _retarget = 0f;
         _hasTarget = false;
@@ -197,7 +200,7 @@ public class Goose : MonoBehaviour, ISpellDamageable, IHandGrabbable
     void BeginLeave()
     {
         Current = State.Leave;
-        if (!_director.TryGetExit(_pos, 0f, out _exit))
+        if (!_director.TryGetGooseExit(_pos, out _exit, out _exitFeet))
             _exit = _pos + _heading * 3f;
     }
 
@@ -209,6 +212,15 @@ public class Goose : MonoBehaviour, ISpellDamageable, IHandGrabbable
         {
             _heading = Vector2.Lerp(_heading, to / dist, 1f - Mathf.Exp(-4f * dt)).normalized;
             _pos += to / dist * Mathf.Min(dist, cruiseSpeed * 1.3f * dt);
+        }
+        if (_exitFeet >= 0f)
+        {
+            // 从天花板的洞出去：飞到洞下面，再往上钻出去
+            bool under = dist < 0.25f;
+            Climb(dt, under ? _exitFeet + 0.2f : Mathf.Max(cruiseHeight, _exitFeet - 0.9f));
+            if (under && _feet >= _exitFeet)
+                Remove();
+            return;
         }
         Climb(dt, cruiseHeight);
         // 飞到墙边，缩小消失

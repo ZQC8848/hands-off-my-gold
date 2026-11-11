@@ -236,7 +236,7 @@ public class Scavenger : Minion
                         Director.OnCoinsStolen(this, Carried);
                     Carried = 0;
                     RefreshSack();
-                    Director.Despawn(this);
+                    Director.Exit(this);
                 }
                 break;
         }

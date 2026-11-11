@@ -38,6 +38,8 @@ public class TrackStations : MonoBehaviour
     public float searchRange = 30f;
 
     [Header("行程")]
+    [Tooltip("一局从发车到抵达终点的总时长（秒）。车速按轨道长度反算：轨道长就开得快，短就开得慢。0 表示不改车速。")]
+    public float runDuration = 300f;
     [Tooltip("倒完金币后再多停几秒（设计文档里车站总共停约 25 秒，测试时短一点）。")]
     public float stationExtraDwell = 2.5f;
     public float finishHold = 5f;
@@ -179,12 +181,60 @@ public class TrackStations : MonoBehaviour
         stops.Add(new TrackRunner.Stop { leadS = sf + finishOvershoot - frontZ, dwell = 0.01f });
 
         log.Insert(0, $"轨道 {L:F1} m：起点门架 s={s0:F1}，终点门架 s={sf:F1}，装金币站 [{string.Join(", ", _stations.ConvertAll(x => x.s.ToString("F1")))}]。");
+
+        if (runDuration > 0f)
+        {
+            float v = SpeedForDuration(_startLead, stops, runner.accel, runDuration);
+            log.Append($" 车速 {v * 100f:F1} cm/s（一局 {runDuration:F0} 秒）。");
+            runner.speed = v;
+        }
         Debug.Log("[TrackStations] " + log);
 
         ResetRun();
         runner.SetStops(stops, OnFinished);
         BuildVersion++;
         runner.Restart(_startLead);
+    }
+
+    /// <summary>
+    /// 让"从 startLead 发车、依次停靠、抵达最后一站"正好用 duration 秒的巡航速度。
+    /// 每一段（两站之间）从静止按 accel 加速到巡航速度、再按 accel 减速停下：用时 = 距离 / v + v / accel
+    /// （距离太短、加不到巡航速度时是 2·√(距离 / accel)）。中途各站的停靠时间算在总时长里，终点的不算。
+    /// 用时随 v 增大而减小，二分求解。停靠时间加起来已经超过 duration 时返回上限速度。
+    /// </summary>
+    public static float SpeedForDuration(float startLead, List<TrackRunner.Stop> stops, float accel, float duration)
+    {
+        var leads = new List<float>();
+        float dwell = 0f;
+        foreach (var st in stops)
+            leads.Add(st.leadS);
+        leads.Sort();
+        for (int i = 0; i < stops.Count; i++)
+            if (stops[i].leadS < leads[^1])
+                dwell += stops[i].dwell;
+        float Time(float v)
+        {
+            float t = dwell, from = startLead;
+            foreach (float lead in leads)
+            {
+                float d = Mathf.Max(0f, lead - from);
+                t += d >= v * v / accel ? d / v + v / accel : 2f * Mathf.Sqrt(d / accel);
+                from = lead;
+            }
+            return t;
+        }
+        float lo = 0.005f, hi = 1f;
+        if (Time(hi) >= duration)
+            return hi;
+        for (int k = 0; k < 40; k++)
+        {
+            float mid = (lo + hi) * 0.5f;
+            if (Time(mid) > duration)
+                lo = mid;
+            else
+                hi = mid;
+        }
+        return (lo + hi) * 0.5f;
     }
 
     void ResetRun()
@@ -291,8 +341,45 @@ public class TrackStations : MonoBehaviour
                 if (mf.sharedMesh != null && mf.GetComponent<Collider>() == null)
                     mf.gameObject.AddComponent<MeshCollider>().sharedMesh = mf.sharedMesh;
         }
+        AddLegs(holder, pose.position, right, f, postX, postY);
         _spawned.Add(holder.gameObject);
         return holder.gameObject;
+    }
+
+    /// <summary>
+    /// 站点不在地面上（铺在桌面上）时，模型的立柱脚悬在半空：每根立柱往下接一段，一直伸到它正下方的支撑面
+    /// （桌面，或者桌子外面的地板）。站点在地面上时什么都不加。
+    /// </summary>
+    void AddLegs(Transform holder, Vector3 basePos, Vector3 right, Vector3 f, float postX, float postY)
+    {
+        var plan = track.LastPlan;
+        if (plan?.grid == null || track.Room == null)
+            return;
+        var b = new MeshBuilder();
+        bool any = false;
+        var rot = Quaternion.LookRotation(f, Vector3.up);
+        foreach (float sx in new[] { -1f, 1f })
+            foreach (float sy in postY > 0f ? new[] { -1f, 1f } : new[] { 0f })
+            {
+                Vector3 foot = basePos + right * (sx * postX) + f * (sy * postY);
+                float ground = track.Room.floorY + plan.grid.Support(RoomLayout.XZ(foot));
+                float len = foot.y - ground;
+                if (len < 0.02f)
+                    continue;
+                any = true;
+                // holder 的局部坐标：原点在 basePos，朝向 rot
+                Vector3 local = Quaternion.Inverse(rot) * (foot - basePos);
+                b.AddBox(local + Vector3.down * (len * 0.5f), new Vector3(0.09f, len, 0.09f), TrainColor.DarkWood);
+                b.AddBox(local + Vector3.down * (len - 0.015f), new Vector3(0.16f, 0.03f, 0.16f), TrainColor.Slate);
+            }
+        if (!any)
+            return;
+        var go = new GameObject("Legs", typeof(MeshFilter), typeof(MeshRenderer));
+        go.transform.SetParent(holder, false);
+        var mesh = new Mesh { name = "StationLegs", hideFlags = HideFlags.DontSave };
+        b.WriteTo(mesh);
+        go.GetComponent<MeshFilter>().sharedMesh = mesh;
+        go.GetComponent<MeshRenderer>().sharedMaterial = paletteMaterial;
     }
 
     // ---------------------------------------------------------------- 合格位置
@@ -330,9 +417,27 @@ public class TrackStations : MonoBehaviour
         float a = s - before, b = s + after;
         if (a < 0.05f || b > path.Length - 0.05f)
             return false;
-        // 地面
+        // 平的：全在地面上，或者全在同一张桌面上（高度一样）
+        float hMin = float.MaxValue, hMax = float.MinValue;
         for (int i = path.IndexAt(a); i <= Mathf.Min(path.IndexAt(b) + 1, plan.heights.Count - 1); i++)
-            if (plan.heights[i] > 0f)
+        {
+            hMin = Mathf.Min(hMin, plan.heights[i]);
+            hMax = Mathf.Max(hMax, plan.heights[i]);
+        }
+        if (hMax - hMin > 0.01f)
+            return false;
+        // 架空的平段只有"铺在桌面上"才行（离桌面 deckClearance）；半空中的桥面不放站点
+        var g = plan.grid;
+        float deckSupport = 0f;
+        if (hMax > 0f)
+        {
+            deckSupport = g.Support(RoomLayout.XZ(path.PositionAt(s)));
+            if (deckSupport <= 0f || hMax - deckSupport > 0.15f)
+                return false;
+        }
+        // 上面不能有另一层轨道
+        foreach (float cs in plan.crossings)
+            if ((RoomLayout.XZ(path.PositionAt(cs)) - RoomLayout.XZ(path.PositionAt(s))).sqrMagnitude < 1.2f * 1.2f)
                 return false;
         // 车能从门架里穿过：在立柱所在的这一段（立柱前后 + 柱宽），轨道偏离门架中线不超过
         // 门架内侧半宽 − 车身最大半宽（火车头约 0.28 m）− 2 cm 余量。装金币站内侧半宽 0.45 m，起终点门架 0.5 m。
@@ -347,17 +452,19 @@ public class TrackStations : MonoBehaviour
             if (Mathf.Abs(Vector3.Dot(p, right)) > maxLateral)
                 return false;
         }
-        // 立柱脚下：不是障碍、不是家具顶面
-        var g = plan.grid;
+        // 立柱脚下：不是障碍，脚下高度一致，而且不高于站点所在的面（立柱可以往下接长到地板，见 Place）
         const float foot = 0.13f;
         foreach (float sx in new[] { -1f, 1f })
         foreach (float sy in postY > 0f ? new[] { -1f, 1f } : new[] { 0f })
         {
             Vector3 p = c + right * (sx * postX) + fm * (sy * postY);
+            float footSupport = g.Support(RoomLayout.XZ(p));
+            if (footSupport > deckSupport + 0.01f)
+                return false;
             foreach (var o in new[] { new Vector2(0, 0), new Vector2(foot, foot), new Vector2(-foot, foot), new Vector2(foot, -foot), new Vector2(-foot, -foot) })
             {
                 Vector2 q = RoomLayout.XZ(p) + o;
-                if (g.Hard(q) || g.Support(q) > 0f)
+                if (g.Hard(q) || Mathf.Abs(g.Support(q) - footSupport) > 0.01f)
                     return false;
             }
         }

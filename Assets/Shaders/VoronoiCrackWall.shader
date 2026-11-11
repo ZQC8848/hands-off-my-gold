@@ -31,6 +31,8 @@ Shader "CallMeMerlin/VoronoiCrackWall"
         _Jitter ("Seed Jitter", Range(0, 1)) = 0.85
         _PatternSeed ("Pattern Seed", Float) = 1234
         [Toggle] _Overlay ("Overlay On Passthrough", Float) = 0
+        [HDR] _ShockColor ("Shockwave Color", Color) = (1, 0.93, 0.78, 1)
+        _ShockWidth ("Shockwave Width (m)", Range(0.01, 0.3)) = 0.07
     }
 
     SubShader
@@ -75,6 +77,29 @@ Shader "CallMeMerlin/VoronoiCrackWall"
 
             float4 _WallHits[MAX_HITS];
             float _WallHitCount;
+
+            // Shockwave rings from something pounding on the far side: xy = wall-space point,
+            // z = current radius, w = strength (1 -> 0).
+            #define MAX_SHOCKS 4
+            float4 _WallShocks[MAX_SHOCKS];
+            float _WallShockCount;
+            float4 _ShockColor;
+            float _ShockWidth;
+
+            float ShockRing(float2 p)
+            {
+                int count = (int)_WallShockCount;
+                float ring = 0;
+                for (int i = 0; i < MAX_SHOCKS; i++)
+                {
+                    if (i >= count) break;
+                    float4 s = _WallShocks[i];
+                    float d = abs(distance(p, s.xy) - s.z);
+                    // Sharp bright front with a soft trail.
+                    ring = max(ring, (1.0 - smoothstep(0.0, _ShockWidth, d)) * s.w);
+                }
+                return ring;
+            }
 
             TEXTURE2D(_BaseMap);
             SAMPLER(sampler_BaseMap);
@@ -221,12 +246,16 @@ Shader "CallMeMerlin/VoronoiCrackWall"
                     chip = (1.0 - smoothstep(halfWidth, band, abs(edge))) * saturate(rw.z) * _ChipShadow * fade;
                 }
 
+                float shock = _WallShockCount > 0.5 ? ShockRing(i.wallPos) * 0.85 : 0.0;
+
                 if (_Overlay > 0.5)
                 {
                     // Premultiplied: crack color where cracked, black shadow for the chipped band,
-                    // alpha 0 (passthrough) everywhere else.
+                    // alpha 0 (passthrough) everywhere else. The shockwave ring goes on top.
                     half alpha = saturate(crack + chip * (1.0 - crack));
                     half3 rgb = _CrackColor.rgb * crack + _CrackGlow.rgb * crack;
+                    rgb = rgb * (1.0 - shock) + _ShockColor.rgb * shock;
+                    alpha = alpha + shock * (1.0 - alpha);
                     return half4(rgb, alpha);
                 }
 
@@ -236,6 +265,7 @@ Shader "CallMeMerlin/VoronoiCrackWall"
                 half3 lit = albedo * (mainLight.color * saturate(dot(n, mainLight.direction)) + SampleSH(n));
                 half3 color = lit * (1.0 - chip);
                 color = lerp(color, _CrackColor.rgb, crack) + _CrackGlow.rgb * crack;
+                color = lerp(color, _ShockColor.rgb, shock);
                 // Alpha 1: an opaque wall fully covers the passthrough behind it.
                 return half4(color, 1);
             }

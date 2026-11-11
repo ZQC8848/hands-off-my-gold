@@ -13,6 +13,9 @@ public class RoomTrackGenerator : ProceduralMesh, ITrackPath
     [Tooltip("RoomWalls 在真机上导出的 room_snapshot.json。")]
     public TextAsset snapshot;
     public TrackPlanner.Settings settings = TrackPlanner.Settings.Default;
+    [Tooltip("用第二版规划器（片段搜索：S 弯、绕环、桌面上的站位、按房间大小浮动的离墙距离）。关掉就用第一版（沿房间内侧绕一圈）。")]
+    public bool useGrowPlanner = true;
+    public TrackGrowPlanner.Settings growSettings = TrackGrowPlanner.Settings.Default;
     public RoomLayout.Classification classification = RoomLayout.Classification.Default;
     [Tooltip("钢轨挤出时，中心线简化的容差（米）。越小弯道越圆，面数越多。")]
     public float railSimplifyTolerance = 0.004f;
@@ -20,6 +23,12 @@ public class RoomTrackGenerator : ProceduralMesh, ITrackPath
     // 只在运行时设置；不能被序列化（进 Play 模式重载脚本时 Unity 会把它变成一个空快照，导致规划失败）
     [System.NonSerialized] RoomWalls.RoomSnapshot _runtimeSnapshot;
     [System.NonSerialized] Vector2? _startHint;
+    [System.NonSerialized] TrackGrowPlanner.StartPose? _fixedStart;
+
+    /// <summary>下一次生成从这个位置和朝向出发（下一关从上一关的终点接着铺）。传 null 取消。只对第二版规划器有效。</summary>
+    public void SetFixedStart(TrackGrowPlanner.StartPose? start) => _fixedStart = start;
+    /// <summary>房间大小检查的结果（第二版规划器）。被拒绝时 LastPlan.path 是 null。</summary>
+    public RoomFit Fit => LastPlan?.fit;
 
     public TrackPlanner.Result LastPlan { get; private set; }
     /// <summary>上一次规划用时（毫秒）。</summary>
@@ -46,13 +55,15 @@ public class RoomTrackGenerator : ProceduralMesh, ITrackPath
         var snap = _runtimeSnapshot ?? JsonUtility.FromJson<RoomWalls.RoomSnapshot>(snapshot.text);
         Room = RoomLayout.FromSnapshot(snap, classification);
         var watch = System.Diagnostics.Stopwatch.StartNew();
-        LastPlan = TrackPlanner.Plan(Room, settings, _startHint);
+        LastPlan = useGrowPlanner
+            ? TrackGrowPlanner.Plan(Room, growSettings, _startHint, _fixedStart)
+            : TrackPlanner.Plan(Room, settings, _startHint);
         PlanMilliseconds = (float)watch.Elapsed.TotalMilliseconds;
         var path = LastPlan.path;
         if (path == null)
         {
-            Debug.LogWarning($"[RoomTrackGenerator] 规划失败：{string.Join("；", LastPlan.log)}（离墙 {settings.wallClearance}，离家具 {settings.furnitureClearance}，" +
-                             $"栅格 {settings.cell}，地板 {Room.floor.Count} 点，墙 {Room.walls.Count}，家具 {Room.boxes.Count}，runtime={_runtimeSnapshot != null}）");
+            Debug.LogWarning($"[RoomTrackGenerator] 规划失败：{string.Join("；", LastPlan.log)}（{(LastPlan.fit != null ? LastPlan.fit.Message : "")} " +
+                             $"地板 {Room.floor.Count} 点，墙 {Room.walls.Count}，家具 {Room.boxes.Count}，runtime={_runtimeSnapshot != null}）");
             return;
         }
 
