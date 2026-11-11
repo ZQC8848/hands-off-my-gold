@@ -12,7 +12,7 @@ using UnityEngine;
 public class ControllerHandVisual : MonoBehaviour
 {
     public bool leftHand;
-    [Tooltip("这只手负责拿的法杖。握着它时手柄模型藏起来。")]
+    [Tooltip("（不再使用）这只手握着哪根杖现在由 Wand.HeldIn 查。留着是为了不丢场景里已有的引用。")]
     public Wand wand;
     [Tooltip("按键动画过渡的快慢（每秒变化多少）。")]
     public float blendSpeed = 14f;
@@ -75,7 +75,7 @@ public class ControllerHandVisual : MonoBehaviour
         if (!s.tracked)
             return;
         _model.SetPositionAndRotation(s.position, s.rotation);
-        bool holding = wand != null && wand.Held;
+        bool holding = Wand.HeldIn(leftHand) != null;
         foreach (var r in _controllerParts)
             if (r.enabled == holding)
                 r.enabled = !holding;

@@ -11945,6 +11945,7 @@ GameObject:
   - component: {fileID: 980404187}
   - component: {fileID: 980404186}
   - component: {fileID: 980404181}
+  - component: {fileID: 980404197}
   - component: {fileID: 980404196}
   - component: {fileID: 980404195}
   - component: {fileID: 980404194}
@@ -12133,7 +12134,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::ControllerHandVisual
   leftHand: 0
-  wand: {fileID: 980404196}
+  wand: {fileID: 980404197}
   blendSpeed: 14
 --- !u!114 &980404193
 MonoBehaviour:
@@ -12194,7 +12195,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::MinionGrabber
   hand: 2
-  wand: {fileID: 980404196}
+  wand: {fileID: 980404197}
   grabOffset: {x: 0, y: 0, z: 0.03}
   grabRadius: 0.15
   throwScale: 1.2
@@ -12219,6 +12220,71 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Wand
   leftHand: 0
+  element: 2
+  gripOffset: {x: 0.006, y: -0.03, z: -0.038}
+  gripEuler: {x: -10, y: 0, z: 0}
+  tipDistance: 0.335
+  gripHeight: 0.075
+  model: {fileID: 919132149155446097, guid: cd26a15460b7547458d3be8a6bef2485, type: 3}
+  grabRadius: 0.12
+  spawnOffset: {x: -0.25, y: 0, z: 0.05}
+  floatRange: 0.03
+  floatSpeed: 0.5
+  floatSpin: 18
+  outlineShader: {fileID: 4800000, guid: 632727d06fcb64c2885953480f310acf, type: 3}
+  outlineColor: {r: 1, g: 0.85, b: 0.4, a: 1}
+  outlineWidth: 0.006
+  fireInterval: 0.14
+  projectileSpeed: 18
+  maxDistance: 12
+  projectileDamageScale: 0.8
+  chargedAttack: 1
+  chargeTime: 0.8
+  beamDuration: 1.5
+  beamTick: 0.2
+  beamDamageScale: 0.8
+  beamRadius: 0.2
+  beamRange: 5
+  beamPrefab: {fileID: 0}
+  beamScale: 1
+  hapticMin: 0.05
+  hapticMax: 0.7
+  blastPrefab: {fileID: -9006548069153565930, guid: 8a96702a3dfb5af449dca32388593992, type: 3}
+  blastVfxRadius: 1.6
+  blastRange: 3
+  blastAngle: 40
+  blastSplash: 0.9
+  blastKnockback: 0.9
+  blastDownTime: 0.5
+  circleShader: {fileID: 4800000, guid: 80bb2428e6a364f8f922d437f8f6359b, type: 3}
+  circleTextures:
+  - {fileID: 2800000, guid: 8608b1f8dd1f2cd4080feccf1e8a905e, type: 3}
+  - {fileID: 2800000, guid: add11dd29f8829e4fb55d705d38d6600, type: 3}
+  - {fileID: 2800000, guid: eb4a43c41d97e954683c677258465f38, type: 3}
+  circleSize: 0.16
+  circleAhead: 0.03
+  circleFadeStart: 0.15
+  circleFadeEnd: 0.6
+  circleSpinMin: 30
+  circleSpinMax: 420
+  circleFullScale: 2
+  aimAssist: 0
+  showAimLine: 0
+  assistAngle: 7
+  lineColor: {r: 1, g: 0.55, b: 0.2, a: 0.35}
+--- !u!114 &980404197
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 980404180}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: eadf00030f2a8422ea0b6bd6d63225fa, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Wand
+  leftHand: 0
   element: 1
   gripOffset: {x: 0.006, y: -0.03, z: -0.038}
   gripEuler: {x: -10, y: 0, z: 0}
@@ -12226,6 +12292,7 @@ MonoBehaviour:
   gripHeight: 0.075
   model: {fileID: 919132149155446097, guid: 04988a5156d3e4318999fb61d072a38a, type: 3}
   grabRadius: 0.12
+  spawnOffset: {x: 0, y: 0, z: 0}
   floatRange: 0.03
   floatSpeed: 0.5
   floatSpin: 18
@@ -12235,6 +12302,8 @@ MonoBehaviour:
   fireInterval: 0.28
   projectileSpeed: 9
   maxDistance: 12
+  projectileDamageScale: 1
+  chargedAttack: 0
   chargeTime: 1.2
   beamDuration: 1.5
   beamTick: 0.2
@@ -12245,6 +12314,13 @@ MonoBehaviour:
   beamScale: 1
   hapticMin: 0.05
   hapticMax: 0.7
+  blastPrefab: {fileID: 0}
+  blastVfxRadius: 1
+  blastRange: 3
+  blastAngle: 40
+  blastSplash: 0.9
+  blastKnockback: 0.9
+  blastDownTime: 0.5
   circleShader: {fileID: 4800000, guid: 80bb2428e6a364f8f922d437f8f6359b, type: 3}
   circleTextures:
   - {fileID: 2800000, guid: 8608b1f8dd1f2cd4080feccf1e8a905e, type: 3}

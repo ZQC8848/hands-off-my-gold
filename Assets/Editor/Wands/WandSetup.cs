@@ -52,7 +52,7 @@ public static class WandSetup
     }
 
     /// <summary>
-    /// 给玩家配上手柄玩法（可以重复运行）：一只手拿火杖（扳机发射，杖身可以敲），另一只手空着（握键抓小人、拿金币）。
+    /// 给玩家配上手柄玩法（可以重复运行）：一只手拿法杖（火杖和风杖两根，握着哪根用哪根；扳机发射，杖身可以敲），另一只手空着（握键抓小人、拿金币）。
     /// 原来读手部追踪的抓取组件会被换掉。
     /// </summary>
     public static void AddPlayerHands(GameObject root, bool wandInLeftHand = false)
@@ -63,24 +63,31 @@ public static class WandSetup
         var wandHand = wandInLeftHand ? UnityEngine.XR.Hands.Handedness.Left : UnityEngine.XR.Hands.Handedness.Right;
         var freeHand = wandInLeftHand ? UnityEngine.XR.Hands.Handedness.Right : UnityEngine.XR.Hands.Handedness.Left;
 
-        var wand = root.AddComponent<Wand>();
-        wand.leftHand = wandInLeftHand;
-        wand.element = MagicElement.Fire;
-        wand.gripEuler = new Vector3(-10f, 0f, 0f);   // 相对手柄指的方向上翘 10°（真机上试过下压 35° 和 0°）
-        wand.model = AssetDatabase.LoadAssetAtPath<GameObject>(ModelPath("Fire"));
-        wand.outlineShader = AssetDatabase.LoadAssetAtPath<Shader>(Dir + "/Shaders/WandOutline.shader");
-        // 蓄力：法阵的贴图取自原来手势法阵的预制体（四种元素用的是同一组贴图，只是颜色不同），光束用缩小过的法杖专用版
-        wand.circleShader = AssetDatabase.LoadAssetAtPath<Shader>(Dir + "/Shaders/WandCircle.shader");
-        const string texDir = "Assets/Eric VFX Studio/Resource/Textures/";
-        wand.circleTextures = new[]
-        {
-            AssetDatabase.LoadAssetAtPath<Texture2D>(texDir + "m10_1.png"),
-            AssetDatabase.LoadAssetAtPath<Texture2D>(texDir + "circle2.PNG"),
-            AssetDatabase.LoadAssetAtPath<Texture2D>(texDir + "S_C_DAVINT_02-3.png"),
-        };
+        // 火杖：点射火球，蓄满放光束。开局出现在手柄的位置
+        var wand = AddWand(root, wandInLeftHand, MagicElement.Fire, "Fire");
         if (AssetDatabase.LoadAssetAtPath<GameObject>(WandBeamPath("Fire")) == null)
             BuildWandBeam("Fire");
         wand.beamPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(WandBeamPath("Fire")).GetComponent<PixPlays.ElementalVFX.BaseVfx>();
+
+        // 风杖（用户 2026-11-10 定的数值，都是相对火杖）：风球伤害 0.8 倍、飞得快一倍、两发的间隔减半；
+        // 蓄力 0.8 秒，蓄满放一阵风：大范围一次伤害（和风球一样大），把小人推开、倒地 0.5 秒。开局悬在手柄左边 25 厘米
+        var wind = AddWand(root, wandInLeftHand, MagicElement.Wind, "Wind");
+        wind.spawnOffset = new Vector3(wandInLeftHand ? 0.25f : -0.25f, 0f, 0.05f);
+        wind.projectileDamageScale = 0.8f;
+        wind.projectileSpeed = wand.projectileSpeed * 2f;
+        wind.fireInterval = wand.fireInterval * 0.5f;
+        wind.chargeTime = 0.8f;
+        wind.circleFadeStart = 0.15f;
+        wind.circleFadeEnd = 0.6f;
+        wind.chargedAttack = Wand.ChargedAttack.Blast;
+        wind.blastDownTime = 0.5f;
+        wind.blastVfxRadius = 1.6f;   // 特效的风锥大约吹到 2.5 米，和判定的 3 米扇形相称
+        var rigForBlast = AssetDatabase.LoadAssetAtPath<GameObject>(RigPrefab);
+        var blastVfx = rigForBlast != null ? rigForBlast.GetComponentInChildren<BlastVfxEffect>(true) : null;
+        if (blastVfx != null)
+            wind.blastPrefab = new SerializedObject(blastVfx).FindProperty("windPrefab").objectReferenceValue as PixPlays.ElementalVFX.BaseVfx;
+        BuildWandWindBullet();
+
         var melee = root.AddComponent<MinionGrabber>();   // 拿杖的手：只用杖身敲
         melee.hand = wandHand;
         melee.wand = wand;
@@ -95,6 +102,69 @@ public static class WandSetup
         wandVisual.leftHand = wandInLeftHand;
         wandVisual.wand = wand;
         root.AddComponent<ControllerHandVisual>().leftHand = !wandInLeftHand;
+    }
+
+    /// <summary>加一根杖，填上所有元素共用的设置（模型、握的角度、描边、法阵）。</summary>
+    static Wand AddWand(GameObject root, bool leftHand, MagicElement element, string modelName)
+    {
+        var wand = root.AddComponent<Wand>();
+        wand.leftHand = leftHand;
+        wand.element = element;
+        wand.gripEuler = new Vector3(-10f, 0f, 0f);   // 相对手柄指的方向上翘 10°（真机上试过下压 35° 和 0°）
+        wand.model = AssetDatabase.LoadAssetAtPath<GameObject>(ModelPath(modelName));
+        wand.outlineShader = AssetDatabase.LoadAssetAtPath<Shader>(Dir + "/Shaders/WandOutline.shader");
+        // 法阵的贴图取自原来手势法阵的预制体（四种元素用的是同一组贴图，只是颜色不同）
+        wand.circleShader = AssetDatabase.LoadAssetAtPath<Shader>(Dir + "/Shaders/WandCircle.shader");
+        const string texDir = "Assets/Eric VFX Studio/Resource/Textures/";
+        wand.circleTextures = new[]
+        {
+            AssetDatabase.LoadAssetAtPath<Texture2D>(texDir + "m10_1.png"),
+            AssetDatabase.LoadAssetAtPath<Texture2D>(texDir + "circle2.PNG"),
+            AssetDatabase.LoadAssetAtPath<Texture2D>(texDir + "S_C_DAVINT_02-3.png"),
+        };
+        return wand;
+    }
+
+    const string WandWindBulletPath = Dir + "/Vfx/WindBullet_Wand.prefab";
+
+    /// <summary>
+    /// 法杖用的风球特效：和火球一样，素材包的特效是给大场地做的（出手的那一下有 2 米，击中有 4 米多）。
+    /// 复制一份，把出手特效缩到 0.25 倍（约半米）、击中特效缩到 0.15 倍（约 0.6 米），
+    /// 再让玩家预制体里的弹体法术在风元素时改用它。原来的预制体不动。可以重复运行。
+    /// </summary>
+    public static string BuildWandWindBullet(float hitScale = 0.15f, float castScale = 0.25f)
+    {
+        const string source = "Assets/PixPlays/ElementalProjectiles/Windbullet/Version_URP/WindBullet.prefab";
+        System.IO.Directory.CreateDirectory(Dir + "/Vfx");
+        AssetDatabase.Refresh();
+        AssetDatabase.DeleteAsset(WandWindBulletPath);
+        if (!AssetDatabase.CopyAsset(source, WandWindBulletPath))
+            return "copy failed";
+        var root = PrefabUtility.LoadPrefabContents(WandWindBulletPath);
+        var hit = root.transform.Find("WindbulletHit");
+        hit.localScale = Vector3.one * hitScale;
+        var cast = root.transform.Find("WindbulletCast");
+        cast.localScale = Vector3.one * castScale;
+        var parts = new System.Collections.Generic.List<ParticleSystem>(hit.GetComponentsInChildren<ParticleSystem>(true));
+        parts.AddRange(cast.GetComponentsInChildren<ParticleSystem>(true));
+        foreach (var ps in parts)
+        {
+            var main = ps.main;
+            main.scalingMode = ParticleSystemScalingMode.Hierarchy;   // 根节点原来是 Local，不跟着缩
+            main.maxParticles = Mathf.Min(main.maxParticles, 60);
+        }
+        PrefabUtility.SaveAsPrefabAsset(root, WandWindBulletPath);
+        PrefabUtility.UnloadPrefabContents(root);
+
+        var rig = PrefabUtility.LoadPrefabContents(RigPrefab);
+        var eff = rig.GetComponentInChildren<ProjectileVfxEffect>(true);
+        var so = new SerializedObject(eff);
+        so.FindProperty("windPrefab").objectReferenceValue =
+            AssetDatabase.LoadAssetAtPath<GameObject>(WandWindBulletPath).GetComponent<PixPlays.ElementalVFX.BaseVfx>();
+        so.ApplyModifiedPropertiesWithoutUndo();
+        PrefabUtility.SaveAsPrefabAsset(rig, RigPrefab);
+        PrefabUtility.UnloadPrefabContents(rig);
+        return WandWindBulletPath;
     }
 
     const string MRScene = "Assets/Scenes/WallBreak_MR.unity";

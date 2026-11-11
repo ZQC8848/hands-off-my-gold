@@ -16,6 +16,27 @@ using UnityEngine;
 /// </summary>
 public class Wand : MonoBehaviour
 {
+    /// <summary>蓄满后松开放什么。</summary>
+    public enum ChargedAttack { Beam, Blast }
+
+    static readonly System.Collections.Generic.List<Wand> s_All = new();
+    /// <summary>这只手现在握着的杖（没握着是 null）。场景里可以有好几根杖，一只手一次只能握一根。</summary>
+    public static Wand HeldIn(bool left)
+    {
+        foreach (var w in s_All)
+            if (w.Held && w.leftHand == left)
+                return w;
+        return null;
+    }
+    /// <summary>这只手旁边有没有悬着的、按握键就能握住的杖。</summary>
+    public static bool AnyNear(bool left)
+    {
+        foreach (var w in s_All)
+            if (w.HandNear && w.leftHand == left)
+                return true;
+        return false;
+    }
+
     public bool leftHand;
     public MagicElement element = MagicElement.Fire;
 
@@ -31,6 +52,8 @@ public class Wand : MonoBehaviour
     public GameObject model;
     [Tooltip("手离杖身多近、按握键才能握住悬在空中的杖（米）。")]
     public float grabRadius = 0.12f;
+    [Tooltip("开局时杖出现在手柄旁边的什么位置（手柄自己的坐标，米）。几根杖错开放，免得叠在一起。")]
+    public Vector3 spawnOffset;
 
     [Header("悬浮（没握着的时候）")]
     [Tooltip("飘动的范围（米）和快慢（越大越快）。")]
@@ -47,8 +70,12 @@ public class Wand : MonoBehaviour
     [Tooltip("两发之间的最短间隔（秒）。")]
     public float fireInterval = 0.28f;
     public float projectileSpeed = 9f, maxDistance = 12f;
+    [Tooltip("弹体的伤害 = 火球的伤害 × 这个比例（火球的数值在 ProjectileDamageEffect 上）。")]
+    public float projectileDamageScale = 1f;
 
     [Header("蓄力")]
+    [Tooltip("蓄满后松开放什么：火杖是光束，风杖是一阵风。")]
+    public ChargedAttack chargedAttack = ChargedAttack.Beam;
     [Tooltip("按住扳机多久算蓄满（秒）。蓄满后松开放光束，之前松开发弹体。")]
     public float chargeTime = 1.2f;
     [Tooltip("光束持续多久（秒）。")]
@@ -66,6 +93,17 @@ public class Wand : MonoBehaviour
     public float beamScale = 1f;
     [Tooltip("震动强度：刚按下 → 蓄满。")]
     public float hapticMin = 0.05f, hapticMax = 0.7f;
+
+    [Header("风爆（蓄满后松开，chargedAttack = Blast）")]
+    [Tooltip("一阵风的特效（这个元素的 Blast 预制体）和它的大小参数（特效按它缩放）。")]
+    public PixPlays.ElementalVFX.BaseVfx blastPrefab;
+    public float blastVfxRadius = 1f;
+    [Tooltip("风吹到多远（米）、扇形的半角（度）。杖前面这个扇形里的小人都被吹到。")]
+    public float blastRange = 3f, blastAngle = 40f;
+    [Tooltip("杖指着的落点周围这么远以内的小人也算被吹到（米）：站着往脚边指时，扇形扫不到地上的一大片。")]
+    public float blastSplash = 0.9f;
+    [Tooltip("被吹到的小人被推出去多远（米）、倒地多久（秒）。")]
+    public float blastKnockback = 0.9f, blastDownTime = 0.5f;
 
     [Header("法阵")]
     [Tooltip("法阵的 shader（CallMeMerlin/WandCircle）和几层贴图（从大到小叠在一起，相邻两层反着转）。")]
@@ -107,6 +145,9 @@ public class Wand : MonoBehaviour
     /// <summary>光束正在放。</summary>
     public bool Beaming => _beamLeft > 0f;
     public int BeamsFired { get; private set; }
+    public int BlastsFired { get; private set; }
+    /// <summary>上一阵风吹到了几个小人（测试用）。</summary>
+    public int LastBlastHits { get; private set; }
     /// <summary>光束一共结算过多少次伤害（测试用）。</summary>
     public int BeamTicks { get; private set; }
     /// <summary>法阵现在的不透明度（0–1）和相对大小（测试用）。</summary>
@@ -126,7 +167,7 @@ public class Wand : MonoBehaviour
     LineRenderer _line;
     ISpellEffect[] _effects;
     readonly System.Collections.Generic.HashSet<ISpellDamageable> _beamHit = new();
-    PixPlays.ElementalVFX.BaseVfx _beamVfx;
+    PixPlays.ElementalVFX.BaseVfx _beamVfx, _beamFading;
     float _beamLeft, _fullTime, _hapticTimer, _beamTickTimer;
     static readonly System.Collections.Generic.Dictionary<Material, Material> s_AdditiveCopies = new();
     Transform _circle;
@@ -207,11 +248,11 @@ public class Wand : MonoBehaviour
             {
                 // 第一次看到手柄：杖出现在手的位置，悬着，等玩家按握键拿
                 Visible = true;
-                Place(handGrip, handRot);
+                Place(handGrip + s.rotation * spawnOffset, handRot);
                 BeginFloat();
             }
             // 悬着时：手在杖身旁边、而且没抓着别的东西，按握键就握住
-            bool near = !Held && DistanceToShaft(handGrip) <= grabRadius && !MinionGrabber.IsHolding(Handedness);
+            bool near = !Held && DistanceToShaft(handGrip) <= grabRadius && !MinionGrabber.IsHolding(Handedness) && HeldIn(leftHand) == null;
             HandNear = near;
             if (Held && !s.gripDown)
             {
@@ -247,6 +288,10 @@ public class Wand : MonoBehaviour
         if (aiming)
             UpdateAim(Rotation * Vector3.forward);
         _cooldown -= Time.deltaTime;
+
+        // 刚停下的光束：剩下的粒子消失之前还跟着杖走（特效销毁后这个引用自己变空）
+        if (_beamFading != null && aiming)
+            _beamFading.UpdateLivePositions(BeamStart, BeamEnd);
 
         // 光束：跟着杖走，到时间就停
         if (_beamLeft > 0f)
@@ -285,7 +330,9 @@ public class Wand : MonoBehaviour
             if (_triggerDown && aiming)
             {
                 // 松开扳机：蓄满放光束，没蓄满发弹体
-                if (Charged)
+                if (Charged && chargedAttack == ChargedAttack.Blast)
+                    Blast();
+                else if (Charged)
                     StartBeam();
                 else if (_cooldown <= 0f)
                     Fire();
@@ -490,12 +537,85 @@ public class Wand : MonoBehaviour
     {
         _beamLeft = 0f;
         if (_beamVfx != null)
+        {
             _beamVfx.Stop();
+            _beamFading = _beamVfx;
+        }
         _beamVfx = null;
     }
 
+    // ---------------------------------------------------------------- 风爆
+
+    /// <summary>
+    /// 一阵风：杖前面的扇形里、以及落点周围的小人，各受一次和这根杖的弹体一样大的伤害，被猛地推开、倒地一会儿。
+    /// 鹅和炸药也会被吹到。只结算一次，不打墙。
+    /// </summary>
+    void Blast()
+    {
+        BlastsFired++;
+        _cooldown = fireInterval;
+        var pd = FindProjectileDamage();
+        var profile = pd != null ? pd.WallDamage : new WallDamageProfile(30f, 0.36f);
+        float damage = profile.peakDamage * projectileDamageScale;
+        Vector3 origin = BeamStart, dir = Rotation * Vector3.forward;
+        Vector3 aim = Tip + Vector3.ClampMagnitude(AimPoint - Tip, blastRange);
+        bool InZone(Vector3 p)
+        {
+            Vector3 v = p - origin;
+            return (v.magnitude <= blastRange && Vector3.Angle(dir, v) <= blastAngle) || Vector3.Distance(p, aim) <= blastSplash;
+        }
+        Vector3 Push(Vector3 p)
+        {
+            // 推开的方向：从杖指向它，只取水平分量；正好在杖的正下方就顺着杖指的方向
+            Vector3 v = Vector3.ProjectOnPlane(p - origin, Vector3.up);
+            if (v.sqrMagnitude < 0.01f)
+                v = Vector3.ProjectOnPlane(dir, Vector3.up);
+            return v.sqrMagnitude > 1e-6f ? v.normalized : Vector3.forward;
+        }
+        int hits = 0;
+        var director = MinionDirector.Instance;
+        if (director != null)
+        {
+            var targets = new System.Collections.Generic.List<Minion>(director.Active);
+            foreach (var m in targets)
+            {
+                if (m.Dead || m.Held || m.Thrown || !InZone(m.BodyCenter))
+                    continue;
+                Vector3 away = director.Room.InverseTransformVector(Push(m.BodyCenter));
+                m.Knockdown(damage, new Vector2(away.x, away.z), blastKnockback, blastDownTime);
+                hits++;
+            }
+        }
+        foreach (var g in new System.Collections.Generic.List<Goose>(Goose.Live))
+            if (g.CanBeGrabbed && InZone(g.GrabCenter))
+                g.Kill(Push(g.GrabCenter) * 3f);
+        foreach (var b in new System.Collections.Generic.List<Bomb>(Bomb.Live))
+            if (b.CanBeGrabbed && InZone(b.GrabCenter))
+                b.Knock(Push(b.GrabCenter) * 3f + Vector3.up);
+        LastBlastHits = hits;
+        if (blastPrefab != null)
+        {
+            var vfx = Instantiate(blastPrefab);
+            MakeAdditive(vfx.gameObject);
+            vfx.Play(new PixPlays.ElementalVFX.VfxData(origin, origin + dir, 1.2f, blastVfxRadius));
+        }
+        Hand.Haptic(1f, 0.2f);
+    }
+
+    void OnEnable()
+    {
+        if (!s_All.Contains(this))
+            s_All.Add(this);
+    }
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void ResetStatics() => s_All.Clear();
+
     void OnDisable()
     {
+        s_All.Remove(this);
+        Held = false;
+        HandNear = false;
         if (_beamLeft > 0f)
             EndBeam();
         Charge = 0f;
@@ -657,8 +777,22 @@ public class Wand : MonoBehaviour
             Duration = Vector3.Distance(Tip, AimPoint) / Mathf.Max(projectileSpeed, 0.01f),
             HandInput = null,
         };
+        // 特效照原来的走；伤害由杖自己建触发体，这样每根杖可以有自己的伤害比例
+        var pd = FindProjectileDamage();
         foreach (var e in _effects)
-            e.OnSpellActivate(payload);
+            if (!(e is ProjectileDamageEffect))
+                e.OnSpellActivate(payload);
+        if (pd != null && payload.Duration > 0f)
+        {
+            float delay = 0f;
+            var vfx = pd.GetComponent<ProjectileVfxEffect>();
+            if (vfx != null && vfx.TryGetFlightDelay(element, out float d))
+                delay = d;
+            var profile = pd.WallDamage;
+            profile.peakDamage *= projectileDamageScale;
+            SpellTrigger.CreateProjectile(Tip, AimPoint, payload.Duration, Mathf.RoundToInt(pd.Damage * projectileDamageScale),
+                null, profile, pd.TriggerRadius, delay);
+        }
         Hand.Haptic(0.6f, 0.06f);
     }
 }

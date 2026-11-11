@@ -111,10 +111,12 @@ public class MinionGrabber : MonoBehaviour
     {
         float now = Time.time;
         // 空手：判定点在手上。拿杖：判定点在杖身上（杖是上一帧的位置，差一帧没关系）
-        bool armed = wand != null && wand.Held;
+        // 这只手现在握着哪根杖（场景里可以有好几根，握着哪根算哪根）
+        Wand held = Wand.HeldIn(hand == Handedness.Left);
+        bool armed = held != null;
         HandSample s = sample;
         s.palm = armed
-            ? Vector3.Lerp(wand.Grip, wand.Tip, wandStrikePoint)
+            ? Vector3.Lerp(held.Grip, held.Tip, wandStrikePoint)
             : sample.position + sample.rotation * grabOffset;
         _history.Enqueue((s.palm, now));
         while (_history.Count > 2 && now - _history.Peek().t > 0.1f)
@@ -208,7 +210,7 @@ public class MinionGrabber : MonoBehaviour
                     Controller.Haptic(Mathf.Clamp01(speed / 4f), 0.08f);
             }
             // 抓：这一帧刚按下握键，而且这只手没在拿金币，也没拿法杖
-            else if (!armed && !(wand != null && wand.HandNear) && !CoinGrabber.IsHandBusy(hand))
+            else if (!armed && !Wand.AnyNear(hand == Handedness.Left) && !CoinGrabber.IsHandBusy(hand))
             {
                 bool gripStart = _gripping && !wasGripping;
                 IHandGrabbable best = null;

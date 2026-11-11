@@ -77,6 +77,7 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
     float _hopT, _hopTime, _hopApex;
     Vector3 _hopFrom, _hopTo;
     Vector2 _knock;          // 还没走完的击退位移
+    float _knockSpeed;       // 击退走多快（米/秒）
     float _squash;           // 压扁回弹的进度（1 → 0）
     float _deadTime;
     string _state;
@@ -300,7 +301,7 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
         if (_knock.sqrMagnitude > 1e-6f)
         {
             // 击退在 0.15 秒内走完，撞到家具或墙就停
-            Vector2 step = Vector2.ClampMagnitude(_knock, maxKnockback / 0.15f * dt);
+            Vector2 step = Vector2.ClampMagnitude(_knock, (_knockSpeed > 0f ? _knockSpeed : maxKnockback / 0.15f) * dt);
             Vector2 next = Pos + step;
             // 在坡道、桥或桌面上不击退（免得被推到半空）
             if (Height < 0.03f && Director.Grid.Walkable(next))
@@ -386,6 +387,7 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
             away = Random.insideUnitCircle;
         lastHitDir = away.normalized;
         _knock = lastHitDir * Mathf.Min(damage * knockbackPerDamage, maxKnockback);
+        _knockSpeed = maxKnockback / 0.15f;
         stagger = staggerTime;
         if (Health <= 0f)
         {
@@ -404,6 +406,28 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
                 Face.Flash(MinionExpression.Hit, 0.45f);
             OnHit(damage);
         }
+    }
+
+    /// <summary>
+    /// 被一阵风吹倒（风杖的蓄力）：受一次伤害，被猛地推出去 distance 米（0.2 秒内滑完，撞到家具或墙就停），
+    /// 然后倒在地上 downTime 秒才爬起来。被抓着或在半空的不受影响。
+    /// </summary>
+    public void Knockdown(float damage, Vector2 away, float distance, float downTime)
+    {
+        if (Dead || Director == null || _held || _thrown)
+            return;
+        FinishHop();
+        ApplyHit(damage, away);
+        if (Dead)
+            return;
+        _knock = lastHitDir * distance;
+        _knockSpeed = distance / 0.2f;
+        stagger = downTime;
+        _state = null;
+        Play("Fall", 0.05f);
+        if (Face != null)
+            Face.SetBase(MinionExpression.Dizzy);
+        _pendingLanded = true;   // 爬起来时和摔晕之后一样走 OnLanded，回到正常状态
     }
 
     /// <summary>

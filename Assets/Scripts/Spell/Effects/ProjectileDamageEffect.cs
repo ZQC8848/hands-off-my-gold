@@ -15,6 +15,8 @@ public class ProjectileDamageEffect : MonoBehaviour, ISpellEffect
 
     /// <summary>弹体命中时的面积伤害（小人、墙都按它算）。法杖的光束按它的一个比例结算。</summary>
     public WallDamageProfile WallDamage => wallDamage;
+    public int Damage => damage;
+    public float TriggerRadius => triggerRadius;
 
     public void OnSpellActivate(SpellPayload payload)
     {
