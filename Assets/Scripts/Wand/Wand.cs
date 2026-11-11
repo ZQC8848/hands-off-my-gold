@@ -2,7 +2,8 @@ using UnityEngine;
 
 /// <summary>
 /// 法杖：按住握键握在一只手柄上，扳机发射。现在只有火杖（点射火球），之后加蓄力和水、风、土三根。
-///  - 按着握键时杖握在手里、跟着手柄走；松开握键杖就留在原地，悬在空中不动（不受重力）；
+///  - 按着握键时杖握在手里、跟着手柄走；松开握键杖就留在原地悬着（不受重力）：绕自己的中点慢慢自由转动，
+///    在几厘米的范围里慢慢飘，外面有一圈隔着任何东西都看得见的描边，方便找回来；
 ///    手伸到杖旁边再按握键，重新握住。开局时杖出现在手柄的位置，按握键拿起来；
 ///  - 从杖尖沿杖的方向直着瞄准。自动吸附（<see cref="aimAssist"/>）和指示线（<see cref="showAimLine"/>）默认都关着；
 ///  - 握着杖扣扳机（越过阈值的那一下）发射一枚火球：复用原来 Projectile 法术的特效和伤害（落点有溅射），手柄震一下。
@@ -25,6 +26,17 @@ public class Wand : MonoBehaviour
     public GameObject model;
     [Tooltip("手离杖身多近、按握键才能握住悬在空中的杖（米）。")]
     public float grabRadius = 0.12f;
+
+    [Header("悬浮（没握着的时候）")]
+    [Tooltip("飘动的范围（米）和快慢（越大越快）。")]
+    public float floatRange = 0.03f;
+    public float floatSpeed = 0.5f;
+    [Tooltip("自由转动的速度（度/秒）。")]
+    public float floatSpin = 18f;
+    [Tooltip("描边的 shader（CallMeMerlin/WandOutline）、颜色和粗细（屏幕比例）。")]
+    public Shader outlineShader;
+    public Color outlineColor = new Color(1f, 0.85f, 0.4f, 1f);
+    public float outlineWidth = 0.012f;
 
     [Header("发射")]
     [Tooltip("两发之间的最短间隔（秒）。")]
@@ -58,6 +70,11 @@ public class Wand : MonoBehaviour
     public bool HandNear { get; private set; }
 
     Transform _visual, _ring;
+    readonly System.Collections.Generic.List<GameObject> _outline = new();
+    bool _outlineOn;
+    Vector3 _floatCenter;
+    Quaternion _floatRot = Quaternion.identity;
+    float _floatTime;
     LineRenderer _line;
     ISpellEffect[] _effects;
     bool _triggerDown;
@@ -88,6 +105,7 @@ public class Wand : MonoBehaviour
             stick.transform.localPosition = new Vector3(0f, 0f, tipDistance * 0.5f);
             stick.transform.localScale = new Vector3(0.02f, 0.02f, tipDistance);
         }
+        BuildOutline();
         if (!showAimLine)
             return;
         var shader = Shader.Find("Universal Render Pipeline/Unlit");
@@ -133,12 +151,16 @@ public class Wand : MonoBehaviour
                 // 第一次看到手柄：杖出现在手的位置，悬着，等玩家按握键拿
                 Visible = true;
                 Place(handGrip, handRot);
+                BeginFloat();
             }
             // 悬着时：手在杖身旁边、而且没抓着别的东西，按握键就握住
             bool near = !Held && DistanceToShaft(handGrip) <= grabRadius && !MinionGrabber.IsHolding(Handedness);
             HandNear = near;
             if (Held && !s.gripDown)
+            {
                 Held = false;                       // 松开握键：杖留在原地
+                BeginFloat();
+            }
             else if (near && s.gripDown)
             {
                 Held = true;
@@ -150,7 +172,15 @@ public class Wand : MonoBehaviour
         }
         else
             HandNear = false;                       // 手柄丢了：杖停在原地，握着的状态不变，追踪回来接着跟手
+        if (Visible && !Held)
+            Float();
         _visual.gameObject.SetActive(Visible);
+        if (_outlineOn != (Visible && !Held))
+        {
+            _outlineOn = Visible && !Held;
+            foreach (var o in _outline)
+                o.SetActive(_outlineOn);
+        }
         bool aiming = Visible && Held && tracked;
         if (_line != null)
         {
@@ -180,6 +210,95 @@ public class Wand : MonoBehaviour
         Rotation = rot;
         _visual.SetPositionAndRotation(grip, rot);
         Tip = grip + rot * Vector3.forward * tipDistance;
+    }
+
+    /// <summary>杖身中点离握点多远（沿杖的方向）。</summary>
+    float MidAlong => (tipDistance - gripHeight) * 0.5f;
+
+    void BeginFloat()
+    {
+        _floatCenter = Grip + Rotation * Vector3.forward * MidAlong;
+        _floatRot = Rotation;
+        _floatTime = 0f;
+    }
+
+    /// <summary>悬着：绕中点慢慢自由转动（转轴自己也在慢慢变），在小范围里飘。从松手那一刻的位置和朝向连续地开始。</summary>
+    void Float()
+    {
+        _floatTime += Time.deltaTime;
+        float t = _floatTime * floatSpeed;
+        Vector3 axis = new Vector3(Mathf.Sin(t * 0.37f + 1.3f), Mathf.Cos(t * 0.29f), Mathf.Sin(t * 0.23f + 0.6f)).normalized;
+        _floatRot = Quaternion.AngleAxis(floatSpin * Time.deltaTime, axis) * _floatRot;
+        Vector3 drift = new Vector3(Mathf.Sin(t * 1.1f), Mathf.Sin(t * 0.83f), Mathf.Sin(t * 0.67f)) * floatRange;
+        Vector3 center = _floatCenter + drift;
+        Place(center - _floatRot * Vector3.forward * MidAlong, _floatRot);
+    }
+
+    /// <summary>
+    /// 描边：把杖的网格复制两份叠在原处，一份只写模板（杖自己的轮廓），一份往外推一圈、只画在模板之外。
+    /// 两份都不做深度测试，所以隔着墙和家具也看得见。法线先按位置合并平均，不然低模的硬边推出去会裂开。
+    /// </summary>
+    void BuildOutline()
+    {
+        var shader = outlineShader != null ? outlineShader : Shader.Find("CallMeMerlin/WandOutline");
+        if (shader == null)
+            return;
+        var mask = new Material(shader) { renderQueue = 4000 };
+        mask.SetFloat("_Width", 0f);
+        mask.SetFloat("_ColorMask", 0f);
+        mask.SetFloat("_StencilComp", (float)UnityEngine.Rendering.CompareFunction.Always);
+        mask.SetFloat("_StencilPass", (float)UnityEngine.Rendering.StencilOp.Replace);
+        var edge = new Material(shader) { renderQueue = 4001 };
+        edge.SetColor("_Color", outlineColor);
+        edge.SetFloat("_Width", outlineWidth);
+        edge.SetFloat("_ColorMask", 15f);
+        edge.SetFloat("_StencilComp", (float)UnityEngine.Rendering.CompareFunction.NotEqual);
+        edge.SetFloat("_StencilPass", (float)UnityEngine.Rendering.StencilOp.Keep);
+
+        foreach (var mf in _visual.GetComponentsInChildren<MeshFilter>(true))
+        {
+            if (mf.sharedMesh == null)
+                continue;
+            var mesh = SmoothNormals(mf.sharedMesh);
+            int subMeshes = mesh.subMeshCount;
+            foreach (var mat in new[] { mask, edge })
+            {
+                var go = new GameObject(mat == mask ? "Mask" : "Edge");
+                go.transform.SetParent(mf.transform, false);
+                go.AddComponent<MeshFilter>().sharedMesh = mesh;
+                var r = go.AddComponent<MeshRenderer>();
+                var mats = new Material[subMeshes];
+                for (int i = 0; i < subMeshes; i++)
+                    mats[i] = mat;
+                r.sharedMaterials = mats;
+                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                r.receiveShadows = false;
+                go.SetActive(false);
+                _outline.Add(go);
+            }
+        }
+    }
+
+    /// <summary>复制一份网格，同一位置的顶点共用平均后的法线。网格不可读时（导入设置没开 Read/Write）原样返回。</summary>
+    static Mesh SmoothNormals(Mesh src)
+    {
+        if (!src.isReadable)
+            return src;
+        var mesh = Instantiate(src);
+        var verts = mesh.vertices;
+        var normals = mesh.normals;
+        var sum = new System.Collections.Generic.Dictionary<Vector3Int, Vector3>();
+        Vector3Int Key(Vector3 v) => new Vector3Int(Mathf.RoundToInt(v.x * 20000f), Mathf.RoundToInt(v.y * 20000f), Mathf.RoundToInt(v.z * 20000f));
+        for (int i = 0; i < verts.Length; i++)
+        {
+            var k = Key(verts[i]);
+            sum.TryGetValue(k, out Vector3 n);
+            sum[k] = n + normals[i];
+        }
+        for (int i = 0; i < verts.Length; i++)
+            normals[i] = sum[Key(verts[i])].normalized;
+        mesh.normals = normals;
+        return mesh;
     }
 
     /// <summary>一个点到杖身（底部到杖尖）的距离。</summary>

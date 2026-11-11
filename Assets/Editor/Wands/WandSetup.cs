@@ -45,6 +45,7 @@ public static class WandSetup
             mi.importAnimation = false;
             mi.importCameras = false;
             mi.importLights = false;
+            mi.isReadable = true;   // 悬浮描边要在运行时读顶点、平滑法线
             mi.AddRemap(new AssetImporter.SourceAssetIdentifier(typeof(Material), "WandPalette"), mat);
             mi.SaveAndReimport();
         }
@@ -67,6 +68,7 @@ public static class WandSetup
         wand.element = MagicElement.Fire;
         wand.gripEuler = new Vector3(-10f, 0f, 0f);   // 相对手柄指的方向上翘 10°（真机上试过下压 35° 和 0°）
         wand.model = AssetDatabase.LoadAssetAtPath<GameObject>(ModelPath("Fire"));
+        wand.outlineShader = AssetDatabase.LoadAssetAtPath<Shader>(Dir + "/Shaders/WandOutline.shader");
         var melee = root.AddComponent<MinionGrabber>();   // 拿杖的手：只用杖身敲
         melee.hand = wandHand;
         melee.wand = wand;
