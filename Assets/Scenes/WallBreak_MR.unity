@@ -12231,7 +12231,7 @@ MonoBehaviour:
   floatSpin: 18
   outlineShader: {fileID: 4800000, guid: 632727d06fcb64c2885953480f310acf, type: 3}
   outlineColor: {r: 1, g: 0.85, b: 0.4, a: 1}
-  outlineWidth: 0.012
+  outlineWidth: 0.006
   fireInterval: 0.28
   projectileSpeed: 9
   maxDistance: 12

@@ -2,13 +2,18 @@
 // 同一个 shader 做两种材质，按渲染队列先后画：
 //  1. 遮罩（_Width = 0，不写颜色）：把杖自己的轮廓写进模板缓冲；
 //  2. 描边（_Width > 0）：把网格沿法线在屏幕上往外推一圈，只画在模板之外，所以只剩一圈边。
-// 往外推的量按屏幕算（乘了 w），远近看起来一样粗。网格要用平滑过的法线，不然硬边会裂开。
+// 往外推的量是现实里的固定宽度（_Width，米），所以离远了描边跟着杖一起变细；
+// 再用屏幕比例夹一下（_MinScreen ~ _MaxScreen）：太远时不至于细到看不见，贴脸时不至于粗得离谱。
+// 网格要用平滑过的法线，不然硬边会裂开。
+// 模板只用最高位（128）：低位的 1 被房间墙洞的遮罩（StencilHoleMask）占着，共用的话描边在墙洞范围内会被切掉。
 Shader "CallMeMerlin/WandOutline"
 {
     Properties
     {
         _Color ("Color", Color) = (1, 0.85, 0.4, 1)
-        _Width ("Width (screen)", Float) = 0.012
+        _Width ("Width (meters)", Float) = 0.006
+        _MinScreen ("Min Width (screen)", Float) = 0.002
+        _MaxScreen ("Max Width (screen)", Float) = 0.012
         [Enum(UnityEngine.Rendering.CompareFunction)] _StencilComp ("Stencil Comp", Float) = 8
         [Enum(UnityEngine.Rendering.StencilOp)] _StencilPass ("Stencil Pass", Float) = 0
         _ColorMask ("Color Mask", Float) = 15
@@ -26,7 +31,9 @@ Shader "CallMeMerlin/WandOutline"
             ColorMask [_ColorMask]
             Stencil
             {
-                Ref 1
+                Ref 128
+                ReadMask 128
+                WriteMask 128
                 Comp [_StencilComp]
                 Pass [_StencilPass]
             }
@@ -49,7 +56,7 @@ Shader "CallMeMerlin/WandOutline"
             };
             CBUFFER_START(UnityPerMaterial)
                 half4 _Color;
-                float _Width;
+                float _Width, _MinScreen, _MaxScreen;
                 float _StencilComp, _StencilPass, _ColorMask;
             CBUFFER_END
 
@@ -62,8 +69,12 @@ Shader "CallMeMerlin/WandOutline"
                 float3 nWS = TransformObjectToWorldNormal(v.normalOS);
                 float2 nCS = mul((float3x3)UNITY_MATRIX_VP, nWS).xy;
                 float len = length(nCS);
-                if (len > 1e-5)
-                    o.positionCS.xy += nCS / len * _Width * o.positionCS.w;
+                if (len > 1e-5 && _Width > 0)
+                {
+                    // 现实里 _Width 米在屏幕上占多少：乘投影矩阵的缩放，除以 w
+                    float screen = clamp(_Width * abs(UNITY_MATRIX_P[1][1]) / max(o.positionCS.w, 1e-4), _MinScreen, _MaxScreen);
+                    o.positionCS.xy += nCS / len * screen * o.positionCS.w;
+                }
                 return o;
             }
             half4 frag(Varyings i) : SV_Target

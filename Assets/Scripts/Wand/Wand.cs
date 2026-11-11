@@ -33,10 +33,10 @@ public class Wand : MonoBehaviour
     public float floatSpeed = 0.5f;
     [Tooltip("自由转动的速度（度/秒）。")]
     public float floatSpin = 18f;
-    [Tooltip("描边的 shader（CallMeMerlin/WandOutline）、颜色和粗细（屏幕比例）。")]
+    [Tooltip("描边的 shader（CallMeMerlin/WandOutline）、颜色和粗细（现实里的宽度，米；离远了跟着变细）。")]
     public Shader outlineShader;
     public Color outlineColor = new Color(1f, 0.85f, 0.4f, 1f);
-    public float outlineWidth = 0.012f;
+    public float outlineWidth = 0.006f;
 
     [Header("发射")]
     [Tooltip("两发之间的最短间隔（秒）。")]
