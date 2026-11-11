@@ -13,6 +13,9 @@ public class ProjectileDamageEffect : MonoBehaviour, ISpellEffect
     [Tooltip("对墙的面积伤害：以命中点为中心高斯衰减。")]
     [SerializeField] WallDamageProfile wallDamage = new WallDamageProfile(30f, 0.36f);
 
+    /// <summary>弹体命中时的面积伤害（小人、墙都按它算）。法杖的光束按它的一个比例结算。</summary>
+    public WallDamageProfile WallDamage => wallDamage;
+
     public void OnSpellActivate(SpellPayload payload)
     {
         // 伤害触发体和弹体特效走同一条时间线：特效的出发等待，加上 payload.Duration（距离 / 速度）的匀速飞行。

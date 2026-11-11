@@ -12235,9 +12235,11 @@ MonoBehaviour:
   fireInterval: 0.28
   projectileSpeed: 9
   maxDistance: 12
-  chargeTime: 2
-  beamDuration: 2
+  chargeTime: 1.2
+  beamDuration: 1.5
   beamTick: 0.2
+  beamDamageScale: 0.8
+  beamRadius: 0.2
   beamRange: 5
   beamPrefab: {fileID: 7563998373286640688, guid: 609f4f00ec7f449b4a1dadd0b5fec34a, type: 3}
   beamScale: 1
@@ -12251,7 +12253,7 @@ MonoBehaviour:
   circleSize: 0.16
   circleAhead: 0.03
   circleFadeStart: 0.3
-  circleFadeEnd: 1.2
+  circleFadeEnd: 0.9
   circleSpinMin: 30
   circleSpinMax: 420
   circleFullScale: 2

@@ -50,11 +50,15 @@ public class Wand : MonoBehaviour
 
     [Header("蓄力")]
     [Tooltip("按住扳机多久算蓄满（秒）。蓄满后松开放光束，之前松开发弹体。")]
-    public float chargeTime = 2f;
+    public float chargeTime = 1.2f;
     [Tooltip("光束持续多久（秒）。")]
-    public float beamDuration = 2f;
+    public float beamDuration = 1.5f;
     [Tooltip("光束每隔多久结算一次伤害（秒）。")]
     public float beamTick = 0.2f;
+    [Tooltip("光束每次结算的伤害 = 普通弹体（火球）的伤害 × 这个比例。")]
+    public float beamDamageScale = 0.8f;
+    [Tooltip("光束的判定半径（米）：光束扫过的这么粗的一条里的东西都算打中。")]
+    public float beamRadius = 0.2f;
     [Tooltip("光束最长多远（米）。素材的火焰宽度大约是长度的十分之一，太长了在房间里会很粗。")]
     public float beamRange = 5f;
     [Tooltip("光束特效（这个元素的 BeamVfx 预制体）和它的缩放。")]
@@ -70,7 +74,7 @@ public class Wand : MonoBehaviour
     [Tooltip("法阵的直径（米）、离杖尖多远（米）。")]
     public float circleSize = 0.16f, circleAhead = 0.03f;
     [Tooltip("按住多久后法阵开始出现、多久完全显现（秒）。")]
-    public float circleFadeStart = 0.3f, circleFadeEnd = 1.2f;
+    public float circleFadeStart = 0.3f, circleFadeEnd = 0.9f;
     [Tooltip("法阵转速（度/秒）：刚出现 → 蓄满。")]
     public float circleSpinMin = 30f, circleSpinMax = 420f;
     [Tooltip("蓄满时法阵放大到多少倍。")]
@@ -103,6 +107,8 @@ public class Wand : MonoBehaviour
     /// <summary>光束正在放。</summary>
     public bool Beaming => _beamLeft > 0f;
     public int BeamsFired { get; private set; }
+    /// <summary>光束一共结算过多少次伤害（测试用）。</summary>
+    public int BeamTicks { get; private set; }
     /// <summary>法阵现在的不透明度（0–1）和相对大小（测试用）。</summary>
     public float CircleAlpha { get; private set; }
     public float CircleScale { get; private set; } = 1f;
@@ -119,7 +125,7 @@ public class Wand : MonoBehaviour
     float _floatTime;
     LineRenderer _line;
     ISpellEffect[] _effects;
-    BeamDamageEffect _beamDamage;
+    readonly System.Collections.Generic.HashSet<ISpellDamageable> _beamHit = new();
     PixPlays.ElementalVFX.BaseVfx _beamVfx;
     float _beamLeft, _fullTime, _hapticTimer, _beamTickTimer;
     static readonly System.Collections.Generic.Dictionary<Material, Material> s_AdditiveCopies = new();
@@ -255,7 +261,7 @@ public class Wand : MonoBehaviour
                 if (_beamTickTimer <= 0f)
                 {
                     _beamTickTimer += beamTick;
-                    _beamDamage?.OnSpellUpdate(new SpellPayload { Element = element, Source = BeamStart, Target = BeamEnd });
+                    BeamTick();
                 }
                 Pulse(hapticMax * 0.7f);
             }
@@ -406,15 +412,8 @@ public class Wand : MonoBehaviour
         BeamsFired++;
         _beamLeft = beamDuration;
         _cooldown = fireInterval;
-        if (_beamDamage == null)
-        {
-            var source = FindFirstObjectByType<BeamBehaviour>(FindObjectsInactive.Include);
-            _beamDamage = source != null ? source.GetComponent<BeamDamageEffect>() : null;
-            if (_beamDamage == null)
-                Debug.LogWarning("[Wand] 场景里没有 BeamBehaviour，光束没有伤害");
-        }
         _beamTickTimer = beamTick;
-        _beamDamage?.OnSpellActivate(new SpellPayload { Element = element, Source = BeamStart, Target = BeamEnd });
+        BeamTick();
         if (beamPrefab != null)
         {
             _beamVfx = Instantiate(beamPrefab);
@@ -459,10 +458,37 @@ public class Wand : MonoBehaviour
         }
     }
 
+    /// <summary>
+    /// 光束结算一次伤害：光束扫过的一条里碰到的东西各受一次冲击，大小是普通弹体的 <see cref="beamDamageScale"/> 倍
+    /// （弹体的数值取自场景里 ProjectileDamageEffect 的配置，所以调火球的伤害时光束跟着变）。
+    /// </summary>
+    void BeamTick()
+    {
+        EnsureEffects();
+        var source = FindProjectileDamage();
+        var profile = source != null ? source.WallDamage : new WallDamageProfile(30f, 0.36f);
+        profile.peakDamage *= beamDamageScale;
+        Vector3 start = BeamStart, delta = BeamEnd - start;
+        if (delta.sqrMagnitude < 1e-6f)
+            return;
+        _beamHit.Clear();
+        foreach (var hit in Physics.SphereCastAll(start, beamRadius, delta.normalized, delta.magnitude,
+                     SpellLayers.SpellHitMask, QueryTriggerInteraction.Collide))
+            CombatTargeting.TryDamageLocal(hit.collider, new SpellImpact(hit.distance > 0f ? hit.point : start, profile), _beamHit);
+        BeamTicks++;
+    }
+
+    ProjectileDamageEffect _projectileDamage;
+    ProjectileDamageEffect FindProjectileDamage()
+    {
+        if (_projectileDamage == null)
+            _projectileDamage = FindFirstObjectByType<ProjectileDamageEffect>(FindObjectsInactive.Include);
+        return _projectileDamage;
+    }
+
     void EndBeam()
     {
         _beamLeft = 0f;
-        _beamDamage?.OnSpellDeactivate();
         if (_beamVfx != null)
             _beamVfx.Stop();
         _beamVfx = null;
@@ -606,8 +632,7 @@ public class Wand : MonoBehaviour
         _ring.position = AimPoint + Vector3.up * 0.003f;
     }
 
-    /// <summary>发射一枚（由扳机触发；测试脚本也可以直接调）。</summary>
-    public void Fire()
+    void EnsureEffects()
     {
         if (_effects == null || _effects.Length == 0)
         {
@@ -616,6 +641,12 @@ public class Wand : MonoBehaviour
             if (_effects.Length == 0)
                 Debug.LogWarning("[Wand] 场景里没有 ProjectileBehaviour，火球放不出来");
         }
+    }
+
+    /// <summary>发射一枚（由扳机触发；测试脚本也可以直接调）。</summary>
+    public void Fire()
+    {
+        EnsureEffects();
         _cooldown = fireInterval;
         ShotsFired++;
         var payload = new SpellPayload
