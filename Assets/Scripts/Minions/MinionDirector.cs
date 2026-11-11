@@ -74,6 +74,103 @@ public class MinionDirector : MonoBehaviour
     [Tooltip("车上没有金币时，房间里最多有几个闲逛的普通小偷（只在小人走墙洞的房间里有；0 = 没金币就不来）。")]
     public int idleThieves = 3;
 
+    [Header("同屏上限")]
+    [Tooltip("场上最多同时有几个小人（敌人和友军一起算）。到了上限就不再放新的敌人进来。")]
+    public int maxActive = 25;
+
+    [Header("雇佣兵（友军，只在商店里买）")]
+    public GameObject magePrefab;
+    public GameObject collectorPrefab;
+    public GameObject chargerPrefab;
+    [Tooltip("最多同时雇几个雇佣兵。")]
+    public int maxAllies = 3;
+    [Tooltip("商店还没做：开局直接带上这些雇佣兵，用来测试。商店做好之后改成调用 HireAlly。")]
+    public List<AllySpec> startAllies = new();
+
+    public enum AllyKind { Mage, Collector, Charger }
+
+    [System.Serializable]
+    public struct AllySpec
+    {
+        public AllyKind kind;
+        [Tooltip("法师的元素（收集者不用）。")]
+        public MageElement element;
+    }
+
+    readonly List<AllySpec> _hired = new();
+    bool _startAlliesHired;
+
+    /// <summary>场上还能不能再放一个敌人（没到同屏上限）。</summary>
+    bool HasRoom => _active.Count < maxActive;
+
+    /// <summary>还能不能再雇（没到 maxAllies）。</summary>
+    public bool CanHire => _hired.Count < maxAllies;
+
+    /// <summary>雇一个雇佣兵（商店调用）：记下来，并马上放到矿车旁边。满员时返回 null。每关开始、重新开局时已经雇的会重新出现在矿车旁边。</summary>
+    public Minion HireAlly(AllySpec spec)
+    {
+        if (_hired.Count >= maxAllies)
+            return null;   // 满员了
+        _hired.Add(spec);
+        return SpawnAlly(spec, _hired.Count - 1);
+    }
+
+    /// <summary>解雇所有雇佣兵（一整局结束时）。</summary>
+    public void DismissAllies()
+    {
+        _hired.Clear();
+        _tmp.Clear();
+        _tmp.AddRange(_active);
+        foreach (var m in _tmp)
+            if (m.Friendly)
+                Despawn(m);
+    }
+
+    /// <summary>已经雇的雇佣兵全部重新放到矿车旁边（新的一关、重新开局）。</summary>
+    void RespawnAllies()
+    {
+        if (!_startAlliesHired)
+        {
+            _startAlliesHired = true;
+            foreach (var s in startAllies)
+                if (_hired.Count < maxAllies)
+                    _hired.Add(s);
+        }
+        _tmp.Clear();
+        _tmp.AddRange(_active);
+        foreach (var m in _tmp)
+            if (m.Friendly)
+                Despawn(m);
+        for (int i = 0; i < _hired.Count; i++)
+            SpawnAlly(_hired[i], i);
+    }
+
+    Minion SpawnAlly(AllySpec spec, int index)
+    {
+        var prefab = spec.kind == AllyKind.Mage ? magePrefab : spec.kind == AllyKind.Collector ? collectorPrefab : chargerPrefab;
+        if (prefab == null || Grid == null || Wagon == null)
+            return null;
+        // 矿车周围一圈里找一个能站的地面格子，几个雇佣兵错开方向
+        Vector2 cart = ToRoom(Wagon.transform.position);
+        int node = -1;
+        for (int k = 0; k < 12 && node < 0; k++)
+        {
+            float a = (index * 2.4f + k * 0.9f);
+            int n = Grid.NearestNode(cart + new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * (0.8f + 0.15f * k), 0f, 0.4f);
+            if (n >= 0 && n < Grid.CellCount && Grid.walkable[n])
+                node = n;
+        }
+        if (node < 0)
+            return null;
+        var m = Take(prefab, spec.kind == AllyKind.Mage ? $"Mage ({spec.element})" : spec.kind.ToString());
+        if (m is Mage mage)
+            mage.element = spec.element;
+        m.allySlot = index;
+        m.Init(this, Grid.Center(node), minionScale);
+        _active.Add(m);
+        return m;
+    }
+
     [Header("墙外小镇")]
     [Tooltip("小人从镇上的门窗、屋顶出来，比原来在洞外 3 米出现要多跑一段。各种小人的第一次出场和按时间触发的撞墙都提前这么多秒，补上这段路。")]
     public float townLead = 5f;
@@ -228,6 +325,7 @@ public class MinionDirector : MonoBehaviour
             _thiefWait += TownLead;
             _sprinterWait += TownLead;
         }
+        RespawnAllies();
         int walk = 0;
         foreach (bool w in Grid.walkable)
             if (w) walk++;
@@ -313,6 +411,8 @@ public class MinionDirector : MonoBehaviour
 
     void SpawnScavenger()
     {
+        if (!HasRoom)
+            return;
         // 目标：离任意一枚没人要的金币最近的那枚；进场点：同一连通块里、离它不太近的贴墙格子里最近的一个
         Coin target = null;
         int coinCell = -1;
@@ -485,6 +585,8 @@ public class MinionDirector : MonoBehaviour
     /// <summary>从房间边缘放一个小人进来（小偷、大块头、飞毛腿、炸药手；拾荒者有自己的进场规则）。</summary>
     public Minion Spawn(GameObject prefab, string label)
     {
+        if (!HasRoom || Wagon == null)
+            return null;
         // 进场点：和铁轨连通、离矿车不太近的贴墙格子里随机挑一个
         Vector2 cart = ToRoom(Wagon.transform.position);
         if (ViaHoles)
@@ -601,7 +703,7 @@ public class MinionDirector : MonoBehaviour
     /// </summary>
     public float PrepareSquad(BreachDirector.Hole hole, int squad)
     {
-        if (!SquadWanted || TownLead <= 0f)
+        if (!SquadWanted || TownLead <= 0f || !HasRoom)
             return -1f;
         float eta = -1f;
         for (int i = 0; i < squad; i++)
@@ -676,7 +778,7 @@ public class MinionDirector : MonoBehaviour
             if (m is Bomber && !m.Dead)
                 bomberHere = true;
         if (bomberPrefab != null && !bomberHere && Coins != null && Coins.Count >= bomberMinCoins) options.Add((bomberPrefab, "Bomber"));
-        if (options.Count == 0 || Wagon == null)
+        if (options.Count == 0 || Wagon == null || !HasRoom)
             return;
         // 进场点：离矿车最远的那几个贴墙格子里随机一个（飞得久一点，玩家有时间抬头）；有墙洞时只从天花板的洞进来
         Vector2 cart = ToRoom(Wagon.transform.position);
@@ -977,6 +1079,7 @@ public class MinionDirector : MonoBehaviour
             Breach.BeginLevel();
         if (_seatOwner != null)
             System.Array.Clear(_seatOwner, 0, _seatOwner.Length);
+        RespawnAllies();
     }
 
     // ---------------------------------------------------------------- 火车
@@ -1112,5 +1215,9 @@ public class MinionDirector : MonoBehaviour
         Debug.Log($"[MinionDirector] {m.name} 带走了 {count} 枚金币，累计被偷 {Stolen} 枚");
     }
 
-    public void OnMinionDied(Minion m) => Killed++;
+    public void OnMinionDied(Minion m)
+    {
+        if (!m.Friendly)
+            Killed++;
+    }
 }

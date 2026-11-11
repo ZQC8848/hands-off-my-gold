@@ -123,6 +123,22 @@ public static class WandSetup
         return wand;
     }
 
+    /// <summary>
+    /// 把素材的预制体复制到 <paramref name="dest"/>。目标已经在的话只换文件内容、不动 .meta，GUID 保持不变。
+    /// 以前是先删再复制，每重新生成一次 GUID 就换一个，场景和预制体里指向它的引用全部失效
+    /// （2026-11-11：风杖的 blastPrefab 因此变空，一阵风的特效不出来）。
+    /// </summary>
+    static bool CopyKeepingGuid(string source, string dest)
+    {
+        if (!System.IO.File.Exists(dest))
+            return AssetDatabase.CopyAsset(source, dest);
+        if (!System.IO.File.Exists(source))
+            return false;
+        System.IO.File.Copy(source, dest, true);
+        AssetDatabase.ImportAsset(dest, ImportAssetOptions.ForceUpdate);
+        return true;
+    }
+
     const string WandWindBlastPath = Dir + "/Vfx/WindBlast_Wand.prefab";
 
     /// <summary>
@@ -134,8 +150,7 @@ public static class WandSetup
         const string source = "Assets/PixPlays/ElementalBlastVFX/WindBlast/Version_URP/WindBlast.prefab";
         System.IO.Directory.CreateDirectory(Dir + "/Vfx");
         AssetDatabase.Refresh();
-        AssetDatabase.DeleteAsset(WandWindBlastPath);
-        if (!AssetDatabase.CopyAsset(source, WandWindBlastPath))
+        if (!CopyKeepingGuid(source, WandWindBlastPath))
             return null;
         var root = PrefabUtility.LoadPrefabContents(WandWindBlastPath);
         var so = new SerializedObject(root.GetComponent<PixPlays.ElementalVFX.LocationVfx>());
@@ -158,8 +173,7 @@ public static class WandSetup
         const string source = "Assets/PixPlays/ElementalProjectiles/Windbullet/Version_URP/WindBullet.prefab";
         System.IO.Directory.CreateDirectory(Dir + "/Vfx");
         AssetDatabase.Refresh();
-        AssetDatabase.DeleteAsset(WandWindBulletPath);
-        if (!AssetDatabase.CopyAsset(source, WandWindBulletPath))
+        if (!CopyKeepingGuid(source, WandWindBulletPath))
             return "copy failed";
         var root = PrefabUtility.LoadPrefabContents(WandWindBulletPath);
         var hit = root.transform.Find("WindbulletHit");
@@ -258,8 +272,7 @@ public static class WandSetup
     {
         System.IO.Directory.CreateDirectory(Dir + "/Vfx");
         AssetDatabase.Refresh();
-        AssetDatabase.DeleteAsset(WandFireballPath);
-        if (!AssetDatabase.CopyAsset(SourceFireball, WandFireballPath))
+        if (!CopyKeepingGuid(SourceFireball, WandFireballPath))
             return "copy failed";
         var root = PrefabUtility.LoadPrefabContents(WandFireballPath);
         var log = new System.Text.StringBuilder();
@@ -316,8 +329,7 @@ public static class WandSetup
         string path = WandBeamPath(element);
         System.IO.Directory.CreateDirectory(Dir + "/Vfx");
         AssetDatabase.Refresh();
-        AssetDatabase.DeleteAsset(path);
-        if (!AssetDatabase.CopyAsset(source, path))
+        if (!CopyKeepingGuid(source, path))
             return "copy failed";
         var root = PrefabUtility.LoadPrefabContents(path);
         var so = new SerializedObject(root.GetComponent<PixPlays.ElementalVFX.BeamVfx>());

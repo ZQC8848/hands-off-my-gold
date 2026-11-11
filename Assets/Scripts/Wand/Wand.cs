@@ -615,6 +615,8 @@ public class Wand : MonoBehaviour
             MakeAdditive(vfx.gameObject);
             vfx.Play(new PixPlays.ElementalVFX.VfxData(origin, origin + dir, 1.2f, blastVfxRadius));
         }
+        else
+            Debug.LogWarning("[Wand] 一阵风的特效预制体没有接上（blastPrefab 为空），这一下只有伤害没有画面", this);
         Hand.Haptic(1f, 0.2f);
     }
 

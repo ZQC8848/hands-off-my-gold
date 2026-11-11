@@ -20535,6 +20535,18 @@ MonoBehaviour:
   debugCoinInterval: 0
   debugMaxLooseCoins: 10
   idleThieves: 3
+  maxActive: 25
+  magePrefab: {fileID: 6958581901836497221, guid: e577cd28cfe5d4af290dbbccaa2978b6, type: 3}
+  collectorPrefab: {fileID: 8878442684713375462, guid: ad19176aada464173a299982d6e20c06, type: 3}
+  chargerPrefab: {fileID: 2489700653490909180, guid: 9e20be8acefa54a029f809deee6992d5, type: 3}
+  maxAllies: 3
+  startAllies:
+  - kind: 0
+    element: 0
+  - kind: 2
+    element: 0
+  - kind: 1
+    element: 0
   townLead: 5
   trainMargin: 0.1
 --- !u!114 &980404187
@@ -20775,7 +20787,7 @@ MonoBehaviour:
   beamScale: 1
   hapticMin: 0.05
   hapticMax: 0.7
-  blastPrefab: {fileID: -9006548069153565930, guid: cc7495dcc99064e17afe29ae6c6e995d, type: 3}
+  blastPrefab: {fileID: -9006548069153565930, guid: b77df5cf54621461fbd40d973005700e, type: 3}
   blastVfxRadius: 3.2
   blastRange: 6
   blastAngle: 40
@@ -20897,8 +20909,8 @@ MonoBehaviour:
   stagger: 0.3
   crackRadius: {x: 0.4, y: 0.75}
   crackDepth: {x: 0.5, y: 1.1}
-  poundClip: {fileID: 8300000, guid: dc8018eb572abea428a316437d12dd75, type: 3}
-  breachClip: {fileID: 8300000, guid: dc8018eb572abea428a316437d12dd75, type: 3}
+  poundClip: {fileID: 0}
+  breachClip: {fileID: 0}
   chipsPerHit: 5
   events:
   - atStation: 0
@@ -35817,7 +35829,6 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 2122730338}
-  - component: {fileID: 2122730337}
   m_Layer: 0
   m_Name: BGM
   m_TagString: Untagged
@@ -35825,103 +35836,6 @@ GameObject:
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
   m_IsActive: 0
---- !u!82 &2122730337
-AudioSource:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 2122730336}
-  m_Enabled: 1
-  serializedVersion: 4
-  OutputAudioMixerGroup: {fileID: 0}
-  m_audioClip: {fileID: 0}
-  m_Resource: {fileID: 8300000, guid: 14778a4825f53a54c9f836f061f1b9ae, type: 3}
-  m_PlayOnAwake: 1
-  m_Volume: 0.242
-  m_Pitch: 1
-  Loop: 1
-  Mute: 0
-  Spatialize: 0
-  SpatializePostEffects: 0
-  Priority: 128
-  DopplerLevel: 1
-  MinDistance: 1
-  MaxDistance: 500
-  Pan2D: 0
-  rolloffMode: 0
-  BypassEffects: 0
-  BypassListenerEffects: 0
-  BypassReverbZones: 0
-  rolloffCustomCurve:
-    serializedVersion: 2
-    m_Curve:
-    - serializedVersion: 3
-      time: 0
-      value: 1
-      inSlope: 0
-      outSlope: 0
-      tangentMode: 0
-      weightedMode: 0
-      inWeight: 0.33333334
-      outWeight: 0.33333334
-    - serializedVersion: 3
-      time: 1
-      value: 0
-      inSlope: 0
-      outSlope: 0
-      tangentMode: 0
-      weightedMode: 0
-      inWeight: 0.33333334
-      outWeight: 0.33333334
-    m_PreInfinity: 2
-    m_PostInfinity: 2
-    m_RotationOrder: 4
-  panLevelCustomCurve:
-    serializedVersion: 2
-    m_Curve:
-    - serializedVersion: 3
-      time: 0
-      value: 0
-      inSlope: 0
-      outSlope: 0
-      tangentMode: 0
-      weightedMode: 0
-      inWeight: 0.33333334
-      outWeight: 0.33333334
-    m_PreInfinity: 2
-    m_PostInfinity: 2
-    m_RotationOrder: 4
-  spreadCustomCurve:
-    serializedVersion: 2
-    m_Curve:
-    - serializedVersion: 3
-      time: 0
-      value: 0
-      inSlope: 0
-      outSlope: 0
-      tangentMode: 0
-      weightedMode: 0
-      inWeight: 0.33333334
-      outWeight: 0.33333334
-    m_PreInfinity: 2
-    m_PostInfinity: 2
-    m_RotationOrder: 4
-  reverbZoneMixCustomCurve:
-    serializedVersion: 2
-    m_Curve:
-    - serializedVersion: 3
-      time: 0
-      value: 1
-      inSlope: 0
-      outSlope: 0
-      tangentMode: 0
-      weightedMode: 0
-      inWeight: 0.33333334
-      outWeight: 0.33333334
-    m_PreInfinity: 2
-    m_PostInfinity: 2
-    m_RotationOrder: 4
 --- !u!4 &2122730338
 Transform:
   m_ObjectHideFlags: 0

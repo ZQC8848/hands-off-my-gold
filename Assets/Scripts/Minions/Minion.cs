@@ -79,6 +79,105 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
     Vector2 _knock;          // 还没走完的击退位移
     float _knockSpeed;       // 击退走多快（米/秒）
     float _squash;           // 压扁回弹的进度（1 → 0）
+    // 元素的控制效果（现在只有友军法师会用）
+    float _slowFactor = 1f, _slowLeft, _burnDps, _burnLeft, _burnTick;
+
+    /// <summary>友军（商店里买的雇佣兵）：不会被法术、炸药、别的小人打到，也不算在敌人里。</summary>
+    public virtual bool Friendly => false;
+
+    /// <summary>友军的编号（第几个雇的）。跟车时按它错开站位，免得几个友军叠在一起。</summary>
+    [System.NonSerialized] public int allySlot;
+
+    /// <summary>
+    /// 友军跟车时该站在哪（房间坐标）：矿车侧面 distance 米处，偶数号站一侧、奇数号站另一侧，同一侧的沿车身前后错开。
+    /// other 是另一侧的对应位置（这一侧站不了时用）。
+    /// </summary>
+    protected Vector2 WagonSide(float distance, out Vector2 other)
+    {
+        var wagon = Director.Wagon;
+        Vector2 cart = Director.ToRoom(wagon.transform.position);
+        Vector3 r = Director.Room.InverseTransformDirection(wagon.transform.right);
+        Vector3 f = Director.Room.InverseTransformDirection(wagon.transform.forward);
+        Vector2 side = new Vector2(r.x, r.z).normalized, along = new Vector2(f.x, f.z).normalized;
+        float sign = allySlot % 2 == 0 ? 1f : -1f;
+        Vector2 shift = along * (0.4f * ((allySlot / 2 + 1) / 2) * ((allySlot / 2) % 2 == 0 ? 1f : -1f));
+        other = cart - side * (sign * distance) + shift;
+        return cart + side * (sign * distance) + shift;
+    }
+
+    /// <summary>能不能被打到、被手抓到（友军关掉碰撞体）。在 Init 之后调用。</summary>
+    protected void SetHittable(bool on)
+    {
+        if (_collider != null)
+            _collider.enabled = on;
+    }
+
+    /// <summary>身体弹一下（发法术、抛金币时的小动作）。</summary>
+    protected void Pop() => _squash = 1f;
+
+    /// <summary>减速：移动速度乘 factor，持续 seconds 秒。重复施加取更慢的、更久的。</summary>
+    public void Slow(float factor, float seconds)
+    {
+        if (Dead || Friendly)
+            return;
+        _slowFactor = _slowLeft > 0f ? Mathf.Min(_slowFactor, factor) : factor;
+        _slowLeft = Mathf.Max(_slowLeft, seconds);
+        if (Face != null)
+            Face.Flash(MinionExpression.Strained, Mathf.Min(seconds, 1.2f));
+    }
+
+    /// <summary>眩晕：原地站不稳 seconds 秒（不移动、不偷、不扔），醒来后回到正常状态。被抓着、在半空、在墙外的不受影响。</summary>
+    public void Stun(float seconds)
+    {
+        if (Dead || Friendly || Director == null || _held || _thrown || _passage != Passage.None)
+            return;
+        FinishHop();
+        stagger = Mathf.Max(stagger, seconds);
+        _state = null;
+        Play("Dizzy", 0.1f);
+        if (Face != null)
+            Face.SetBase(MinionExpression.Dizzy);
+        _pendingLanded = true;   // 醒来时走 OnLanded，和摔晕之后一样
+    }
+
+    /// <summary>燃烧：每秒烧 dps 点血，烧 seconds 秒。烧的过程不打断它的动作，血烧光了才倒。</summary>
+    public void Burn(float dps, float seconds)
+    {
+        if (Dead || Friendly)
+            return;
+        _burnDps = Mathf.Max(_burnLeft > 0f ? _burnDps : 0f, dps);
+        _burnLeft = Mathf.Max(_burnLeft, seconds);
+    }
+
+    void EffectsTick(float dt)
+    {
+        if (_slowLeft > 0f)
+        {
+            _slowLeft -= dt;
+            if (_slowLeft <= 0f)
+                _slowFactor = 1f;
+        }
+        if (_burnLeft > 0f && !Dead)
+        {
+            _burnLeft -= dt;
+            _burnTick += dt;
+            if (_burnTick >= 0.5f)
+            {
+                _burnTick -= 0.5f;
+                float damage = _burnDps * 0.5f;
+                if (Health - damage <= 0f)
+                    ApplyHit(damage, lastHitDir);   // 最后一下按正常受击倒地
+                else
+                {
+                    Health -= damage;
+                    if (_bar != null)
+                        _bar.Show(Health / maxHealth);
+                    if (Face != null)
+                        Face.Flash(MinionExpression.Scared, 0.3f);
+                }
+            }
+        }
+    }
     float _deadTime;
     string _state;
     float _baseScale = 1f;
@@ -144,6 +243,8 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
         _pendingLanded = false;
         _passage = Passage.None;
         _passDone = null;
+        _slowFactor = 1f;
+        _slowLeft = _burnLeft = _burnTick = 0f;
         _deadTime = 0f;
         stagger = 0f;
         _knock = Vector2.zero;
@@ -200,7 +301,7 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
         }
         if (!HasPath)
             return true;
-        float left = speed * dt;
+        float left = speed * _slowFactor * dt;
         Vector2 p = Pos;
         float h = Height;
         // 下一个路点和现在不在一个高度、又离得很近：这是一条跳跃边（桌沿 ↔ 地面）
@@ -291,6 +392,7 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
             ThrownTick(dt);
             return;
         }
+        EffectsTick(dt);
         if (_squash > 0f)
         {
             // 压扁回弹：先扁后弹，1 → 0
@@ -593,7 +695,7 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
 
     public void TakeSpellImpact(SpellImpact impact)
     {
-        if (Dead || Director == null)
+        if (Dead || Director == null || Friendly)
             return;
         FinishHop();
         Vector3 center = transform.position + Vector3.up * (1.2f * _baseScale);
@@ -610,7 +712,7 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
     /// </summary>
     public void ApplyHit(float damage, Vector2 away)
     {
-        if (Dead || Director == null)
+        if (Dead || Director == null || Friendly)
             return;
         Health -= damage;
         if (_bar != null)
@@ -660,7 +762,7 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
     /// </summary>
     public void Knockdown(float damage, Vector2 away, float distance, float downTime)
     {
-        if (Dead || Director == null || _held || _thrown)
+        if (Dead || Director == null || _held || _thrown || Friendly)
             return;
         if (_passage != Passage.None)
         {
