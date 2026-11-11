@@ -116,9 +116,24 @@ public class RoomWalls : MonoBehaviour
         PXR_Manager.SceneAnchorDataUpdated += OnSceneAnchorDataUpdated;
         var start = await PXR_MixedReality.StartSenseDataProvider(PxrSenseDataProviderType.SceneCapture);
         Debug.Log($"[RoomWalls] StartSenseDataProvider(SceneCapture) = {start}");
-        if (start != PxrResult.SUCCESS)
-            return;
-        await Load(launchRoomCaptureWhenEmpty);
+        if (start == PxrResult.SUCCESS)
+            await Load(launchRoomCaptureWhenEmpty);
+        // 启动时头显没戴着、还没定位好，房间数据可能读不到（2026-11-10：用 adb 远程启动后，戴上只看到原型墙，没有铁轨也不刷怪）。
+        // 房间没建好就每隔两秒再试一次，直到读到为止；重试时不再弹房间扫描。
+        while (!IsReady && this != null)
+        {
+            await Task.Delay(2000);
+            if (this == null || IsReady)
+                break;
+            if (start != PxrResult.SUCCESS)
+            {
+                start = await PXR_MixedReality.StartSenseDataProvider(PxrSenseDataProviderType.SceneCapture);
+                Debug.Log($"[RoomWalls] retry StartSenseDataProvider(SceneCapture) = {start}");
+                if (start != PxrResult.SUCCESS)
+                    continue;
+            }
+            await Load(false);
+        }
     }
 
     // ── 回到游戏时重新对齐 ───────────────────────────────────────────────────

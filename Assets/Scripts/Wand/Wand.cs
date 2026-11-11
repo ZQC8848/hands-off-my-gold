@@ -66,6 +66,10 @@ public class Wand : MonoBehaviour
     public Color outlineColor = new Color(1f, 0.85f, 0.4f, 1f);
     public float outlineWidth = 0.006f;
 
+    [Header("会转的部件（模型里名叫 Fan 的子物体，风杖的小风扇）")]
+    [Tooltip("平时的转速、蓄满时的转速（度/秒）。蓄力时从前者加速到后者。")]
+    public float fanIdleSpeed = 120f, fanMaxSpeed = 1800f;
+
     [Header("发射")]
     [Tooltip("两发之间的最短间隔（秒）。")]
     public float fireInterval = 0.28f;
@@ -99,7 +103,7 @@ public class Wand : MonoBehaviour
     public PixPlays.ElementalVFX.BaseVfx blastPrefab;
     public float blastVfxRadius = 1f;
     [Tooltip("风吹到多远（米）、扇形的半角（度）。杖前面这个扇形里的小人都被吹到。")]
-    public float blastRange = 3f, blastAngle = 40f;
+    public float blastRange = 6f, blastAngle = 40f;
     [Tooltip("杖指着的落点周围这么远以内的小人也算被吹到（米）：站着往脚边指时，扇形扫不到地上的一大片。")]
     public float blastSplash = 0.9f;
     [Tooltip("被吹到的小人被推出去多远（米）、倒地多久（秒）。")]
@@ -158,7 +162,8 @@ public class Wand : MonoBehaviour
     /// <summary>杖悬着，而且这只手就在它旁边（按握键会握住它，所以这时不该去抓别的东西）。</summary>
     public bool HandNear { get; private set; }
 
-    Transform _visual, _ring;
+    Transform _visual, _ring, _fan;
+    float _fanSpeed;
     readonly System.Collections.Generic.List<GameObject> _outline = new();
     bool _outlineOn;
     Vector3 _floatCenter;
@@ -190,6 +195,9 @@ public class Wand : MonoBehaviour
             holder.localRotation = Quaternion.Euler(90f, 0f, 0f);
             holder.localPosition = new Vector3(0f, 0f, -gripHeight);
             var m = Instantiate(model, holder, false);
+            foreach (var t in m.GetComponentsInChildren<Transform>(true))
+                if (t.name == "Fan")
+                    _fan = t;
             foreach (var r in m.GetComponentsInChildren<Renderer>())
                 r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         }
@@ -341,6 +349,14 @@ public class Wand : MonoBehaviour
         }
         _triggerDown = down;
         UpdateCircle();
+        if (_fan != null && Visible)
+        {
+            // 小风扇：平时慢慢转，蓄力时加速，放完以后慢慢降回来。绕杖的方向转
+            float k = Beaming ? 1f : Mathf.Clamp01(Charge / chargeTime);
+            float want = Mathf.Lerp(fanIdleSpeed, fanMaxSpeed, k);
+            _fanSpeed = want > _fanSpeed ? want : Mathf.MoveTowards(_fanSpeed, want, fanMaxSpeed * Time.deltaTime);
+            _fan.Rotate(Rotation * Vector3.forward, _fanSpeed * Time.deltaTime, Space.World);
+        }
     }
 
     /// <summary>光束的终点：沿瞄准方向，最远 <see cref="beamRange"/>。</summary>

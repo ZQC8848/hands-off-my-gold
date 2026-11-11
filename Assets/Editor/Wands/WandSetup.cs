@@ -81,11 +81,9 @@ public static class WandSetup
         wind.circleFadeEnd = 0.6f;
         wind.chargedAttack = Wand.ChargedAttack.Blast;
         wind.blastDownTime = 0.5f;
-        wind.blastVfxRadius = 1.6f;   // 特效的风锥大约吹到 2.5 米，和判定的 3 米扇形相称
-        var rigForBlast = AssetDatabase.LoadAssetAtPath<GameObject>(RigPrefab);
-        var blastVfx = rigForBlast != null ? rigForBlast.GetComponentInChildren<BlastVfxEffect>(true) : null;
-        if (blastVfx != null)
-            wind.blastPrefab = new SerializedObject(blastVfx).FindProperty("windPrefab").objectReferenceValue as PixPlays.ElementalVFX.BaseVfx;
+        wind.blastRange = 6f;          // 用户 2026-11-10：吹的距离加倍（原来 3 米）
+        wind.blastVfxRadius = 3.2f;    // 特效的风锥跟着加倍，大约吹到 5 米
+        wind.blastPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(BuildWandWindBlast()).GetComponent<PixPlays.ElementalVFX.BaseVfx>();
         BuildWandWindBullet();
 
         var melee = root.AddComponent<MinionGrabber>();   // 拿杖的手：只用杖身敲
@@ -123,6 +121,29 @@ public static class WandSetup
             AssetDatabase.LoadAssetAtPath<Texture2D>(texDir + "S_C_DAVINT_02-3.png"),
         };
         return wand;
+    }
+
+    const string WandWindBlastPath = Dir + "/Vfx/WindBlast_Wand.prefab";
+
+    /// <summary>
+    /// 法杖用的一阵风特效：素材的 WindBlast 只按水平方向吹（勾了"忽略上下方向"），站着往地上指时风还是平着出去。
+    /// 复制一份把这个选项关掉，风就沿着杖指的方向吹。原来的预制体不动。可以重复运行。
+    /// </summary>
+    public static string BuildWandWindBlast()
+    {
+        const string source = "Assets/PixPlays/ElementalBlastVFX/WindBlast/Version_URP/WindBlast.prefab";
+        System.IO.Directory.CreateDirectory(Dir + "/Vfx");
+        AssetDatabase.Refresh();
+        AssetDatabase.DeleteAsset(WandWindBlastPath);
+        if (!AssetDatabase.CopyAsset(source, WandWindBlastPath))
+            return null;
+        var root = PrefabUtility.LoadPrefabContents(WandWindBlastPath);
+        var so = new SerializedObject(root.GetComponent<PixPlays.ElementalVFX.LocationVfx>());
+        so.FindProperty("_IgnoreYDirection").boolValue = false;
+        so.ApplyModifiedPropertiesWithoutUndo();
+        PrefabUtility.SaveAsPrefabAsset(root, WandWindBlastPath);
+        PrefabUtility.UnloadPrefabContents(root);
+        return WandWindBlastPath;
     }
 
     const string WandWindBulletPath = Dir + "/Vfx/WindBullet_Wand.prefab";
