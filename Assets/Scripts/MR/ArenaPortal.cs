@@ -20,6 +20,9 @@ public class ArenaPortal : MonoBehaviour
     [Tooltip("竞技场里落在房间占地范围内（外扩这么多米）、且高出地板的物体会被隐藏，否则它们会挡在真实墙前面。")]
     public float roomMargin = 0.3f;
 
+    [Tooltip("这些节点下面的渲染器不参与\"房间范围内隐藏\"。合并过的网格包围盒很大，会盖到房间上，但里面的东西其实都在房间外。")]
+    public Transform[] neverHide;
+
     int _layer;
     bool _placed;
     RoomWalls.RoomInfo _room;
@@ -96,8 +99,16 @@ public class ArenaPortal : MonoBehaviour
             return Rect.MinMaxRect(minX, minZ, maxX, maxZ).Overlaps(rect);
         }
 
+        bool Kept(Transform x)
+        {
+            if (neverHide != null)
+                foreach (var k in neverHide)
+                    if (k != null && x.IsChildOf(k)) return true;
+            return false;
+        }
+
         foreach (var r in arenaRoot.GetComponentsInChildren<Renderer>())
-            if (r.gameObject.name != "SkyDome" && Inside(r.bounds)) { r.enabled = false; hiddenRenderers++; }
+            if (r.gameObject.name != "SkyDome" && !Kept(r.transform) && Inside(r.bounds)) { r.enabled = false; hiddenRenderers++; }
         Debug.Log($"[ArenaPortal] 隐藏房间范围内的竞技场物体：渲染器 {hiddenRenderers}");
     }
 

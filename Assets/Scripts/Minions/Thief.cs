@@ -23,8 +23,11 @@ public class Thief : Minion
     public float jumpTime = 0.55f, jumpApex = 0.28f;
     [Tooltip("上车后多久拿到金币、一共在车上待多久（秒）。")]
     public float stealDelay = 0.6f, cartTime = 1f;
-    [Tooltip("车上没有金币时最多等多久（秒），之后空手离开。")]
+    [Tooltip("车上没有金币时最多等多久（秒），之后空手离开。只在没法闲逛的时候用（找不到能去的地方）。")]
     public float patience = 8f;
+    [Tooltip("车上没有金币时在房间里闲逛：走路的速度（米/秒）、每次走多远（米）、走到之后停多久（秒）。")]
+    public float wanderSpeed = 0.45f;
+    public Vector2 wanderDistance = new Vector2(1f, 3.5f), wanderPause = new Vector2(0.8f, 2.5f);
     [Tooltip("一次拿走几枚（叠成一摞）。")]
     public int stealCount = 1;
     [Tooltip("在车上占几个站位。")]
@@ -128,6 +131,7 @@ public class Thief : Minion
         {
             case State.Approach:
                 OffGrid = false;
+                _wandering = false;
                 speed = approachSpeed;
                 _repath = 0f;
                 if (Face != null) Face.SetBase(_approach);
@@ -185,6 +189,59 @@ public class Thief : Minion
         }
     }
 
+    bool _wandering;
+    float _wanderWait, _wanderStuck;
+
+    /// <summary>
+    /// 没有金币可偷时闲逛：在同一连通块的地面格子里随机挑一个不太远的走过去，到了停一会儿再挑下一个。
+    /// 连着好几秒都挑不到能去的地方，按原来的规矩等够 patience 就空手离开。
+    /// </summary>
+    void Wander(float dt)
+    {
+        if (!_wandering)
+        {
+            _wandering = true;
+            _wanderWait = Random.Range(0f, 0.6f);
+            _wanderStuck = 0f;
+            speed = wanderSpeed;
+            Stop();
+            if (Face != null) Face.SetBase(MinionExpression.Calm);
+        }
+        if (HasPath && !Blocked)
+        {
+            Play("Run", 0.15f, runAnimSpeed * wanderSpeed / fleeSpeed);
+            if (Advance(dt))
+                _wanderWait = Random.Range(wanderPause.x, wanderPause.y);
+            return;
+        }
+        if (Blocked)
+            Stop();
+        Play("Idle", 0.15f);
+        _wanderWait -= dt;
+        if (_wanderWait > 0f)
+            return;
+        var g = Director.Grid;
+        int me = g.NearestNode(Pos, Height);
+        for (int attempt = 0; attempt < 12 && me >= 0; attempt++)
+        {
+            int k = Random.Range(0, g.CellCount);
+            if (!g.walkable[k] || g.region[k] != g.region[me])
+                continue;
+            float d = (g.Center(k) - Pos).magnitude;
+            if (d < wanderDistance.x || d > wanderDistance.y)
+                continue;
+            if (MoveTo(g.Center(k)))
+            {
+                _wanderStuck = 0f;
+                return;
+            }
+        }
+        _wanderWait = 0.5f;
+        _wanderStuck += 0.5f;
+        if (_wanderStuck > patience)
+            Enter(State.Leave);
+    }
+
     protected override void Tick(float dt)
     {
         _timer += dt;
@@ -201,14 +258,18 @@ public class Thief : Minion
                     Enter(State.Leave);
                     break;
                 }
-                // 车上没东西可偷：原地等，等太久就走
+                // 车上没东西可偷：在房间里闲逛，等有金币了再去偷
                 if (Director.Coins.Count == 0)
                 {
-                    Stop();
-                    Play("Idle");
-                    if (_timer > patience)
-                        Enter(State.Leave);
+                    Wander(dt);
                     break;
+                }
+                if (_wandering)
+                {
+                    _wandering = false;
+                    speed = approachSpeed;
+                    _repath = 0f;
+                    if (Face != null) Face.SetBase(_approach);
                 }
                 Vector2 cart = Director.ToRoom(wagon.transform.position);
                 _repath -= dt;

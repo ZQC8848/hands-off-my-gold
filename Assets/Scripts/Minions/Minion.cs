@@ -353,11 +353,38 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
 
     // ---------------------------------------------------------------- 穿墙洞进出场
 
-    enum Passage { None, RunIn, LeapIn, LeapOut }
+    enum Passage { None, Wait, DropIn, RunIn, LeapIn, LeapOut }
     Passage _passage;
     Vector3 _passFrom, _passVia, _passTo, _passLand;   // 房间坐标：x、离地板的高度、z
     float _passT, _passTime, _passSpeed;
     System.Action _passDone;
+    Vector3 _passFoot, _passGround, _passApex, _passHoleVia;
+    float _passDelay, _passGateWait;
+    bool _passDrop, _passWalk;
+
+    /// <summary>正从墙外赶往的那个入口（MinionDirector 记的，途中可能改道）。</summary>
+    public object EntryHole;
+    /// <summary>还在墙外、没开始穿墙（在刷新点等着、正跳下来、正跑向洞口），而且不是在等某个洞撞开：这时候可以改去别的入口。</summary>
+    public bool CanReroute => (_passage == Passage.Wait || _passage == Passage.DropIn || _passage == Passage.RunIn) && _passGate == null;
+    /// <summary>在墙外时脚下的位置（房间坐标）。</summary>
+    public Vector2 OutsidePos => new Vector2(transform.localPosition.x, transform.localPosition.z);
+
+    /// <summary>还在墙外时改去另一个入口。</summary>
+    public void RetargetEntry(Vector3 foot, Vector3 via, Vector3 land, bool walk)
+    {
+        if (!CanReroute)
+            return;
+        _passFoot = foot;
+        _passHoleVia = via;
+        _passLand = land;
+        _passWalk = walk;
+        if (_passage == Passage.RunIn)
+        {
+            _passTo = foot;
+            _passVia = via;
+        }
+    }
+    System.Func<bool> _passGate;
 
     /// <summary>正在墙外跑向墙洞、或者正在跳过墙洞（进或出）。这段时间子类的状态机不运行。</summary>
     public bool Passing => _passage != Passage.None;
@@ -368,8 +395,12 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
     /// 从墙外进场：在 start 出现，跑到洞外面的 foot，再穿过洞心 via 跳到房间里的 land（都是房间坐标：x、离地高度、z）。
     /// 跳过墙洞不受跳跃高度限制。要在 Init 之后调用（Init 把小人放在 land 并规划好了路，落地后接着走）。
     /// </summary>
-    public void EnterThroughHole(Vector3 start, Vector3 foot, Vector3 via, Vector3 land, float runSpeed)
+    /// <param name="walk">洞开到了地面：不跳，直接跑进来。</param>
+    public void EnterThroughHole(Vector3 start, Vector3 foot, Vector3 via, Vector3 land, float runSpeed, bool walk = false)
     {
+        _passWalk = walk;
+        _passFoot = foot;
+        _passHoleVia = via;
         _passage = Passage.RunIn;
         _passFrom = start;
         _passTo = foot;
@@ -377,15 +408,43 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
         _passLand = land;
         _passSpeed = Mathf.Max(0.3f, runSpeed);
         _passDone = null;
+        _passGate = null;
         OffGrid = true;
         SetRoomPosition(start);
         FacePassage(foot - start);
         _state = null;
     }
 
-    /// <summary>从现在的位置穿过洞心 via 跳到墙外的 outside，落地后调用 done（一般是回收）。跳的过程中打不到它。</summary>
-    public void LeaveThroughHole(Vector3 via, Vector3 outside, System.Action done)
+    /// <summary>
+    /// 从墙外小镇的刷新点进场：在 inside（窗户或屋檐后面）等 delay 秒，越过 apex 跳到地上的 ground，跑到洞外面的 foot，
+    /// 再穿过洞心 via 跳到房间里的 land。drop 为 false（街口）时没有跳下来那一步，直接从 ground 跑。
+    /// gate 不为空时，跑到 foot 之后要等它返回 true 才跳（洞还没撞开）。返回从现在到跑到 foot 大约要多少秒。
+    /// </summary>
+    public float EnterFromTown(Vector3 inside, Vector3 apex, Vector3 ground, bool drop, Vector3 foot, Vector3 via, Vector3 land,
+                               float runSpeed, float delay, System.Func<bool> gate, bool walk = false)
     {
+        EnterThroughHole(drop ? inside : ground, foot, via, land, runSpeed, walk);
+        ground.y = 0f;
+        _passage = Passage.Wait;
+        _passFoot = foot;
+        _passHoleVia = via;
+        _passGround = ground;
+        _passApex = apex;
+        _passDrop = drop;
+        _passDelay = delay;
+        _passGate = gate;
+        _passGateWait = 0f;
+        FacePassage(ground - inside);
+        float dropTime = drop ? LeapSeconds(inside, apex, ground) : 0f;
+        Vector3 run = foot - ground;
+        run.y = 0f;
+        return delay + dropTime + run.magnitude / _passSpeed;
+    }
+
+    /// <summary>从现在的位置穿过洞心 via 跳到墙外的 outside，落地后调用 done（一般是回收）。跳的过程中打不到它。</summary>
+    public void LeaveThroughHole(Vector3 via, Vector3 outside, System.Action done, bool walk = false)
+    {
+        _passWalk = walk;
         FinishHop();
         Stop();
         _passage = Passage.LeapOut;
@@ -393,14 +452,15 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
         _passVia = via;
         _passTo = outside;
         _passT = 0f;
-        _passTime = LeapSeconds(_passFrom, via, outside);
+        _passTime = walk ? Mathf.Max(0.15f, Vector3.Distance(_passFrom, outside) / Mathf.Max(0.5f, speed)) : LeapSeconds(_passFrom, via, outside);
         _passDone = done;
         OffGrid = true;
         if (_collider != null)
             _collider.enabled = false;
         FacePassage(outside - _passFrom);
         _state = null;
-        Play("Jump", 0.05f, 1f / _passTime);
+        if (walk) Play("Run", 0.1f, 1.4f);
+        else Play("Jump", 0.05f, 1f / _passTime);
     }
 
     static float LeapSeconds(Vector3 a, Vector3 via, Vector3 b) =>
@@ -415,6 +475,26 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
 
     void PassageTick(float dt)
     {
+        if (_passage == Passage.Wait)
+        {
+            Play("Idle", 0.1f);
+            _passDelay -= dt;
+            if (_passDelay > 0f)
+                return;
+            if (!_passDrop)
+            {
+                _passage = Passage.RunIn;
+                return;
+            }
+            _passage = Passage.DropIn;
+            _passVia = _passApex;
+            _passTo = _passGround;
+            _passT = 0f;
+            _passTime = LeapSeconds(_passFrom, _passVia, _passTo);
+            _state = null;
+            Play("Jump", 0.05f, 1f / _passTime);
+            return;
+        }
         if (_passage == Passage.RunIn)
         {
             Vector3 p = new Vector3(transform.localPosition.x, 0f, transform.localPosition.z);
@@ -428,23 +508,55 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
                 FacePassage(to);
                 return;
             }
+            // 洞还没撞开：在洞外面等着。等太久（洞位作废了）就回收
+            if (_passGate != null && !_passGate())
+            {
+                Play("Idle", 0.15f);
+                _passGateWait += dt;
+                if (_passGateWait > 12f)
+                {
+                    _passage = Passage.None;
+                    Director.Despawn(this);
+                }
+                return;
+            }
             _passage = Passage.LeapIn;
             _passFrom = _passTo;
             _passTo = _passLand;
             _passT = 0f;
-            _passTime = LeapSeconds(_passFrom, _passVia, _passTo);
+            _passTime = _passWalk ? Mathf.Max(0.15f, Vector3.Distance(_passFrom, _passTo) / _passSpeed) : LeapSeconds(_passFrom, _passVia, _passTo);
             FacePassage(_passTo - _passFrom);
             _state = null;
-            Play("Jump", 0.05f, 1f / _passTime);
+            if (!_passWalk)
+                Play("Jump", 0.05f, 1f / _passTime);
             return;
         }
         // 二次曲线，t = 0.5 时正好经过洞心
         _passT = Mathf.Min(1f, _passT + dt / _passTime);
         float t = _passT, u = 1f - t;
-        Vector3 c = 2f * _passVia - 0.5f * (_passFrom + _passTo);
-        SetRoomPosition(u * u * _passFrom + 2f * u * t * c + t * t * _passTo);
+        if (_passWalk && _passage != Passage.DropIn)
+        {
+            // 洞开到了地面：贴着地直接跑过去
+            SetRoomPosition(Vector3.Lerp(_passFrom, _passTo, t));
+            Play("Run", 0.1f, 1.4f);
+        }
+        else
+        {
+            Vector3 c = 2f * _passVia - 0.5f * (_passFrom + _passTo);
+            SetRoomPosition(u * u * _passFrom + 2f * u * t * c + t * t * _passTo);
+        }
         if (_passT < 1f)
             return;
+        if (_passage == Passage.DropIn)
+        {
+            // 从窗户或屋顶跳到了地上：接着跑向洞口
+            _passage = Passage.RunIn;
+            _passTo = _passFoot;
+            _passVia = _passHoleVia;
+            _squash = 1f;
+            _state = null;
+            return;
+        }
         bool entering = _passage == Passage.LeapIn;
         _passage = Passage.None;
         _state = null;
@@ -453,7 +565,9 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
             OffGrid = false;
             Height = _passTo.y;
             Pos = new Vector2(_passTo.x, _passTo.z);
-            _squash = 1f;
+            EntryHole = null;
+            if (!_passWalk)
+                _squash = 1f;
         }
         else
         {

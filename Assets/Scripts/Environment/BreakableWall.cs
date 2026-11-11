@@ -448,6 +448,64 @@ public class BreakableWall : MonoBehaviour, ISpellDamageable
     public Vector3 WorldPoint(Vector2 p, float depth01 = 0.5f) =>
         transform.TransformPoint(new Vector3(_origin.x + p.x, _origin.y + p.y, Mathf.Lerp(LocalBounds.min.z, LocalBounds.max.z, depth01)));
 
+    /// <summary>每掉一块碎块（或者整面墙塌掉）加一。别的脚本用它判断墙上的洞有没有变。</summary>
+    public int OpenVersion { get; private set; }
+
+    Piece[,] _raster;       // 墙面按 RasterStep 分格，每格属于哪块碎块（碎块是种子的 Voronoi 格，离哪个种子最近就属于哪块）
+    bool[,] _openGrid;
+    public const float RasterStep = 0.05f;
+
+    /// <summary>
+    /// 墙面上哪些地方是通的：按 RasterStep 分格，[i, j] 是墙面坐标 ((i + 0.5) * step, (j + 0.5) * step) 那一格。
+    /// 第一次调用时算出每格属于哪块碎块（之后不变），以后每次只查那块掉了没有。返回的数组会被下一次调用覆盖。
+    /// </summary>
+    public bool[,] OpenGrid()
+    {
+        if (!_built || _pieces.Count == 0)
+            return null;
+        if (_raster == null)
+        {
+            Vector2 size = Size;
+            int nx = Mathf.Max(1, Mathf.CeilToInt(size.x / RasterStep)), ny = Mathf.Max(1, Mathf.CeilToInt(size.y / RasterStep));
+            _raster = new Piece[nx, ny];
+            _openGrid = new bool[nx, ny];
+            // 每块碎块只更新它种子周围两个 cellSize 以内的格子（种子是抖动过的网格点，最近的种子不会比这更远），
+            // 比每格查一遍所有碎块快几十倍；万一有格子没被覆盖到，再单独查一遍
+            var best = new float[nx, ny];
+            for (int i = 0; i < nx; i++)
+                for (int j = 0; j < ny; j++)
+                    best[i, j] = float.MaxValue;
+            int reach = Mathf.CeilToInt(cellSize * 2f / RasterStep);
+            foreach (var piece in _pieces)
+            {
+                int ci = Mathf.FloorToInt(piece.seed.x / RasterStep), cj = Mathf.FloorToInt(piece.seed.y / RasterStep);
+                for (int i = Mathf.Max(0, ci - reach); i <= Mathf.Min(nx - 1, ci + reach); i++)
+                    for (int j = Mathf.Max(0, cj - reach); j <= Mathf.Min(ny - 1, cj + reach); j++)
+                    {
+                        float d = (piece.seed - new Vector2((i + 0.5f) * RasterStep, (j + 0.5f) * RasterStep)).sqrMagnitude;
+                        if (d < best[i, j]) { best[i, j] = d; _raster[i, j] = piece; }
+                    }
+            }
+            for (int i = 0; i < nx; i++)
+                for (int j = 0; j < ny; j++)
+                {
+                    if (_raster[i, j] != null)
+                        continue;
+                    var p = new Vector2((i + 0.5f) * RasterStep, (j + 0.5f) * RasterStep);
+                    foreach (var piece in _pieces)
+                    {
+                        float d = (piece.seed - p).sqrMagnitude;
+                        if (d < best[i, j]) { best[i, j] = d; _raster[i, j] = piece; }
+                    }
+                }
+        }
+        int w = _raster.GetLength(0), h = _raster.GetLength(1);
+        for (int i = 0; i < w; i++)
+            for (int j = 0; j < h; j++)
+                _openGrid[i, j] = _collapsed || !_raster[i, j].attached;
+        return _openGrid;
+    }
+
     /// <summary>p 这里是不是已经有洞：离它最近的那块、以及种子在 radius 内的碎块都已经脱落。</summary>
     public bool IsOpenAt(Vector2 p, float radius)
     {
@@ -589,6 +647,7 @@ public class BreakableWall : MonoBehaviour, ISpellDamageable
     void Detach(Piece piece, Vector3 hitPoint)
     {
         piece.attached = false;
+        OpenVersion++;
         _attachedCount--;
 
         // 从合并 mesh 里去掉（LateUpdate 统一重建），自己开始渲染。真实墙：掉下来的碎块是实心灰色（裂纹线仍然保留）。
@@ -657,6 +716,7 @@ public class BreakableWall : MonoBehaviour, ISpellDamageable
     IEnumerator Collapse(Vector3 point)
     {
         _collapsed = true;
+        OpenVersion++;
         Debug.Log($"[BreakableWall] {name} 剩余碎块低于 {collapseRemaining:P0}，整面塌掉");
         // 从命中点由近到远依次脱落，不在同一帧给所有碎块加刚体。
         Vector2 p = transform.InverseTransformPoint(point) - _origin;

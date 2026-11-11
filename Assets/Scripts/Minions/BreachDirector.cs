@@ -32,6 +32,11 @@ public class BreachDirector : MonoBehaviour
         public Vector3 outFoot;       // 洞外面的起跳点（侧墙）；天花板洞是洞上方
         public Vector2 inward;        // 朝房间里的水平方向（侧墙）
         public int landNode = -1;
+        public bool squadSent;        // 这个洞的小队已经提前从镇上出发了
+        public float sill;            // 开口下沿离地板多高（侧墙的入口）
+        public bool walk;             // 开口开到了地面：直接跑进来，不用跳
+        public float usedAt = -100f;  // 上一次有小人选它的时间
+        public int recent;            // 短时间内被选了几次
     }
 
     [System.Serializable]
@@ -65,6 +70,18 @@ public class BreachDirector : MonoBehaviour
     [Tooltip("天花板的洞离墙至少这么远（米）。")]
     public float ceilingWallClearance = 0.9f;
 
+    [Header("入口（从墙的实际破损算）")]
+    [Tooltip("开口下沿离地不超过这么高（米）算开到了地面，小人直接跑进来。")]
+    public float walkSill = 0.12f;
+    [Tooltip("小人钻得过去的开口至少这么高、这么宽（米）。")]
+    public float passHeight = 0.36f, passWidth = 0.3f;
+    [Tooltip("一个宽的开口上每隔这么远（米）取一个入口。")]
+    public float portalSpacing = 0.6f;
+    [Tooltip("选入口时：刚被别的小人选过的入口每次加这么多米的代价；要跳的入口比能直接跑进来的多算这么多米。")]
+    public float crowdCost = 1.2f, leapCost = 0.5f;
+    [Tooltip("墙外的小人发现别的入口比现在的近这么多米以上才改道。")]
+    public float rerouteGain = 1.5f;
+
     [Header("三击")]
     [Tooltip("两次撞击之间隔多久（秒）；同一波里几个洞之间错开多久（秒）。")]
     public float hitInterval = 1.3f, stagger = 0.3f;
@@ -96,6 +113,9 @@ public class BreachDirector : MonoBehaviour
     float _time;
     int _stationsPoured, _openedThisLevel;
     bool _ready, _ceilingOwed;
+    readonly Dictionary<BreakableWall, int> _scanned = new();
+    float _scanWait;
+    readonly List<Vector3> _tmpPath = new();
     AudioSource _audio;
 
     /// <summary>这个房间有可破的墙，小人走墙洞。</summary>
@@ -146,6 +166,7 @@ public class BreachDirector : MonoBehaviour
         if (_walls == null || !_walls.IsReady || _director == null || _director.Grid == null)
             return;
         RefreshOpenHoles();
+        ScanWalls(true);
         PickSites();
         _ready = _sideSites.Count > 0 || _holes.Count > 0;
         int need = 0;
@@ -156,6 +177,13 @@ public class BreachDirector : MonoBehaviour
 
     void Update()
     {
+        // 墙上的洞变了（小人撞的、玩家打的、碎块又掉了几块）：重新算入口
+        _scanWait -= Time.deltaTime;
+        if (_scanWait <= 0f)
+        {
+            _scanWait = 0.25f;
+            ScanWalls(false);
+        }
         if (!_ready)
             return;
         _time += Time.deltaTime;
@@ -164,7 +192,9 @@ public class BreachDirector : MonoBehaviour
         {
             if (e.fired)
                 continue;
-            bool due = e.atStation ? _stationsPoured > e.station : _time >= (e.fraction > 0f ? e.fraction * duration : e.seconds);
+            // 按时间触发的：小队要先从镇上跑过来，提前这么多秒开始
+            float lead = _director != null ? _director.TownLead : 0f;
+            bool due = e.atStation ? _stationsPoured > e.station : _time >= Mathf.Max(1f, (e.fraction > 0f ? e.fraction * duration : e.seconds) - lead);
             if (!due)
                 continue;
             e.fired = true;
@@ -190,7 +220,7 @@ public class BreachDirector : MonoBehaviour
                 break;
             if (site.ceiling)
                 _ceilingOwed = false;
-            StartCoroutine(Pound(site, started * stagger));
+            StartCoroutine(Pound(site, started * stagger, e.atStation || _director == null ? 0f : _director.TownLead));
             started++;
         }
         Debug.Log($"[BreachDirector] {_time:F0} 秒：{(e.atStation ? $"车站 {e.station + 1} 的大波" : "零星")}，同时撞 {started} 处（计划 {e.count} 处）");
@@ -205,12 +235,23 @@ public class BreachDirector : MonoBehaviour
         return h;
     }
 
-    IEnumerator Pound(Hole h, float delay)
+    /// <param name="lead">这次撞墙比计划提前了多少秒触发（给小队从镇上跑过来留的时间）。</param>
+    IEnumerator Pound(Hole h, float delay, float lead = 0f)
     {
         h.pounding = true;
         _openedThisLevel++;
         if (delay > 0f)
             yield return new WaitForSeconds(delay);
+        // 有小镇时小队先从镇上出发，撞墙晚一点开始，让洞撞开的时候它们正好跑到洞外
+        if (!h.ceiling && _director != null && h.wall != null && !h.wall.IsOpenAt(h.wallPoint, h.radius * 0.5f))
+        {
+            float eta = _director.PrepareSquad(h, squadSize);
+            h.squadSent = eta >= 0f;
+            // 没有小队要等（车上没金币）：把提前的那几秒等掉，洞还是在计划的时间撞开
+            float wait = h.squadSent ? eta - 2f * hitInterval : lead - 2f * hitInterval;
+            if (wait > 0f)
+                yield return new WaitForSeconds(wait);
+        }
         for (int hit = 0; hit < 2; hit++)
         {
             // 轮到它时已经破了（玩家打穿的）：不用撞了
@@ -235,10 +276,31 @@ public class BreachDirector : MonoBehaviour
     {
         h.pounding = false;
         h.open = true;
-        _holes.Add(h);
-        Debug.Log($"[BreachDirector] {(h.ceiling ? "天花板" : "侧墙")}的洞{how}：洞心离地 {h.via.y:F2} m，现在共 {_holes.Count} 个洞");
-        if (!h.ceiling && _director != null)
-            _director.OnHoleOpened(h, squadSize);
+        Hole entry = h;
+        if (h.ceiling)
+            _holes.Add(h);
+        else
+        {
+            // 侧墙：入口从墙的实际破损里算。马上算一次，小队用离洞位最近的那个入口；算不出来就用洞位本身
+            ScanWall(h.wall);
+            _scanned[h.wall] = h.wall.OpenVersion;
+            entry = null;
+            foreach (var p in _holes)
+                if (!p.ceiling && p.wall == h.wall && Mathf.Abs(p.wallPoint.x - h.wallPoint.x) < 0.8f
+                    && (entry == null || Mathf.Abs(p.wallPoint.x - h.wallPoint.x) < Mathf.Abs(entry.wallPoint.x - h.wallPoint.x)))
+                    entry = p;
+            if (entry == null)
+            {
+                h.sill = Mathf.Max(0f, h.via.y - h.radius);
+                _holes.Add(h);
+                entry = h;
+            }
+        }
+        _ready = true;
+        Debug.Log($"[BreachDirector] {(h.ceiling ? "天花板" : "侧墙")}的洞{how}：洞心离地 {h.via.y:F2} m，现在共 {_holes.Count} 个入口");
+        if (!h.ceiling && _director != null && !h.squadSent)
+            _director.OnHoleOpened(entry, squadSize);
+        h.squadSent = false;
     }
 
     // ---------------------------------------------------------------- 撞击的反馈
@@ -272,26 +334,89 @@ public class BreachDirector : MonoBehaviour
 
     // ---------------------------------------------------------------- 出入口
 
-    /// <summary>挑一个进场的洞：侧墙、已经打开、落脚点和铁轨连通；尽量离 avoid（矿车）不太近。</summary>
-    public Hole PickEntry(Vector2 avoid, float minDistance)
+    readonly List<(Hole hole, float cost)> _ranked = new();
+
+    /// <summary>
+    /// 挑一个进场的入口：按总路程排（墙外要跑的 + 房间里从落脚点到 target 的寻路距离 + 拥挤 + 要不要跳），
+    /// 在最好的 topN 个里随机一个（只算比最好的差不到 3 米的）。topN = 1 就是总走最近的。
+    /// </summary>
+    public Hole PickEntry(Vector2 target, int topN)
     {
-        Hole pick = null;
-        int n = 0, far = 0;
+        _ranked.Clear();
+        foreach (var h in _holes)
+            if (!h.ceiling && Usable(h))
+                _ranked.Add((h, EntryCost(h, target, null)));
+        if (_ranked.Count == 0)
+            return null;
+        _ranked.Sort((a, b) => a.cost.CompareTo(b.cost));
+        int n = 1;
+        while (n < topN && n < _ranked.Count && _ranked[n].cost < _ranked[0].cost + 3f)
+            n++;
+        var pick = _ranked[Random.Range(0, n)].hole;
+        pick.recent = Time.time - pick.usedAt < 3f ? pick.recent + 1 : 1;
+        pick.usedAt = Time.time;
+        return pick;
+    }
+
+    /// <summary>
+    /// 这个入口对一个要去 target 的小人有多远（米）。from 为空：小人还没出现，墙外的路按这一侧最近的刷新点算；
+    /// from 不为空：小人已经在墙外的 from（房间坐标），墙外的路从它现在的位置算，走不到的（要穿过房间）返回无穷大。
+    /// </summary>
+    float EntryCost(Hole h, Vector2 target, Vector2? from)
+    {
+        var g = _director.Grid;
+        Vector2 land = new Vector2(h.land.x, h.land.z), foot = new Vector2(h.outFoot.x, h.outFoot.z);
+        float inside = Vector2.Distance(land, target) * 1.3f;
+        if (g.FindPath(land, 0f, target, 0f, _tmpPath) && _tmpPath.Count > 0)
+        {
+            inside = 0f;
+            Vector3 prev = new Vector3(land.x, 0f, land.y);
+            foreach (var p in _tmpPath) { inside += Vector2.Distance(new Vector2(prev.x, prev.z), new Vector2(p.x, p.z)); prev = p; }
+        }
+        float outside;
+        if (from.HasValue)
+        {
+            Vector2 to = foot - from.Value;
+            outside = to.magnitude;
+            // 要从墙的外侧接近洞口；从侧面或背面过去就得穿过房间
+            if (outside > 0.3f && Vector2.Dot(to / outside, h.inward) < 0.35f)
+                return float.MaxValue;
+        }
+        else
+        {
+            outside = runUp;
+            var town = _director.Town;
+            if (town != null)
+            {
+                Vector3 footW = _director.Room.TransformPoint(new Vector3(foot.x, _director.FloorY, foot.y));
+                float run = town.NearestRun(footW, _director.Room.TransformDirection(new Vector3(-h.inward.x, 0f, -h.inward.y)));
+                if (run >= 0f) outside = run;
+            }
+        }
+        float crowd = Time.time - h.usedAt < 3f ? h.recent * crowdCost : 0f;
+        return inside + outside + crowd + (h.walk ? 0f : leapCost);
+    }
+
+    /// <summary>
+    /// 墙外的小人（在 from，要去 target，现在赶往 current）该不该改去别的入口：
+    /// 现在的入口没了，或者有一个比它近 rerouteGain 米以上的，就返回那个更好的入口。
+    /// </summary>
+    public Hole BetterEntry(Hole current, Vector2 from, Vector2 target)
+    {
+        bool gone = current == null || !_holes.Contains(current) || !Usable(current);
+        float now = gone ? float.MaxValue : EntryCost(current, target, from);
+        Hole best = null;
+        float bestCost = float.MaxValue;
         foreach (var h in _holes)
         {
-            if (h.ceiling || !Usable(h))
+            if (h.ceiling || h == current || !Usable(h))
                 continue;
-            bool isFar = (new Vector2(h.land.x, h.land.z) - avoid).sqrMagnitude >= minDistance * minDistance;
-            // 有远的就只在远的里面随机
-            if (isFar && far == 0) { n = 0; pick = null; }
-            if (!isFar && far > 0)
-                continue;
-            if (isFar) far++;
-            n++;
-            if (Random.Range(0, n) == 0)
-                pick = h;
+            float c = EntryCost(h, target, from);
+            if (c < bestCost) { bestCost = c; best = h; }
         }
-        return pick;
+        if (best == null || bestCost == float.MaxValue)
+            return null;
+        return gone || bestCost + rerouteGain < now ? best : null;
     }
 
     /// <summary>离 from 最近的侧墙洞（逃跑用）。</summary>
@@ -371,10 +496,133 @@ public class BreachDirector : MonoBehaviour
         for (int i = _holes.Count - 1; i >= 0; i--)
         {
             var h = _holes[i];
-            if (h.wall == null) { _holes.RemoveAt(i); continue; }
-            if (!h.ceiling)
-                PlaceLanding(h, out _);
+            // 侧墙的入口全部重新算（ScanWalls），这里只留天花板的洞
+            if (h.wall == null || !h.ceiling) _holes.RemoveAt(i);
         }
+        _scanned.Clear();
+    }
+
+    // ---------------------------------------------------------------- 从墙的实际破损算入口
+
+    /// <summary>检查每面侧墙的洞有没有变（或者 force：全部重算），变了的重新算入口。</summary>
+    void ScanWalls(bool force)
+    {
+        if (_walls == null || !_walls.IsReady || _director == null || _director.Grid == null)
+            return;
+        foreach (var wall in _walls.Info.Walls)
+        {
+            if (wall == null || wall.Horizontal)
+                continue;
+            if (!force && _scanned.TryGetValue(wall, out int v) && v == wall.OpenVersion)
+                continue;
+            _scanned[wall] = wall.OpenVersion;
+            if (wall.OpenVersion == 0 && !wall.IsCollapsed)
+                continue; // 还没破过
+            ScanWall(wall);
+        }
+        if (_holes.Count > 0)
+            _ready = true;
+    }
+
+    /// <summary>
+    /// 一面侧墙上现在有哪些入口。把墙面按 5 cm 分格，看哪些格是通的；一列上找最低的一段够高（passHeight）、
+    /// 左右也通（够 passWidth 宽）的空当，连着的列是一个开口；每个开口每隔 portalSpacing 取下沿最低的那一列做入口。
+    /// 洞后面有家具的，下沿抬到家具上面。下沿贴地的入口直接跑进来，其余的从下沿上面跳过去。位置没怎么变的入口沿用原来的对象（有小人正赶往它）。
+    /// </summary>
+    void ScanWall(BreakableWall wall)
+    {
+        var old = new List<Hole>();
+        for (int i = _holes.Count - 1; i >= 0; i--)
+            if (!_holes[i].ceiling && _holes[i].wall == wall) { old.Add(_holes[i]); _holes.RemoveAt(i); }
+        var grid = wall.OpenGrid();
+        if (grid == null)
+            return;
+        const float step = BreakableWall.RasterStep;
+        int nx = grid.GetLength(0), ny = grid.GetLength(1);
+        int needH = Mathf.CeilToInt(passHeight / step), half = Mathf.Max(1, Mathf.CeilToInt(passWidth * 0.5f / step));
+        var room = _director.track.Room;
+        Vector3 inR = _director.Room.InverseTransformDirection(wall.Inward);
+        Vector2 inward = new Vector2(inR.x, inR.z).normalized;
+        float bottom = ToRoom3(wall.WorldPoint(Vector2.zero)).y; // 墙底离地板多高
+
+        // 每一列：最低的那段够高、左右够宽的空当从第几格开始（-1 = 没有）
+        var low = new int[nx];
+        for (int i = 0; i < nx; i++)
+        {
+            low[i] = -1;
+            if (i < half || i >= nx - half)
+                continue;
+            int Lowest(int from)
+            {
+                int run = 0;
+                for (int j = from; j < ny; j++)
+                {
+                    bool open = true;
+                    for (int k = -half; k <= half && open; k++)
+                        open = grid[i + k, j];
+                    run = open ? run + 1 : 0;
+                    if (run >= needH) return j - run + 1;
+                }
+                return -1;
+            }
+            low[i] = Lowest(0);
+            if (low[i] < 0)
+                continue;
+            // 洞后面有家具：从家具上面过。开口在家具上面还够高才算
+            Vector3 at = ToRoom3(wall.WorldPoint(new Vector2((i + 0.5f) * step, 0f)));
+            float furniture = _director.FurnitureTopUnder(new Vector2(at.x, at.z) + inward * 0.3f, 0.3f);
+            if (furniture > bottom + low[i] * step + 0.05f)
+                low[i] = Lowest(Mathf.CeilToInt((furniture + 0.1f - bottom) / step));
+        }
+        int per = Mathf.Max(1, Mathf.RoundToInt(portalSpacing / step));
+        for (int i = 0; i < nx; i++)
+        {
+            if (low[i] < 0)
+                continue;
+            // 一个开口：连着的列；每 per 列一段，取下沿最低的一列（一样低取靠中间的）
+            int end = i;
+            while (end + 1 < nx && low[end + 1] >= 0) end++;
+            for (int a = i; a <= end; a += per)
+            {
+                int b = Mathf.Min(end, a + per - 1), pick = a;
+                float mid = (a + b) * 0.5f;
+                for (int c = a; c <= b; c++)
+                    if (low[c] < low[pick] || (low[c] == low[pick] && Mathf.Abs(c - mid) < Mathf.Abs(pick - mid)))
+                        pick = c;
+                AddPortal(wall, old, room, inward, bottom, (pick + 0.5f) * step, low[pick] * step);
+            }
+            i = end;
+        }
+    }
+
+    void AddPortal(BreakableWall wall, List<Hole> old, RoomLayout room, Vector2 inward, float bottom, float x, float y)
+    {
+        float sill = Mathf.Max(0f, bottom + y);
+        if (sill > 2.2f)
+            return;
+        bool walk = sill <= walkSill;
+        Vector3 via = ToRoom3(wall.WorldPoint(new Vector2(x, y)));
+        via.y = walk ? 0f : sill + 0.06f; // 小人的脚从下沿上面一点过去
+        Vector2 c = new Vector2(via.x, via.z);
+        if (room.InsideFloor(c - inward * 0.6f))
+            return; // 墙外还是房间（隔断）
+        Hole h = null;
+        foreach (var o in old)
+            if (Mathf.Abs(o.wallPoint.x - x) < 0.35f && !_holes.Contains(o)) { h = o; break; }
+        if (h == null)
+            h = new Hole { wall = wall };
+        h.wallPoint = new Vector2(x, y + passHeight * 0.5f);
+        h.radius = passHeight * 0.5f;
+        h.via = via;
+        h.inward = inward;
+        h.sill = sill;
+        h.walk = walk;
+        h.open = true;
+        if (!PlaceLanding(h, out _))
+            return;
+        Vector2 foot = c - inward * footDistance;
+        h.outFoot = new Vector3(foot.x, 0f, foot.y);
+        _holes.Add(h);
     }
 
     bool PlaceLanding(Hole h, out string why)

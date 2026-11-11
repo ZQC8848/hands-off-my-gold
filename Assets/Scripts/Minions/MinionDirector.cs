@@ -70,6 +70,36 @@ public class MinionDirector : MonoBehaviour
     /// <summary>破墙的总管。房间里有可破的墙时小人走墙洞，否则（编辑器里的实验场景）从贴墙的格子进出。</summary>
     public BreachDirector Breach { get; private set; }
     bool ViaHoles => Breach != null && Breach.Active;
+
+    [Tooltip("车上没有金币时，房间里最多有几个闲逛的普通小偷（只在小人走墙洞的房间里有；0 = 没金币就不来）。")]
+    public int idleThieves = 3;
+
+    [Header("墙外小镇")]
+    [Tooltip("小人从镇上的门窗、屋顶出来，比原来在洞外 3 米出现要多跑一段。各种小人的第一次出场和按时间触发的撞墙都提前这么多秒，补上这段路。")]
+    public float townLead = 5f;
+    TownSpawns _town;
+    bool _townSearched;
+    /// <summary>墙外小镇的刷新点（场景里没有小镇时为空，小人照旧在洞外出现）。</summary>
+    public TownSpawns Town
+    {
+        get
+        {
+            if (!_townSearched)
+            {
+                _townSearched = true;
+                _town = FindFirstObjectByType<TownSpawns>(FindObjectsInactive.Include);
+            }
+            return _town;
+        }
+    }
+    /// <summary>有小镇刷新点时的提前量，没有时是 0。</summary>
+    public float TownLead => Town != null && Town.points.Count > 0 ? townLead : 0f;
+
+    Vector3 WorldToRoom3(Vector3 world)
+    {
+        Vector3 p = Room.InverseTransformPoint(world);
+        return new Vector3(p.x, p.y - FloorY, p.z);
+    }
     public Transform Room => track.transform;
     public float FloorY { get; private set; }
     /// <summary>被小人带出房间的金币总数。</summary>
@@ -146,6 +176,7 @@ public class MinionDirector : MonoBehaviour
             }
         }
         UpdateThieves();
+        RerouteOutside();
         if (scavengerPrefab == null)
             return;
 
@@ -191,6 +222,12 @@ public class MinionDirector : MonoBehaviour
         }
         if (Breach != null)
             Breach.BeginLevel();
+        if (ViaHoles)
+        {
+            // 从镇上跑过来要多花几秒，第一批提前出发
+            _thiefWait += TownLead;
+            _sprinterWait += TownLead;
+        }
         int walk = 0;
         foreach (bool w in Grid.walkable)
             if (w) walk++;
@@ -295,7 +332,7 @@ public class MinionDirector : MonoBehaviour
         Vector2 coin = ToRoom(target.transform.position);
         if (ViaHoles)
         {
-            var hole = Breach.PickEntry(coin, minSpawnDistance);
+            var hole = Breach.PickEntry(coin, 1);
             if (hole == null || Grid.region[hole.landNode] != Grid.region[coinCell])
                 return;
             var sc = (Scavenger)Take(scavengerPrefab, "Scavenger");
@@ -358,7 +395,23 @@ public class MinionDirector : MonoBehaviour
         }
         if (coins.Count == 0)
         {
+            // 车上还没有金币：走墙洞的房间里，墙一破就有普通小偷进来闲逛（最多 idleThieves 个），别的小人等有金币了再来
+            if (!ViaHoles || idleThieves <= 0)
+            {
+                _thiefWait = 0f;
+                return;
+            }
+            int idle = 0;
+            foreach (var m in _active)
+                if (m is Thief && !m.Dead)
+                    idle++;
+            if (idle >= idleThieves)
+                return;
+            _thiefWait += Time.deltaTime;
+            if (_thiefWait < thiefInterval)
+                return;
             _thiefWait = 0f;
+            Spawn(thiefPrefab, "Thief");
             return;
         }
         // 大块头：每个装金币站倒金币之后来一个
@@ -383,7 +436,7 @@ public class MinionDirector : MonoBehaviour
         if (goosePrefab != null && _gooseUnlocked && (!ViaHoles || Breach.HasCeilingHole))
         {
             if (_gooseWait < 0f)
-                _gooseWait = gooseDelay;
+                _gooseWait = Mathf.Max(0f, gooseDelay - (ViaHoles ? TownLead : 0f));
             if (Goose.Live.Count < maxGeese)
             {
                 _gooseWait -= Time.deltaTime;
@@ -406,7 +459,7 @@ public class MinionDirector : MonoBehaviour
             else if (coins.Count >= bomberMinCoins)
             {
                 if (_bomberWait < 0f)
-                    _bomberWait = bomberDelay;
+                    _bomberWait = Mathf.Max(0f, bomberDelay - (ViaHoles ? TownLead : 0f));
                 _bomberWait -= Time.deltaTime;
                 if (_bomberWait <= 0f)
                 {
@@ -435,7 +488,7 @@ public class MinionDirector : MonoBehaviour
         // 进场点：和铁轨连通、离矿车不太近的贴墙格子里随机挑一个
         Vector2 cart = ToRoom(Wagon.transform.position);
         if (ViaHoles)
-            return SpawnThrough(prefab, label, Breach.PickEntry(cart, minSpawnDistance));
+            return SpawnThrough(prefab, label, Breach.PickEntry(cart, EntryChoices(label)));
         int trackRegion = Grid.trackPos.Length > 0 ? Grid.region[2 * Grid.CellCount] : -1;
         int pick = -1;
         for (int attempt = 0; attempt < 40 && pick < 0; attempt++)
@@ -468,22 +521,98 @@ public class MinionDirector : MonoBehaviour
 
     readonly Dictionary<BreachDirector.Hole, (float until, int count)> _queue = new();
 
-    void SendThrough(Minion m, BreachDirector.Hole hole)
+    /// <summary>
+    /// 这种小人挑入口时在最好的几个里随机：飞毛腿和拾荒者总走最近的，大块头在最好的两个里挑，其余在最好的三个里挑。
+    /// </summary>
+    static int EntryChoices(string label) => label == "Sprinter" || label == "Scavenger" ? 1 : label == "Brute" ? 2 : 3;
+
+    float _rerouteWait;
+
+    /// <summary>
+    /// 还在墙外的小人每半秒看一次：赶往的入口没了（被修好、落脚点不能站了），或者别处开了明显更近的洞，就改道。
+    /// 等着某个洞撞开的小队不改道。
+    /// </summary>
+    void RerouteOutside()
     {
+        _rerouteWait -= Time.deltaTime;
+        if (_rerouteWait > 0f || !ViaHoles || Wagon == null)
+            return;
+        _rerouteWait = 0.5f;
+        Vector2 cart = ToRoom(Wagon.transform.position);
+        foreach (var m in _active)
+        {
+            if (m.Dead || !m.CanReroute)
+                continue;
+            var better = Breach.BetterEntry(m.EntryHole as BreachDirector.Hole, m.OutsidePos, cart);
+            if (better == null)
+                continue;
+            m.EntryHole = better;
+            m.RetargetEntry(better.outFoot, better.via, better.land, better.walk);
+        }
+    }
+
+    /// <summary>
+    /// 让小人从墙外走到这个洞跳进来。有小镇时从镇上的刷新点出来（小偷一类走门窗，炸药手走屋顶，拾荒者和大块头走街口），
+    /// 这一侧没有刷新点或者没有小镇时，在洞外 runUp 米处出现。gate：到了洞外要等它返回 true 才跳。
+    /// 返回大约多少秒后跑到洞外。
+    /// </summary>
+    float SendThrough(Minion m, BreachDirector.Hole hole, System.Func<bool> gate = null)
+    {
+        float speed = Mathf.Max(1.2f, m.speed);
+        m.EntryHole = hole;
+        var town = Town;
+        if (town != null)
+        {
+            var kind = m is Bomber ? TownSpawns.Kind.Roof
+                     : m is Scavenger || m.name.StartsWith("Brute") ? TownSpawns.Kind.Street
+                     : TownSpawns.Kind.Window;
+            Vector3 foot = Room.TransformPoint(new Vector3(hole.outFoot.x, FloorY, hole.outFoot.z));
+            Vector3 outward = Room.TransformDirection(new Vector3(-hole.inward.x, 0f, -hole.inward.y));
+            if (town.Pick(kind, foot, outward, out var p, out int waiting))
+            {
+                Vector3 inside = WorldToRoom3(p.inside), sill = WorldToRoom3(p.sill), ground = WorldToRoom3(p.ground);
+                return m.EnterFromTown(inside, TownSpawns.DropApex(inside, sill, ground), ground, p.kind != TownSpawns.Kind.Street,
+                                       hole.outFoot, hole.via, hole.land, speed, waiting * 0.6f, gate, hole.walk);
+            }
+        }
         // 同一个洞外面短时间内来了好几个：一个排在一个后面，免得叠在一起
         _queue.TryGetValue(hole, out var q);
         int index = Time.time < q.until ? q.count : 0;
         _queue[hole] = (Time.time + 2.5f, index + 1);
-        m.EnterThroughHole(Breach.OutsideStart(hole, index), hole.outFoot, hole.via, hole.land, Mathf.Max(1.2f, m.speed));
+        m.EnterThroughHole(Breach.OutsideStart(hole, index), hole.outFoot, hole.via, hole.land, speed, hole.walk);
+        return Breach.runUp / speed;
     }
+
+    // 车上没金币也来：进来之后在房间里闲逛，等有金币了再偷
+    bool SquadWanted => thiefPrefab != null && Coins != null && (Coins.Count > 0 || idleThieves > 0) && !Failed && Wagon != null;
 
     /// <summary>一个侧墙的洞刚被撞开：车上有金币就从这个洞进来一小队普通小偷。</summary>
     public void OnHoleOpened(BreachDirector.Hole hole, int squad)
     {
-        if (thiefPrefab == null || Coins == null || Coins.Count == 0 || Failed || Wagon == null)
+        if (!SquadWanted)
             return;
         for (int i = 0; i < squad; i++)
             SpawnThrough(thiefPrefab, "Thief", hole);
+    }
+
+    /// <summary>
+    /// 一个侧墙的洞马上要开始撞：有小镇时让这一小队先从镇上出发，到了洞外等洞撞开再跳。
+    /// 返回第一个小人大约多少秒后到洞外；不需要或者没法提前出发（没有小镇、车上没金币）返回 -1，照旧在洞开了之后再放。
+    /// </summary>
+    public float PrepareSquad(BreachDirector.Hole hole, int squad)
+    {
+        if (!SquadWanted || TownLead <= 0f)
+            return -1f;
+        float eta = -1f;
+        for (int i = 0; i < squad; i++)
+        {
+            var t = Take(thiefPrefab, "Thief");
+            t.Init(this, new Vector2(hole.land.x, hole.land.z), minionScale);
+            _active.Add(t);
+            float e = SendThrough(t, hole, () => hole.open);
+            if (eta < 0f || e < eta) eta = e;
+        }
+        return eta;
     }
 
     /// <summary>
@@ -497,7 +626,7 @@ public class MinionDirector : MonoBehaviour
             Despawn(m);
             return;
         }
-        m.LeaveThroughHole(hole.via, hole.outFoot, () => Despawn(m));
+        m.LeaveThroughHole(hole.via, hole.outFoot, () => Despawn(m), hole.walk);
     }
 
     /// <summary>从对象池里取一个这种小人（没有就新建）。还没进场，调用方自己 Init。</summary>
@@ -590,6 +719,15 @@ public class MinionDirector : MonoBehaviour
             g = Instantiate(goosePrefab, Room).GetComponent<Goose>();
         g.name = "Goose";
         g.Init(this, from, passenger, gooseScale, fromFeet);
+        if (ViaHoles && Town != null)
+        {
+            // 从镇上的屋顶后面飞起来，飞到天花板的洞上方再下来
+            var hole = Breach.NearestCeiling(from);
+            Vector3 above = Room.TransformPoint(new Vector3(from.x, FloorY, from.y));
+            Vector3 away = above - Room.position;
+            if (hole != null && Town.Pick(TownSpawns.Kind.Roof, above, away.sqrMagnitude > 0.01f ? away : Room.forward, out var p, out _))
+                g.ApproachFrom(WorldToRoom3(p.inside) + Vector3.up * 1.5f);
+        }
         Debug.Log($"[MinionDirector] 笨鹅带着 {label} 进场");
     }
 

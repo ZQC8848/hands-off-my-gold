@@ -61,6 +61,9 @@ public class Goose : MonoBehaviour, ISpellDamageable, IHandGrabbable
     Vector3 _velocity, _spinAxis, _lastWorld;
     bool _hasTarget;
     float _exitFeet = -1f;   // 从天花板的洞离开时要升到的高度；小于 0 表示从墙边离开
+    bool _approach;          // 还在房间外面，正从镇上飞向天花板的洞
+    Vector2 _approachTo;
+    float _approachFeet;
 
     // ---------------------------------------------------------------- 进场和离场
 
@@ -78,6 +81,7 @@ public class Goose : MonoBehaviour, ISpellDamageable, IHandGrabbable
         _pos = from;
         _feet = fromFeet >= 0f ? fromFeet : cruiseHeight;
         _exitFeet = -1f;
+        _approach = false;
         _time = Random.value * 10f;
         _retarget = 0f;
         _hasTarget = false;
@@ -90,6 +94,39 @@ public class Goose : MonoBehaviour, ISpellDamageable, IHandGrabbable
             passenger.HangFrom(feetAnchor != null ? feetAnchor : transform);
         if (!Live.Contains(this))
             Live.Add(this);
+    }
+
+    /// <summary>
+    /// Init 之后调用：改成从房间外面的 start（房间坐标：x、离地高度、z）出发，先飞到 Init 给的进场点上方，再照常进场。
+    /// </summary>
+    public void ApproachFrom(Vector3 start)
+    {
+        _approach = true;
+        _approachTo = _pos;
+        _approachFeet = _feet;
+        _pos = new Vector2(start.x, start.z);
+        _feet = Mathf.Max(start.y, _approachFeet + 0.5f);
+        Vector2 to = _approachTo - _pos;
+        if (to.sqrMagnitude > 1e-4f)
+            _heading = to.normalized;
+        Place(0f);
+        _lastWorld = transform.position;
+    }
+
+    void Approach(float dt)
+    {
+        Vector2 to = _approachTo - _pos;
+        float dist = to.magnitude;
+        if (dist > 1e-3f)
+        {
+            _heading = Vector2.Lerp(_heading, to / dist, 1f - Mathf.Exp(-4f * dt)).normalized;
+            _pos += to / dist * Mathf.Min(dist, cruiseSpeed * 1.6f * dt);
+        }
+        // 一路保持高度，最后 3 米降到洞口上方
+        float want = dist > 3f ? _feet : _approachFeet;
+        _feet = Mathf.MoveTowards(_feet, want, 1.8f * dt);
+        if (dist < 0.05f && Mathf.Abs(_feet - _approachFeet) < 0.05f)
+            _approach = false;
     }
 
     void OnDisable() => Live.Remove(this);
@@ -125,6 +162,18 @@ public class Goose : MonoBehaviour, ISpellDamageable, IHandGrabbable
         float dt = Time.deltaTime;
         _time += dt;
         _fade = Mathf.MoveTowards(_fade, 1f, dt * 3f);
+        if (_approach && (Current == State.Cruise || Current == State.Descend))
+        {
+            if (Passenger == null || !Passenger.Carried || Passenger.Dead)
+                _approach = false;
+            else
+            {
+                Approach(dt);
+                Place(dt);
+                Flap(dt, 1.5f);
+                return;
+            }
+        }
         switch (Current)
         {
             case State.Cruise:
