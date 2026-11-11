@@ -48,14 +48,10 @@ public class ArenaPortal : MonoBehaviour
 
     void OnRoomReady(RoomWalls.RoomInfo room)
     {
-        // 按房间最长的墙对齐，这样每次启动竞技场的朝向都一样（tracking 原点每次不同）。
-        var yaw = Quaternion.LookRotation(room.LongestWallAlong, Vector3.up);
-        arenaRoot.transform.rotation = yaw;
-        // 对准能包住整个房间的最小圆的圆心：小镇是圆的，这样四周离墙最匀。
-        // （FloorCenter 是地板顶点的平均值，墙角多的一侧会把它拉偏，测试房间里偏了 1 米多。）
-        arenaRoot.transform.position = room.EnclosingCenter - yaw * arenaCenter;
         _placed = true;
         _room = room;
+        Place();
+        var yaw = arenaRoot.transform.rotation;
         if (room.EnclosingRadius > bakedViewRadius)
             Debug.LogWarning($"[ArenaPortal] 房间半径 {room.EnclosingRadius:F2} m 超过了小镇烘焙时假设的 {bakedViewRadius:F1} m，靠墙角的洞里可能看到房子缺面。调大 DesertTownBuilder.ViewRadius 重新搭建");
         Debug.Log($"[ArenaPortal] 竞技场放在 {arenaRoot.transform.position:F2}，朝向 {yaw.eulerAngles.y:F0}°");
@@ -78,6 +74,38 @@ public class ArenaPortal : MonoBehaviour
         return true;
     }
 
+    Vector3 _placedCenter;
+    Vector3 _placedAlong;
+
+    /// <summary>
+    /// 把竞技场摆到房间现在的位置：按房间最长的墙对齐（每次启动朝向都一样），对准能包住整个房间的最小圆的圆心
+    /// （小镇是圆的，这样四周离墙最匀），高度对准房间地板。
+    /// 位置每次都从房间根节点现算：根节点挂在头显的跟踪空间下面，房间搭好之后还会被整体抬高或挪动，
+    /// 只在房间就绪那一刻摆一次的话，小镇的地面会和真实地板差出一截。
+    /// </summary>
+    void Place()
+    {
+        Vector3 center = _room.LiveEnclosingCenter, along = _room.LiveAlong;
+        if (along.sqrMagnitude < 1e-6f)
+            return;
+        var yaw = Quaternion.LookRotation(along, Vector3.up);
+        arenaRoot.transform.SetPositionAndRotation(center - yaw * arenaCenter, yaw);
+        _placedCenter = center;
+        _placedAlong = along;
+    }
+
+    void LateUpdate()
+    {
+        // 房间挪了（哪怕只有几毫米的高度变化）就跟着重新摆
+        if (!_placed || _room.Root == null)
+            return;
+        if ((_room.LiveEnclosingCenter - _placedCenter).sqrMagnitude > 1e-6f || Vector3.Angle(_room.LiveAlong, _placedAlong) > 0.05f)
+        {
+            Place();
+            Debug.Log($"[ArenaPortal] 房间位置变了，竞技场跟着挪到 {arenaRoot.transform.position:F2}（地板高度 {_room.LiveFloorY:F2}）");
+        }
+    }
+
     void OnFirstBreach(BreakableWall wall)
     {
         if (!_placed && !Application.isEditor)
@@ -88,7 +116,10 @@ public class ArenaPortal : MonoBehaviour
         if (_layer >= 0)
             SetLayerRecursively(arenaRoot.transform, _layer);
         if (_placed)
+        {
+            Place();
             HideInsideRoom();
+        }
         // 竞技场只用来看：碰撞体全部关掉，法术和碎块都不会碰到它。
         int disabled = 0;
         foreach (var c in arenaRoot.GetComponentsInChildren<Collider>())
@@ -103,20 +134,22 @@ public class ArenaPortal : MonoBehaviour
     /// </summary>
     void HideInsideRoom()
     {
-        var inv = Quaternion.Inverse(Quaternion.LookRotation(_room.LongestWallAlong, Vector3.up));
+        var inv = Quaternion.Inverse(Quaternion.LookRotation(_room.LiveAlong, Vector3.up));
+        float floorY = _room.LiveFloorY;
+        Vector3 floorCenter = _room.LiveFloorCenter;
         var rect = _room.Footprint;
         rect.xMin -= roomMargin; rect.yMin -= roomMargin; rect.xMax += roomMargin; rect.yMax += roomMargin;
         int hiddenRenderers = 0;
 
         bool Inside(Bounds b)
         {
-            if (b.min.y <= _room.FloorY + 0.05f)
+            if (b.min.y <= floorY + 0.05f)
                 return false; // 地面
             float minX = float.MaxValue, minZ = float.MaxValue, maxX = float.MinValue, maxZ = float.MinValue;
             for (int i = 0; i < 4; i++)
             {
                 var corner = new Vector3(i % 2 == 0 ? b.min.x : b.max.x, 0f, i < 2 ? b.min.z : b.max.z);
-                var local = inv * (corner - _room.FloorCenter);
+                var local = inv * (corner - floorCenter);
                 minX = Mathf.Min(minX, local.x); maxX = Mathf.Max(maxX, local.x);
                 minZ = Mathf.Min(minZ, local.z); maxZ = Mathf.Max(maxZ, local.z);
             }

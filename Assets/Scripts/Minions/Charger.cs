@@ -20,7 +20,9 @@ public class Charger : Minion
     [Tooltip("头顶到目标多近算撞上（米，水平距离）。")]
     public float hitRange = 0.3f;
     [Tooltip("撞一下的伤害（玩家火球的 0.25 倍）、把目标撞出去多远（米）、目标倒地多久（秒）。")]
-    public float damage = 5f, knockDistance = 0.8f, targetDown = 1.5f;
+    public float damage = 5f, knockDistance = 1.8f, targetDown = 1.5f;
+    [Tooltip("撞完一次之后，下一次有这么大的概率换一个目标（不再撞刚撞过的那个）。只剩它一个时还是撞它。")]
+    [Range(0f, 1f)] public float switchChance = 0.8f;
     [Tooltip("撞完自己晕多久（秒）。")]
     public float selfDaze = 1.5f;
     [Tooltip("冲锋时身体往前倾多少度（低着头用头顶）、倾过去和直起来的快慢（度/秒）。")]
@@ -56,6 +58,8 @@ public class Charger : Minion
     // 被玩家打到：冲锋作废，起来之后回去待命
     protected override void OnHit(float damage) { if (Current != State.Guard) Enter(State.Guard); }
     protected override void OnLanded() => Enter(State.Guard);
+
+    protected override bool HoldsLine => Current == State.Charge;
 
     void Enter(State s)
     {
@@ -105,12 +109,24 @@ public class Charger : Minion
     /// <summary>先找抱着金币的；一个都没有，再找没抱金币的敌人（用户 2026-11-12）。</summary>
     Minion PickTarget()
     {
-        var t = PickTarget(true);
+        // 刚撞过的那个大概率先放过，去撞别的；别的一个都没有再回头撞它
+        Minion skip = _avoidLast ? _lastHit : null;
+        var t = PickTarget(true, skip);
         _targetCarries = t != null;
-        return t != null ? t : PickTarget(false);
+        if (t == null) t = PickTarget(false, skip);
+        if (t == null && skip != null)
+        {
+            t = PickTarget(true, null);
+            _targetCarries = t != null;
+            if (t == null) t = PickTarget(false, null);
+        }
+        return t;
     }
 
-    Minion PickTarget(bool carriers)
+    Minion _lastHit;
+    bool _avoidLast;
+
+    Minion PickTarget(bool carriers, Minion skip = null)
     {
         Minion best = null;
         float bestD = noticeRange;
@@ -118,7 +134,7 @@ public class Charger : Minion
         int me = grid.NearestNode(Pos, Height);
         foreach (var m in Director.Active)
         {
-            if (carriers ? !Carrier(m) : !Loiterer(m))
+            if (m == skip || (carriers ? !Carrier(m) : !Loiterer(m)))
                 continue;
             float d = Vector2.Distance(m.Pos, Pos);
             if (d >= bestD)
@@ -159,7 +175,7 @@ public class Charger : Minion
                 // 正追着一个没抱金币的，这时候有人抱着金币跑了：改去撞抱金币的
                 if (!_targetCarries && _timer > 0.3f)
                 {
-                    var carrier = PickTarget(true);
+                    var carrier = PickTarget(true, _avoidLast ? _lastHit : null);
                     if (carrier != null) { _target = carrier; _targetCarries = true; _repath = 0f; }
                 }
                 if (!TargetValid())
@@ -195,6 +211,8 @@ public class Charger : Minion
                         away = new Vector2(f.x, f.z);
                     }
                     _target.Knockdown(damage, away, knockDistance, targetDown);   // 倒地、金币掉在地上
+                    _lastHit = _target;
+                    _avoidLast = Random.value < switchChance;
                     Pop();
                     Enter(State.Dazed);
                 }

@@ -287,6 +287,24 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
     /// </summary>
     public bool OffGrid { get; protected set; }
     /// <summary>现在不会被火车撞开（例如正要上车的小偷）。</summary>
+    /// <summary>站在地面上、别的小人要让开的（包括倒在地上的、站着不动的）。被抓着、在半空、在车上、在墙外、在桌面上的不算。</summary>
+    public bool BlocksOthers => !Dead && !_held && !_thrown && _passage == Passage.None && !OffGrid && !_hopping && Height < 0.03f
+                                && gameObject.activeInHierarchy;
+    /// <summary>可以被挤开一点的：没倒在地上、这会儿不是非走直线不可。</summary>
+    public bool CanBeNudged => BlocksOthers && stagger <= 0f && !HoldsLine;
+    /// <summary>正沿着路走。走着的碰上站着的，只挪走着的那个；两个都站着（目的地相同、叠在一起了）才两个都挪。</summary>
+    public bool Walking => HasPath;
+    /// <summary>这会儿不让路（冲锋手冲锋时：让了就撞不到目标）。别的小人照样让开它。</summary>
+    protected virtual bool HoldsLine => false;
+
+    /// <summary>被别的小人挤开一点（房间坐标）。挤过去的地方不能站就不动。</summary>
+    public void Nudge(Vector2 delta)
+    {
+        Vector2 next = Pos + delta;
+        if (Director.Grid.Walkable(next))
+            Pos = next;
+    }
+
     public virtual bool IgnoresTrain => OffGrid || _hopping || _held || _thrown;
     /// <summary>正在跳上或跳下桌子。</summary>
     public bool Hopping => _hopping;
@@ -587,6 +605,62 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
     /// <summary>在墙外时脚下的位置（房间坐标）。</summary>
     public Vector2 OutsidePos => new Vector2(transform.localPosition.x, transform.localPosition.z);
 
+    // 墙外跑向洞口时各走各的线：_lane 是沿墙方向偏开多少米（每个小人随机一个）；
+    // 等洞撞开的小队在洞外围成半圆：_slotRadius > 0 时站在以起跳点为圆心、朝外鼓的半圆上，_slotAngle 是它在半圆上的角度（弧度，0 = 正对洞口）。
+    // 以前所有人都跑向同一个起跳点，等着的时候叠成一个（用户 2026-11-12）。
+    float _lane, _slotRadius, _slotAngle;
+    bool _atGate;
+    Vector3 _passOutward;
+
+    /// <summary>正赶往的那个洞朝墙外的水平方向（房间坐标）。进场、改道之后由 MinionDirector 设。</summary>
+    public void SetEntryOutward(Vector3 outward)
+    {
+        outward.y = 0f;
+        _passOutward = outward.sqrMagnitude > 1e-6f ? outward.normalized : Vector3.zero;
+        if (_passage == Passage.RunIn && !_atGate)
+            _passTo = ApproachPoint();
+    }
+
+    /// <summary>等洞撞开的小队：第 index 个（共 count 个）在洞外半圆上的位置。在 EnterFromTown / EnterThroughHole 之后调用。</summary>
+    public void SetWaitSlot(int index, int count, float radius = 0.45f)
+    {
+        _slotRadius = radius;
+        _slotAngle = count <= 1 ? 0f : Mathf.Lerp(-75f, 75f, index / (float)(count - 1)) * Mathf.Deg2Rad;
+        if (_passage == Passage.RunIn)
+            _passTo = ApproachPoint();
+    }
+
+    /// <summary>在洞外该跑到哪（房间坐标）：起跳点沿墙偏开一点，或者半圆上自己的位置。</summary>
+    Vector3 ApproachPoint()
+    {
+        // 朝外的方向用墙的法线（MinionDirector 告诉的）；没告诉就用"起跳点 − 洞心"凑合（这两点不一定正对，会歪）
+        Vector3 outward = _passOutward.sqrMagnitude > 1e-6f ? _passOutward : _passFoot - _passHoleVia;
+        outward.y = 0f;
+        if (outward.sqrMagnitude < 1e-6f)
+            return _passFoot;
+        outward.Normalize();
+        Vector3 side = new Vector3(outward.z, 0f, -outward.x);
+        Vector3 p = _slotRadius > 0f
+            ? _passFoot + outward * (_slotRadius * Mathf.Cos(_slotAngle)) + side * (_slotRadius * Mathf.Sin(_slotAngle))
+            : _passFoot + side * _lane;
+        p.y = _passFoot.y;
+        return p;
+    }
+
+    /// <summary>在墙外的地面上跑着或站着（跑向洞口、在洞外等、离场时跑向窗户）：这时候和别的墙外小人互相让开。</summary>
+    public bool OnOutsideGround => !Dead && (_passage == Passage.RunIn || _passage == Passage.RunOut);
+    /// <summary>在洞外等着洞撞开（站着不动）。</summary>
+    public bool WaitingAtGate => _passage == Passage.RunIn && _atGate;
+
+    /// <summary>在墙外被别的小人挤开一点（房间坐标的水平位移）。墙外不寻路，直接挪；之后接着朝原来的目标跑。</summary>
+    public void NudgeOutside(Vector2 delta)
+    {
+        if (!OnOutsideGround)
+            return;
+        var lp = transform.localPosition;
+        transform.localPosition = new Vector3(lp.x + delta.x, lp.y, lp.z + delta.y);
+    }
+
     /// <summary>还在墙外时改去另一个入口。</summary>
     public void RetargetEntry(Vector3 foot, Vector3 via, Vector3 land, bool walk)
     {
@@ -598,7 +672,7 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
         _passWalk = walk;
         if (_passage == Passage.RunIn)
         {
-            _passTo = foot;
+            _passTo = ApproachPoint();
             _passVia = via;
         }
     }
@@ -624,8 +698,12 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
         _passFoot = foot;
         _passHoleVia = via;
         _passage = Passage.RunIn;
+        _lane = Random.Range(-0.35f, 0.35f);
+        _slotRadius = 0f;
+        _passOutward = Vector3.zero;
+        _atGate = false;
         _passFrom = start;
-        _passTo = foot;
+        _passTo = ApproachPoint();
         _passVia = via;
         _passLand = land;
         _passSpeed = Mathf.Max(0.3f, runSpeed);
@@ -672,6 +750,16 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
         _passage = Passage.LeapOut;
         _passFrom = new Vector3(Pos.x, Height, Pos.y);
         _passVia = via;
+        {
+            // 落在洞外时沿墙偏开一点，不和正往洞口跑的人落在同一个点上
+            Vector3 outward = outside - via;
+            outward.y = 0f;
+            if (outward.sqrMagnitude > 1e-6f)
+            {
+                outward.Normalize();
+                outside += new Vector3(outward.z, 0f, -outward.x) * Random.Range(-0.35f, 0.35f);
+            }
+        }
         _passTo = new Vector3(outside.x, Director.OutsideY, outside.z);
         outside = _passTo;
         _passT = 0f;
@@ -752,6 +840,7 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
             // 洞还没撞开：在洞外面等着。等太久（洞位作废了）就回收
             if (_passGate != null && !_passGate())
             {
+                _atGate = true;
                 Play("Idle", 0.15f);
                 _passGateWait += dt;
                 if (_passGateWait > 12f)
@@ -761,8 +850,10 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
                 }
                 return;
             }
+            _atGate = false;
             _passage = Passage.LeapIn;
-            _passFrom = new Vector3(_passTo.x, Director.OutsideY, _passTo.z);
+            // 从现在站的地方起跳（可能被别人挤开了一点）
+            _passFrom = new Vector3(transform.localPosition.x, Director.OutsideY, transform.localPosition.z);
             _passTo = _passLand;
             _passT = 0f;
             _passTime = _passWalk ? Mathf.Max(0.15f, Vector3.Distance(_passFrom, _passTo) / _passSpeed) : LeapSeconds(_passFrom, _passVia, _passTo);
@@ -821,7 +912,7 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
         {
             // 从窗户或屋顶跳到了地上：接着跑向洞口
             _passage = Passage.RunIn;
-            _passTo = _passFoot;
+            _passTo = ApproachPoint();
             _passVia = _passHoleVia;
             _squash = 1f;
             _state = null;

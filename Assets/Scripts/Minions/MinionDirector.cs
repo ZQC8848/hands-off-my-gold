@@ -642,6 +642,81 @@ public class MinionDirector : MonoBehaviour
     /// </summary>
     static int EntryChoices(string label) => label == "Sprinter" || label == "Scavenger" ? 1 : label == "Brute" ? 2 : 3;
 
+    [Header("小人之间互相让开")]
+    [Tooltip("两个小人的身体中心至少隔这么远（米，按 minionScale = 0.14 算；缩放变了跟着变）。0 = 不让，照旧互相穿过去。")]
+    public float bodySpacing = 0.16f;
+    [Tooltip("重叠的时候最快以这个速度被挤开（米/秒）。要比小人走路快（1.5 米/秒），不然一群小偷同时扑向矿车时挤不开：0.8 时重叠只少了三分之二，2.5 时少了八成多。")]
+    public float nudgeSpeed = 2.5f;
+
+    /// <summary>
+    /// 小人各走各的路，互相看不见，路线交叉时会穿过去（用户 2026-11-12）。每帧所有小人走完之后做一遍：
+    /// 两个在地面上的小人离得比 bodySpacing 近，就沿连线往外挪一点：一个在走、一个站着，只挪走着的；
+    /// 两个都在走或者两个都站着（去的是同一个地方，叠在一起了），各挪一半。倒在地上的、冲锋中的冲锋手只当障碍，自己不挪。
+    /// 最多 25 个小人，两两比较约 300 次，不用分格子。
+    /// </summary>
+    void LateUpdate()
+    {
+        if (bodySpacing <= 0f || Grid == null || _active.Count < 2)
+            return;
+        float spacing = bodySpacing * (minionScale / 0.14f), maxStep = nudgeSpeed * Time.deltaTime;
+        // 墙外：在镇上的地面跑着或在洞外等着的小人之间也挤开。墙外不寻路，没有"能不能站"的问题，直接挪；
+        // 跑着的碰上等着的只挪跑着的，其余各挪一半。
+        for (int i = 0; i < _active.Count; i++)
+        {
+            var a = _active[i];
+            if (!a.OnOutsideGround)
+                continue;
+            for (int j = i + 1; j < _active.Count; j++)
+            {
+                var b = _active[j];
+                if (!b.OnOutsideGround)
+                    continue;
+                Vector2 d = b.OutsidePos - a.OutsidePos;
+                float dist = d.magnitude;
+                if (dist >= spacing)
+                    continue;
+                Vector2 n = dist > 1e-4f ? d / dist : new Vector2(Mathf.Cos(i * 2.4f + j), Mathf.Sin(i * 2.4f + j));
+                float push = Mathf.Min(spacing - dist, maxStep);
+                bool waitA = a.WaitingAtGate, waitB = b.WaitingAtGate;
+                if (waitA == waitB) { a.NudgeOutside(-n * (push * 0.5f)); b.NudgeOutside(n * (push * 0.5f)); }
+                else if (waitA) b.NudgeOutside(n * push);
+                else a.NudgeOutside(-n * push);
+            }
+        }
+        for (int i = 0; i < _active.Count; i++)
+        {
+            var a = _active[i];
+            if (!a.BlocksOthers)
+                continue;
+            bool moveA = a.CanBeNudged;
+            for (int j = i + 1; j < _active.Count; j++)
+            {
+                var b = _active[j];
+                if (!b.BlocksOthers)
+                    continue;
+                bool moveB = b.CanBeNudged;
+                if (!moveA && !moveB)
+                    continue;
+                Vector2 d = b.Pos - a.Pos;
+                float dist = d.magnitude;
+                if (dist >= spacing)
+                    continue;
+                // 正好叠在一起：随便定一个固定的方向分开（按序号，免得每帧换方向）
+                Vector2 n = dist > 1e-4f ? d / dist : new Vector2(Mathf.Cos(i * 2.4f + j), Mathf.Sin(i * 2.4f + j));
+                float push = Mathf.Min(spacing - dist, maxStep);
+                // 一个在走、一个站着：站着的不动（它可能正在车边偷金币、在施法），走着的绕开
+                if (moveA && moveB && a.Walking != b.Walking)
+                {
+                    if (a.Walking) moveB = false; else moveA = false;
+                }
+                if (moveA && moveB) { a.Nudge(-n * (push * 0.5f)); b.Nudge(n * (push * 0.5f)); }
+                else if (moveA) a.Nudge(-n * push);
+                else b.Nudge(n * push);
+                moveA = a.CanBeNudged;
+            }
+        }
+    }
+
     float _rerouteWait;
     readonly List<Minion> _rerouteQueue = new();
 
@@ -677,6 +752,7 @@ public class MinionDirector : MonoBehaviour
             {
                 m.EntryHole = better;
                 m.RetargetEntry(better.outFoot, better.via, better.land, better.walk);
+                m.SetEntryOutward(new Vector3(-better.inward.x, 0f, -better.inward.y));
             }
             break;
         }
@@ -703,8 +779,10 @@ public class MinionDirector : MonoBehaviour
             {
                 Vector3 inside = WorldToRoom3(p.inside), sill = WorldToRoom3(p.sill), ground = WorldToRoom3(p.ground);
                 ground.y = OutsideY;
-                return m.EnterFromTown(inside, TownSpawns.DropApex(inside, sill, ground), ground, p.kind != TownSpawns.Kind.Street,
-                                       hole.outFoot, hole.via, hole.land, speed, waiting * 0.6f, gate, hole.walk);
+                float eta = m.EnterFromTown(inside, TownSpawns.DropApex(inside, sill, ground), ground, p.kind != TownSpawns.Kind.Street,
+                                            hole.outFoot, hole.via, hole.land, speed, waiting * 0.6f, gate, hole.walk);
+                m.SetEntryOutward(new Vector3(-hole.inward.x, 0f, -hole.inward.y));
+                return eta;
             }
         }
         // 同一个洞外面短时间内来了好几个：一个排在一个后面，免得叠在一起
@@ -712,6 +790,7 @@ public class MinionDirector : MonoBehaviour
         int index = Time.time < q.until ? q.count : 0;
         _queue[hole] = (Time.time + 2.5f, index + 1);
         m.EnterThroughHole(Breach.OutsideStart(hole, index), hole.outFoot, hole.via, hole.land, speed, hole.walk);
+        m.SetEntryOutward(new Vector3(-hole.inward.x, 0f, -hole.inward.y));
         return Breach.runUp / speed;
     }
 
@@ -742,6 +821,7 @@ public class MinionDirector : MonoBehaviour
             t.Init(this, new Vector2(hole.land.x, hole.land.z), minionScale);
             _active.Add(t);
             float e = SendThrough(t, hole, () => hole.open);
+            t.SetWaitSlot(i, squad);   // 等洞撞开的时候围成半圆，不叠在同一个点上
             if (eta < 0f || e < eta) eta = e;
         }
         return eta;

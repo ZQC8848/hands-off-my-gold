@@ -39,6 +39,19 @@ public class RoomWalls : MonoBehaviour
         /// <summary>房间在地面上的占地矩形：坐标系原点是 FloorCenter，x 轴沿 LongestWallAlong（米）。</summary>
         public Rect Footprint;
         public IReadOnlyList<BreakableWall> Walls;
+
+        /// <summary>
+        /// 房间的根节点，和上面几个量在它的局部坐标里的值。根节点挂在头显的跟踪空间（XROrigin.TrackablesParent）下面，
+        /// 这个空间在房间搭好之后还会动（启动后被整体抬高一个相机偏移量、重新定位时平移旋转），墙和铁轨跟着它走，
+        /// 而上面那几个"世界坐标"是搭房间那一刻记下的，之后就不准了（2026-11-12：墙外的小镇因此比真实地板低了一截）。
+        /// 要摆东西、判断高度时用下面的 Live* 现算。
+        /// </summary>
+        public Transform Root;
+        public Vector3 LocalFloorCenter, LocalEnclosingCenter, LocalAlong;
+        public Vector3 LiveFloorCenter => Root != null ? Root.TransformPoint(LocalFloorCenter) : FloorCenter;
+        public Vector3 LiveEnclosingCenter => Root != null ? Root.TransformPoint(LocalEnclosingCenter) : EnclosingCenter;
+        public Vector3 LiveAlong => Root != null ? Vector3.ProjectOnPlane(Root.TransformDirection(LocalAlong), Vector3.up).normalized : LongestWallAlong;
+        public float LiveFloorY => LiveFloorCenter.y;
     }
 
     // ── 快照数据（JsonUtility）──────────────────────────────────────────────
@@ -600,6 +613,10 @@ public class RoomWalls : MonoBehaviour
         {
             FloorCenter = floorCenter, EnclosingCenter = enclosingCenter, EnclosingRadius = circleRadius,
             FloorY = floorY, LongestWallAlong = along, Footprint = footprint, Walls = _walls,
+            Root = root,
+            LocalFloorCenter = root.InverseTransformPoint(floorCenter),
+            LocalEnclosingCenter = root.InverseTransformPoint(enclosingCenter),
+            LocalAlong = root.InverseTransformDirection(along),
         };
         Debug.Log($"[RoomWalls] 最小外接圆：圆心离顶点平均的中心 {Vector3.Distance(enclosingCenter, floorCenter):F2} m，半径 {circleRadius:F2} m");
         IsReady = true;

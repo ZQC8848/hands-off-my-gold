@@ -1001,7 +1001,7 @@ MonoBehaviour:
   noticeRange: 6
   hitRange: 0.3
   damage: 5
-  knockDistance: 0.8
+  knockDistance: 1.8
   targetDown: 1.5
   selfDaze: 1.5
   leanAngle: 62
