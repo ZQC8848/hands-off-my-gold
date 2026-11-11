@@ -214,11 +214,10 @@ public static class WandSetup
     public static string WandBeamPath(string element) => $"{Dir}/Vfx/{element}Beam_Wand.prefab";
 
     /// <summary>
-    /// 法杖用的光束特效：素材包的光束是给十几米的竞技场做的，在房间里太大。这里复制一份改小，原来的预制体不动，可以重复运行：
-    ///  - 起手和束尖的火焰缩到 0.05 倍（原来在杖尖炸开一团 1.7 米长、半米粗的火），击中特效缩到 0.15 倍；
-    ///  - 外面那层翻卷的火焰关掉，只留中间一层，少一半的透明叠加；
-    ///  - 光束的长度是脚本按起点终点拉出来的，不能缩根节点。火焰的宽度实测和粗细的缩放无关，大约是光束长度的十分之一
-    ///    （拉长的网格带着自转，被非等比缩放扯宽），所以控制宽度靠限制光束的长度（Wand.beamRange）。
+    /// 法杖用的光束特效：素材包的光束是给十几米的竞技场做的。这里复制一份，原来的预制体不动，可以重复运行：
+    ///  - 光束本身保持原来的粗细，从整个法阵圆盘喷出来（用户 2026-11-10：不需要从法阵中心的小点出发）；
+    ///  - 起手的那团火缩到 0.15 倍（约 30 厘米粗，和蓄满的法阵差不多大），束尖同样；击中特效缩到 0.2 倍；
+    ///  - 光束的长度是脚本按起点终点拉出来的，不能缩根节点。火焰的宽度大约是光束长度的十分之一，靠 Wand.beamRange 限制长度来控制。
     /// </summary>
     public static string BuildWandBeam(string element)
     {
@@ -232,13 +231,7 @@ public static class WandSetup
         var root = PrefabUtility.LoadPrefabContents(path);
         var so = new SerializedObject(root.GetComponent<PixPlays.ElementalVFX.BeamVfx>());
         Transform Part(string n) => ((Component)so.FindProperty(n).objectReferenceValue).transform;
-        const float thin = 0.5f, ends = 0.05f, hit = 0.15f;
-        var body = Part("_BeamBodyEffect");
-        body.localScale = new Vector3(body.localScale.x * thin, body.localScale.y * thin, body.localScale.z);
-        // 外面那层翻卷的大火焰关掉：它的宽度是跟着光束长度拉出来的（非等比缩放 + 粒子自转），缩粗细不管用，实测始终有半米到一米宽
-        var flames = body.Find("BeamBody (1)");
-        if (flames != null)
-            flames.gameObject.SetActive(false);
+        const float ends = 0.15f, hit = 0.2f;
         Part("_CastEffect").localScale *= ends;
         Part("_BodyTip").localScale *= ends;
         Part("_HitEffect").localScale *= hit;

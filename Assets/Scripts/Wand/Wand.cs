@@ -50,9 +50,11 @@ public class Wand : MonoBehaviour
 
     [Header("蓄力")]
     [Tooltip("按住扳机多久算蓄满（秒）。蓄满后松开放光束，之前松开发弹体。")]
-    public float chargeTime = 3f;
+    public float chargeTime = 2f;
     [Tooltip("光束持续多久（秒）。")]
-    public float beamDuration = 1.5f;
+    public float beamDuration = 2f;
+    [Tooltip("光束每隔多久结算一次伤害（秒）。")]
+    public float beamTick = 0.2f;
     [Tooltip("光束最长多远（米）。素材的火焰宽度大约是长度的十分之一，太长了在房间里会很粗。")]
     public float beamRange = 5f;
     [Tooltip("光束特效（这个元素的 BeamVfx 预制体）和它的缩放。")]
@@ -68,11 +70,11 @@ public class Wand : MonoBehaviour
     [Tooltip("法阵的直径（米）、离杖尖多远（米）。")]
     public float circleSize = 0.16f, circleAhead = 0.03f;
     [Tooltip("按住多久后法阵开始出现、多久完全显现（秒）。")]
-    public float circleFadeStart = 0.3f, circleFadeEnd = 1.5f;
+    public float circleFadeStart = 0.3f, circleFadeEnd = 1.2f;
     [Tooltip("法阵转速（度/秒）：刚出现 → 蓄满。")]
     public float circleSpinMin = 30f, circleSpinMax = 420f;
     [Tooltip("蓄满时法阵放大到多少倍。")]
-    public float circleFullScale = 1.2f;
+    public float circleFullScale = 2f;
 
     [Header("瞄准辅助")]
     [Tooltip("自动吸附到瞄准方向附近的小人。默认关。")]
@@ -119,7 +121,8 @@ public class Wand : MonoBehaviour
     ISpellEffect[] _effects;
     BeamDamageEffect _beamDamage;
     PixPlays.ElementalVFX.BaseVfx _beamVfx;
-    float _beamLeft, _fullTime, _hapticTimer;
+    float _beamLeft, _fullTime, _hapticTimer, _beamTickTimer;
+    static readonly System.Collections.Generic.Dictionary<Material, Material> s_AdditiveCopies = new();
     Transform _circle;
     Material[] _circleMats = new Material[0];
     Transform[] _circleLayers = new Transform[0];
@@ -247,8 +250,13 @@ public class Wand : MonoBehaviour
                 EndBeam();
             else
             {
-                _beamVfx?.UpdateLivePositions(Tip, BeamEnd);
-                _beamDamage?.OnSpellUpdate(new SpellPayload { Element = element, Source = Tip, Target = BeamEnd });
+                _beamVfx?.UpdateLivePositions(BeamStart, BeamEnd);
+                _beamTickTimer -= Time.deltaTime;
+                if (_beamTickTimer <= 0f)
+                {
+                    _beamTickTimer += beamTick;
+                    _beamDamage?.OnSpellUpdate(new SpellPayload { Element = element, Source = BeamStart, Target = BeamEnd });
+                }
                 Pulse(hapticMax * 0.7f);
             }
         }
@@ -284,6 +292,8 @@ public class Wand : MonoBehaviour
 
     /// <summary>光束的终点：沿瞄准方向，最远 <see cref="beamRange"/>。</summary>
     Vector3 BeamEnd => Tip + Vector3.ClampMagnitude(AimPoint - Tip, beamRange);
+    /// <summary>光束的起点：法阵所在的平面（杖尖前面一点），光束从整个法阵圆盘喷出来。</summary>
+    Vector3 BeamStart => Tip + Rotation * Vector3.forward * circleAhead;
 
     /// <summary>蓄力和光束期间的持续震动：每隔一小段补一下，强度随时变。</summary>
     void Pulse(float amplitude)
@@ -403,15 +413,50 @@ public class Wand : MonoBehaviour
             if (_beamDamage == null)
                 Debug.LogWarning("[Wand] 场景里没有 BeamBehaviour，光束没有伤害");
         }
-        _beamDamage?.OnSpellActivate(new SpellPayload { Element = element, Source = Tip, Target = BeamEnd });
+        _beamTickTimer = beamTick;
+        _beamDamage?.OnSpellActivate(new SpellPayload { Element = element, Source = BeamStart, Target = BeamEnd });
         if (beamPrefab != null)
         {
             _beamVfx = Instantiate(beamPrefab);
             _beamVfx.transform.localScale = Vector3.one * beamScale;
             // 特效自己的时长留一点余量，由我们到时间主动停
-            _beamVfx.Play(new PixPlays.ElementalVFX.VfxData(Tip, BeamEnd, beamDuration + 0.5f, 0.1f));
+            MakeAdditive(_beamVfx.gameObject);
+            _beamVfx.Play(new PixPlays.ElementalVFX.VfxData(BeamStart, BeamEnd, beamDuration + 0.5f, 0.1f));
         }
         Hand.Haptic(1f, 0.15f);
+    }
+
+    /// <summary>
+    /// 把特效里普通半透明的材质换成"只加亮"的版本（每种材质只复制一次）。
+    /// 素材的火焰贴图里有深色的烟，普通半透明画出来就是一块块黑；在透视画面上，画面的 alpha 还会把后面的真实世界盖住，
+    /// 看起来是特效周围的黑边。改成颜色相加、不动 alpha 之后，深色的部分什么都不加，真实世界照常透出来。
+    /// （和 PassthroughAdditiveAlphaFix 是同一个道理；它只处理本来就是相加混合的材质。）
+    /// </summary>
+    static void MakeAdditive(GameObject root)
+    {
+        foreach (var r in root.GetComponentsInChildren<ParticleSystemRenderer>(true))
+        {
+            var mats = r.sharedMaterials;
+            bool changed = false;
+            for (int i = 0; i < mats.Length; i++)
+            {
+                var m = mats[i];
+                if (m == null || !m.HasProperty("_DstBlend") || !m.HasProperty("_SrcBlendAlpha") || !m.HasProperty("_DstBlendAlpha"))
+                    continue;
+                if (!s_AdditiveCopies.TryGetValue(m, out var copy) || copy == null)
+                {
+                    copy = new Material(m) { name = m.name + " (additive)" };
+                    copy.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.One);
+                    copy.SetFloat("_SrcBlendAlpha", (float)UnityEngine.Rendering.BlendMode.Zero);
+                    copy.SetFloat("_DstBlendAlpha", (float)UnityEngine.Rendering.BlendMode.One);
+                    s_AdditiveCopies[m] = copy;
+                }
+                mats[i] = copy;
+                changed = true;
+            }
+            if (changed)
+                r.sharedMaterials = mats;
+        }
     }
 
     void EndBeam()

@@ -14,7 +14,8 @@ Shader "CallMeMerlin/WandCircle"
             Tags { "LightMode" = "SRPDefaultUnlit" }
             Cull Off
             ZWrite Off
-            Blend One One
+            // 颜色相加，alpha 不动：透视画面靠 alpha 决定真实世界露出多少，写了 alpha 整块方片都会变黑
+            Blend One One, Zero One
             HLSLPROGRAM
             #pragma vertex vert
             #pragma fragment frag

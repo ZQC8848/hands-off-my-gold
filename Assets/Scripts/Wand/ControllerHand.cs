@@ -106,9 +106,19 @@ public class ControllerHand
     public void Haptic(float amplitude, float duration)
     {
         LastHaptic = Time.time;
+#if UNITY_ANDROID && !UNITY_EDITOR
+        // 真机上走 PICO SDK 自己的震动接口：Unity 通用的 SendHapticImpulse 在 Swan 上实测没有震动
+        ByteDance.PICO.XR.PXR_Input.SendHapticImpulse(
+            left ? ByteDance.PICO.XR.PXR_Input.VibrateType.LeftController : ByteDance.PICO.XR.PXR_Input.VibrateType.RightController,
+            Mathf.Clamp01(amplitude), Mathf.Max(1, Mathf.RoundToInt(duration * 1000f)), HapticFrequency);
+#else
         if (_device.isValid)
             _device.SendHapticImpulse(0, Mathf.Clamp01(amplitude), duration);
+#endif
     }
+
+    /// <summary>震动频率（Hz），PICO 的接口要这个参数。</summary>
+    public const int HapticFrequency = 150;
 
     /// <summary>上一次震动的时间（测试用）。</summary>
     public float LastHaptic { get; private set; } = -1f;
