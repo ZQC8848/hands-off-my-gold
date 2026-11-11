@@ -83,9 +83,11 @@ static class TrainLabSetup
         if (driverPrefab != null)
         {
             var driver = (GameObject)PrefabUtility.InstantiatePrefab(driverPrefab, scene);
-            driver.name = "Driver (soldier hat)";
+            driver.name = "Driver";
             driver.transform.SetParent(loco.transform.Find("Driver"), false);
             driver.transform.localScale = Vector3.one * MinionScale;
+            DriverHatBuilder.Build();
+            DriverHatBuilder.Dress(driver); // 海军蓝的身体、平静的表情、白色大檐帽
         }
 
         var wagon = new GameObject("MineWagon", typeof(MeshFilter), typeof(MeshRenderer));
