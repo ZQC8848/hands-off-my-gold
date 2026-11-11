@@ -6,7 +6,12 @@ using UnityEngine;
 ///    在几厘米的范围里慢慢飘，外面有一圈隔着任何东西都看得见的描边，方便找回来；
 ///    手伸到杖旁边再按握键，重新握住。开局时杖出现在手柄的位置，按握键拿起来；
 ///  - 从杖尖沿杖的方向直着瞄准。自动吸附（<see cref="aimAssist"/>）和指示线（<see cref="showAimLine"/>）默认都关着；
-///  - 握着杖扣扳机（越过阈值的那一下）发射一枚火球：复用原来 Projectile 法术的特效和伤害（落点有溅射），手柄震一下。
+///  - 握着杖按住扳机开始蓄力，松开时出手：
+///      · 按住期间手柄一直在震，越来越强；杖尖前面逐渐淡入一个这个元素的法阵（正对着杖指的方向），越转越快；
+///      · 没蓄满（<see cref="chargeTime"/> 秒）就松开：发射一枚弹体（复用 Projectile 法术的特效和伤害，落点有溅射）；
+///      · 蓄满的那一下法阵弹一下放大到 1.2 倍，之后一直保持；这时松开：放一道光束，持续 <see cref="beamDuration"/> 秒，
+///        跟着杖走可以扫射（伤害复用 Beam 法术的结算）。光束期间不能再蓄力。
+///      · 蓄力途中松开握键（杖脱手）：取消，什么都不发。
 /// 法术效果直接调用场景里 ProjectileBehaviour 物体上的效果组件，不经过原来的手势识别。
 /// </summary>
 public class Wand : MonoBehaviour
@@ -43,6 +48,32 @@ public class Wand : MonoBehaviour
     public float fireInterval = 0.28f;
     public float projectileSpeed = 9f, maxDistance = 12f;
 
+    [Header("蓄力")]
+    [Tooltip("按住扳机多久算蓄满（秒）。蓄满后松开放光束，之前松开发弹体。")]
+    public float chargeTime = 3f;
+    [Tooltip("光束持续多久（秒）。")]
+    public float beamDuration = 1.5f;
+    [Tooltip("光束最长多远（米）。素材的火焰宽度大约是长度的十分之一，太长了在房间里会很粗。")]
+    public float beamRange = 5f;
+    [Tooltip("光束特效（这个元素的 BeamVfx 预制体）和它的缩放。")]
+    public PixPlays.ElementalVFX.BaseVfx beamPrefab;
+    public float beamScale = 1f;
+    [Tooltip("震动强度：刚按下 → 蓄满。")]
+    public float hapticMin = 0.05f, hapticMax = 0.7f;
+
+    [Header("法阵")]
+    [Tooltip("法阵的 shader（CallMeMerlin/WandCircle）和几层贴图（从大到小叠在一起，相邻两层反着转）。")]
+    public Shader circleShader;
+    public Texture2D[] circleTextures;
+    [Tooltip("法阵的直径（米）、离杖尖多远（米）。")]
+    public float circleSize = 0.16f, circleAhead = 0.03f;
+    [Tooltip("按住多久后法阵开始出现、多久完全显现（秒）。")]
+    public float circleFadeStart = 0.3f, circleFadeEnd = 1.5f;
+    [Tooltip("法阵转速（度/秒）：刚出现 → 蓄满。")]
+    public float circleSpinMin = 30f, circleSpinMax = 420f;
+    [Tooltip("蓄满时法阵放大到多少倍。")]
+    public float circleFullScale = 1.2f;
+
     [Header("瞄准辅助")]
     [Tooltip("自动吸附到瞄准方向附近的小人。默认关。")]
     public bool aimAssist;
@@ -64,6 +95,15 @@ public class Wand : MonoBehaviour
     public Quaternion Rotation { get; private set; } = Quaternion.identity;
     /// <summary>杖已经出现在场景里（握着或悬着）。</summary>
     public bool Visible { get; private set; }
+    /// <summary>已经按住扳机蓄了多久（秒）；没在蓄力是 0。</summary>
+    public float Charge { get; private set; }
+    public bool Charged => Charge >= chargeTime;
+    /// <summary>光束正在放。</summary>
+    public bool Beaming => _beamLeft > 0f;
+    public int BeamsFired { get; private set; }
+    /// <summary>法阵现在的不透明度（0–1）和相对大小（测试用）。</summary>
+    public float CircleAlpha { get; private set; }
+    public float CircleScale { get; private set; } = 1f;
     /// <summary>杖现在握在手里。松开握键后是 false，杖悬在原地。</summary>
     public bool Held { get; private set; }
     /// <summary>杖悬着，而且这只手就在它旁边（按握键会握住它，所以这时不该去抓别的东西）。</summary>
@@ -77,6 +117,13 @@ public class Wand : MonoBehaviour
     float _floatTime;
     LineRenderer _line;
     ISpellEffect[] _effects;
+    BeamDamageEffect _beamDamage;
+    PixPlays.ElementalVFX.BaseVfx _beamVfx;
+    float _beamLeft, _fullTime, _hapticTimer;
+    Transform _circle;
+    Material[] _circleMats = new Material[0];
+    Transform[] _circleLayers = new Transform[0];
+    float[] _circleAngles = new float[0];
     bool _triggerDown;
     float _cooldown;
 
@@ -106,6 +153,7 @@ public class Wand : MonoBehaviour
             stick.transform.localScale = new Vector3(0.02f, 0.02f, tipDistance);
         }
         BuildOutline();
+        BuildCircle();
         if (!showAimLine)
             return;
         var shader = Shader.Find("Universal Render Pipeline/Unlit");
@@ -187,18 +235,64 @@ public class Wand : MonoBehaviour
             _line.enabled = aiming;
             _ring.gameObject.SetActive(aiming);
         }
-        if (!aiming)
-        {
-            _triggerDown = false;
-            return;
-        }
-        UpdateAim(Rotation * Vector3.forward);
-
+        if (aiming)
+            UpdateAim(Rotation * Vector3.forward);
         _cooldown -= Time.deltaTime;
-        bool down = s.triggerDown;
-        if (down && !_triggerDown && _cooldown <= 0f)
-            Fire();
+
+        // 光束：跟着杖走，到时间就停
+        if (_beamLeft > 0f)
+        {
+            _beamLeft -= Time.deltaTime;
+            if (!aiming || _beamLeft <= 0f)
+                EndBeam();
+            else
+            {
+                _beamVfx?.UpdateLivePositions(Tip, BeamEnd);
+                _beamDamage?.OnSpellUpdate(new SpellPayload { Element = element, Source = Tip, Target = BeamEnd });
+                Pulse(hapticMax * 0.7f);
+            }
+        }
+
+        // 蓄力：按住扳机累计时间，松开时出手
+        bool down = aiming && s.triggerDown && _beamLeft <= 0f;
+        if (down)
+        {
+            bool wasCharged = Charged;
+            Charge += Time.deltaTime;
+            if (Charged && !wasCharged)
+            {
+                _fullTime = 0f;
+                Hand.Haptic(1f, 0.12f);             // 蓄满的那一下
+            }
+            Pulse(Mathf.Lerp(hapticMin, hapticMax, Mathf.Clamp01(Charge / chargeTime)));
+        }
+        else
+        {
+            if (_triggerDown && aiming)
+            {
+                // 松开扳机：蓄满放光束，没蓄满发弹体
+                if (Charged)
+                    StartBeam();
+                else if (_cooldown <= 0f)
+                    Fire();
+            }
+            Charge = 0f;                            // 杖脱手或手柄丢了：取消
+        }
         _triggerDown = down;
+        UpdateCircle();
+    }
+
+    /// <summary>光束的终点：沿瞄准方向，最远 <see cref="beamRange"/>。</summary>
+    Vector3 BeamEnd => Tip + Vector3.ClampMagnitude(AimPoint - Tip, beamRange);
+
+    /// <summary>蓄力和光束期间的持续震动：每隔一小段补一下，强度随时变。</summary>
+    void Pulse(float amplitude)
+    {
+        _hapticTimer -= Time.deltaTime;
+        if (_hapticTimer > 0f)
+            return;
+        _hapticTimer = 0.04f;
+        Hand.Haptic(amplitude, 0.06f);
     }
 
     UnityEngine.XR.Hands.Handedness Handedness =>
@@ -210,6 +304,130 @@ public class Wand : MonoBehaviour
         Rotation = rot;
         _visual.SetPositionAndRotation(grip, rot);
         Tip = grip + rot * Vector3.forward * tipDistance;
+    }
+
+    // ---------------------------------------------------------------- 法阵
+
+    /// <summary>这个元素的法阵颜色。</summary>
+    Color CircleColor => element switch
+    {
+        MagicElement.Fire => new Color(1f, 0.32f, 0.08f),
+        MagicElement.Wind => new Color(0.7f, 1f, 0.85f),
+        MagicElement.Water => new Color(0.25f, 0.6f, 1f),
+        MagicElement.Earth => new Color(0.85f, 0.6f, 0.25f),
+        _ => Color.white,
+    };
+
+    /// <summary>法阵：几张贴图叠在一起的发光片，挂在杖尖前面，面朝杖指的方向。</summary>
+    void BuildCircle()
+    {
+        var shader = circleShader != null ? circleShader : Shader.Find("CallMeMerlin/WandCircle");
+        if (shader == null || circleTextures == null || circleTextures.Length == 0)
+            return;
+        _circle = new GameObject("ChargeCircle").transform;
+        _circle.SetParent(_visual, false);
+        _circle.localPosition = new Vector3(0f, 0f, tipDistance + circleAhead);
+        int n = circleTextures.Length;
+        _circleMats = new Material[n];
+        _circleLayers = new Transform[n];
+        _circleAngles = new float[n];
+        for (int i = 0; i < n; i++)
+        {
+            var quad = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            Destroy(quad.GetComponent<Collider>());
+            quad.name = "Layer" + i;
+            _circleLayers[i] = quad.transform;
+            quad.transform.SetParent(_circle, false);
+            // 一层比一层小，稍微错开一点免得叠在同一个平面上闪
+            quad.transform.localScale = Vector3.one * circleSize * (1f - 0.22f * i);
+            quad.transform.localPosition = new Vector3(0f, 0f, 0.002f * i);
+            _circleMats[i] = new Material(shader) { mainTexture = circleTextures[i] };
+            var r = quad.GetComponent<MeshRenderer>();
+            r.sharedMaterial = _circleMats[i];
+            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            r.receiveShadows = false;
+        }
+        _circle.gameObject.SetActive(false);
+    }
+
+    void UpdateCircle()
+    {
+        // 目标不透明度：蓄力时按时间淡入；放光束时保持；其他时候淡出
+        float target = Beaming ? 1f : Charge > 0f ? Mathf.InverseLerp(circleFadeStart, circleFadeEnd, Charge) : 0f;
+        target = target * target * (3f - 2f * target);
+        // 淡入跟着蓄力时间走；淡出快一点
+        CircleAlpha = target >= CircleAlpha ? target : Mathf.MoveTowards(CircleAlpha, target, Time.deltaTime * 5f);
+        // 蓄满的那一下弹一下：冲过 1.2 倍再回来
+        bool full = Charged || Beaming;
+        if (full)
+            _fullTime += Time.deltaTime;
+        float scale = 1f;
+        if (full)
+        {
+            float u = Mathf.Clamp01(_fullTime / 0.3f), c1 = 2.6f, c3 = c1 + 1f;
+            float back = 1f + c3 * Mathf.Pow(u - 1f, 3f) + c1 * Mathf.Pow(u - 1f, 2f);   // easeOutBack：先冲过头再回落
+            scale = 1f + (circleFullScale - 1f) * back;
+        }
+        CircleScale = scale;
+        if (_circle == null)
+            return;
+        bool show = CircleAlpha > 0.003f && Visible;
+        if (_circle.gameObject.activeSelf != show)
+            _circle.gameObject.SetActive(show);
+        if (!show)
+            return;
+        _circle.localScale = Vector3.one * scale;
+        float k = Beaming ? 1f : Mathf.Clamp01(Charge / chargeTime);
+        float spin = Mathf.Lerp(circleSpinMin, circleSpinMax, k * k);
+        Color c = CircleColor;
+        for (int i = 0; i < _circleLayers.Length; i++)
+        {
+            // 相邻两层反着转，里层快一些
+            _circleAngles[i] += spin * (1f + 0.35f * i) * (i % 2 == 0 ? 1f : -1f) * Time.deltaTime;
+            _circleLayers[i].localRotation = Quaternion.Euler(0f, 0f, _circleAngles[i]);
+            _circleMats[i].SetColor("_Color", new Color(c.r, c.g, c.b, CircleAlpha * (full ? 1.3f : 0.8f)));
+        }
+    }
+
+    // ---------------------------------------------------------------- 光束
+
+    void StartBeam()
+    {
+        BeamsFired++;
+        _beamLeft = beamDuration;
+        _cooldown = fireInterval;
+        if (_beamDamage == null)
+        {
+            var source = FindFirstObjectByType<BeamBehaviour>(FindObjectsInactive.Include);
+            _beamDamage = source != null ? source.GetComponent<BeamDamageEffect>() : null;
+            if (_beamDamage == null)
+                Debug.LogWarning("[Wand] 场景里没有 BeamBehaviour，光束没有伤害");
+        }
+        _beamDamage?.OnSpellActivate(new SpellPayload { Element = element, Source = Tip, Target = BeamEnd });
+        if (beamPrefab != null)
+        {
+            _beamVfx = Instantiate(beamPrefab);
+            _beamVfx.transform.localScale = Vector3.one * beamScale;
+            // 特效自己的时长留一点余量，由我们到时间主动停
+            _beamVfx.Play(new PixPlays.ElementalVFX.VfxData(Tip, BeamEnd, beamDuration + 0.5f, 0.1f));
+        }
+        Hand.Haptic(1f, 0.15f);
+    }
+
+    void EndBeam()
+    {
+        _beamLeft = 0f;
+        _beamDamage?.OnSpellDeactivate();
+        if (_beamVfx != null)
+            _beamVfx.Stop();
+        _beamVfx = null;
+    }
+
+    void OnDisable()
+    {
+        if (_beamLeft > 0f)
+            EndBeam();
+        Charge = 0f;
     }
 
     /// <summary>杖身中点离握点多远（沿杖的方向）。</summary>

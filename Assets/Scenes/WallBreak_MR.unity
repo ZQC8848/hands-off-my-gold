@@ -12235,6 +12235,25 @@ MonoBehaviour:
   fireInterval: 0.28
   projectileSpeed: 9
   maxDistance: 12
+  chargeTime: 3
+  beamDuration: 1.5
+  beamRange: 5
+  beamPrefab: {fileID: 7563998373286640688, guid: 210e057d2af814097bf8399f9b12c05d, type: 3}
+  beamScale: 1
+  hapticMin: 0.05
+  hapticMax: 0.7
+  circleShader: {fileID: 4800000, guid: 80bb2428e6a364f8f922d437f8f6359b, type: 3}
+  circleTextures:
+  - {fileID: 2800000, guid: 8608b1f8dd1f2cd4080feccf1e8a905e, type: 3}
+  - {fileID: 2800000, guid: add11dd29f8829e4fb55d705d38d6600, type: 3}
+  - {fileID: 2800000, guid: eb4a43c41d97e954683c677258465f38, type: 3}
+  circleSize: 0.16
+  circleAhead: 0.03
+  circleFadeStart: 0.3
+  circleFadeEnd: 1.5
+  circleSpinMin: 30
+  circleSpinMax: 420
+  circleFullScale: 1.2
   aimAssist: 0
   showAimLine: 0
   assistAngle: 7
