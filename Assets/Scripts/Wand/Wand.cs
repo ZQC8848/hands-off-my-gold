@@ -15,7 +15,7 @@ public class Wand : MonoBehaviour
 
     [Header("握持")]
     [Tooltip("杖相对手柄的位置和朝向：让杖看起来握在手里、指向手柄指的方向。")]
-    public Vector3 gripOffset = new Vector3(0f, -0.02f, 0.02f);
+    public Vector3 gripOffset = new Vector3(0.006f, -0.030f, -0.038f);   // 握着手柄时拳心的位置，见 ControllerHandVisual.PalmOffset
     public Vector3 gripEuler = new Vector3(-10f, 0f, 0f);
     [Tooltip("杖尖离握的位置多远（米）。模型总长 0.41，握在离底部 0.075 的地方。")]
     public float tipDistance = 0.335f;

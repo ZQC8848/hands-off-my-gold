@@ -74,76 +74,13 @@ public static class WandSetup
         root.AddComponent<MinionGrabber>().hand = freeHand;   // 空手：抓、扔、打
         root.AddComponent<CoinGrabber>().hand = freeHand;     // 空手：拿金币
 
-        // 手部模型：手柄驱动，拿杖的手是固定的握杖姿势
+        // 手部模型：PICO SDK 自带的握着手柄的手。握杖时手不动、手柄模型藏起来，杖摆在拳心里
+        wand.gripOffset = ControllerHandVisual.PalmOffset(wandInLeftHand);
         foreach (var c in root.GetComponents<ControllerHandVisual>()) Object.DestroyImmediate(c);
         var wandVisual = root.AddComponent<ControllerHandVisual>();
         wandVisual.leftHand = wandInLeftHand;
-        wandVisual.handModel = HandModel(wandInLeftHand);
         wandVisual.wand = wand;
-        ComputeWandGrip(wandInLeftHand, wandVisual.wandFlex, out wandVisual.wandHandPosition, out wandVisual.wandHandRotation);
-        var freeVisual = root.AddComponent<ControllerHandVisual>();
-        freeVisual.leftHand = !wandInLeftHand;
-        freeVisual.handModel = HandModel(!wandInLeftHand);
-        // 空手相对手柄的摆法：沿用示例预制体里给 Touch 手柄调的偏移（PICO 手柄上要在真机上再调）
-        var offset = AssetDatabase.LoadAssetAtPath<GameObject>(HandPrefab(!wandInLeftHand)).transform.Find("Offset");
-        freeVisual.freeHandPosition = offset.localPosition;
-        freeVisual.freeHandEuler = offset.localEulerAngles;
-    }
-
-    const string HandDir = "Assets/Photon/FusionAddons/XRShared/Runtime/SimpleHands/ThirdParty/OculusSampleFrameworkHands";
-    static string HandPrefab(bool left) => $"{HandDir}/Prefabs/OSF{(left ? "Left" : "Right")}Hand.prefab";
-    static GameObject HandModel(bool left) =>
-        AssetDatabase.LoadAssetAtPath<GameObject>(HandPrefab(left)).transform.Find($"Offset/{(left ? "l" : "r")}_hand_skeletal_lowres").gameObject;
-
-    /// <summary>让杖从握点往后退多少（米）：杖握在手心里，握点大致在食指和中指之间。</summary>
-    const float GripAlongRod = 0.0f;
-
-    /// <summary>
-    /// 算出握杖时手的模型相对法杖握点的位姿。做法：把手摆成握拳的姿势（flex 对应的动画），
-    /// 用骨骼找出"手心里那根杆子"的位置和方向——四指的第二指节围成的空心，从小指一侧指向食指一侧——
-    /// 让它和杖重合；再绕杖转到手腕在杖的后下方（手柄握在手里时前臂的方向）。
-    /// </summary>
-    public static void ComputeWandGrip(bool left, float flex, out Vector3 position, out Quaternion rotation)
-    {
-        string side = left ? "l" : "r";
-        var go = Object.Instantiate(HandModel(left));
-        go.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
-        try
-        {
-            string clipName = flex >= 0.92f ? "fist" : flex >= 0.67f ? "relax_3qtr_fist" : "relax_mid_fist";
-            string clipPath = $"{HandDir}/CustomHands/Animations/{side}_hand_{clipName}_anim.fbx";
-            AnimationClip clip = null;
-            foreach (var o in AssetDatabase.LoadAllAssetsAtPath(clipPath))
-                if (o is AnimationClip c && !c.name.StartsWith("__"))
-                    clip = c;
-            if (clip == null)
-                Debug.LogWarning("[WandSetup] 找不到握拳动画 " + clipPath);
-            else
-                clip.SampleAnimation(go, 0f);
-            Transform Bone(string n)
-            {
-                foreach (var t in go.GetComponentsInChildren<Transform>(true))
-                    if (t.name == $"hands:b_{side}_{n}")
-                        return t;
-                throw new System.Exception("no bone " + n);
-            }
-            // 握拳后手心的空心：每根手指的掌指关节(1)和第二指节末端(3)的中点
-            Vector3 Hollow(string finger) => (Bone(finger + "1").position + Bone(finger + "3").position) * 0.5f;
-            Vector3 index = Hollow("index"), pinky = Hollow("pinky");
-            Vector3 center = (index + Hollow("middle") + Hollow("ring") + pinky) * 0.25f;
-            Vector3 axis = (index - pinky).normalized;
-            Vector3 wrist = Bone("hand").position;
-            // 手的坐标系：z = 杆的方向，y = 手腕的反方向（去掉沿杆的分量）
-            Vector3 toWrist = Vector3.ProjectOnPlane(wrist - center, axis).normalized;
-            Quaternion handFrame = Quaternion.LookRotation(axis, -toWrist);
-            // 杖的坐标系里：杆沿 +Z，手腕在正下方 → 模型的旋转 = handFrame 的逆
-            rotation = Quaternion.Inverse(handFrame);
-            position = rotation * -center + Vector3.forward * GripAlongRod;
-        }
-        finally
-        {
-            Object.DestroyImmediate(go);
-        }
+        root.AddComponent<ControllerHandVisual>().leftHand = !wandInLeftHand;
     }
 
     const string MRScene = "Assets/Scenes/WallBreak_MR.unity";
