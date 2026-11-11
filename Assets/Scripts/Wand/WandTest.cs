@@ -9,7 +9,7 @@ using UnityEngine;
 /// </summary>
 public class WandTest : MonoBehaviour
 {
-    public float aimErrorDegrees = 4f;
+    public float aimErrorDegrees = 0f;
     Wand _wand;
     MinionGrabber _melee;
     Minion _target;
@@ -67,11 +67,11 @@ public class WandTest : MonoBehaviour
             return;
         _t += Time.deltaTime;
         var hand = ControllerHand.Get(_wand.leftHand);
-        var s = new ControllerHand.State { tracked = true, position = _hand };
+        var s = new ControllerHand.State { tracked = true, position = _hand, grip = 1f };   // 一直按着握键：握着杖
         Quaternion grip = Quaternion.Euler(_wand.gripEuler);
         if (_scenario == "fire")
         {
-            // 让杖指向小人，再偏开几度（吸附应该把它拉回去）
+            // 让杖指向小人（吸附默认关着，偏开的角度不会被拉回去）
             Vector3 to = _target.BodyCenter - _hand;
             Quaternion want = Quaternion.LookRotation(to) * Quaternion.Euler(0f, aimErrorDegrees, 0f);
             s.rotation = want * Quaternion.Inverse(grip);

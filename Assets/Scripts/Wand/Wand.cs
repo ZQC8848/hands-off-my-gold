@@ -1,10 +1,11 @@
 using UnityEngine;
 
 /// <summary>
-/// 法杖：握在一只手柄上，扳机发射。现在只有火杖（点射火球），之后加蓄力和水、风、土三根。
-///  - 杖跟着手柄走；从杖尖沿杖的方向瞄准，瞄准方向附近有小人时轻微吸附到它身上；
-///  - 一条淡淡的指示线从杖尖连到落点，落点有一个光圈；
-///  - 扣扳机（越过阈值的那一下）发射一枚火球：复用原来 Projectile 法术的特效和伤害（落点有溅射），手柄震一下。
+/// 法杖：按住握键握在一只手柄上，扳机发射。现在只有火杖（点射火球），之后加蓄力和水、风、土三根。
+///  - 按着握键时杖握在手里、跟着手柄走；松开握键杖就留在原地，悬在空中不动（不受重力）；
+///    手伸到杖旁边再按握键，重新握住。开局时杖出现在手柄的位置，按握键拿起来；
+///  - 从杖尖沿杖的方向直着瞄准。自动吸附（<see cref="aimAssist"/>）和指示线（<see cref="showAimLine"/>）默认都关着；
+///  - 握着杖扣扳机（越过阈值的那一下）发射一枚火球：复用原来 Projectile 法术的特效和伤害（落点有溅射），手柄震一下。
 /// 法术效果直接调用场景里 ProjectileBehaviour 物体上的效果组件，不经过原来的手势识别。
 /// </summary>
 public class Wand : MonoBehaviour
@@ -22,6 +23,8 @@ public class Wand : MonoBehaviour
     public float gripHeight = 0.075f;
     [Tooltip("法杖的模型（留空就用一个临时的细长方块）。")]
     public GameObject model;
+    [Tooltip("手离杖身多近、按握键才能握住悬在空中的杖（米）。")]
+    public float grabRadius = 0.12f;
 
     [Header("发射")]
     [Tooltip("两发之间的最短间隔（秒）。")]
@@ -29,7 +32,11 @@ public class Wand : MonoBehaviour
     public float projectileSpeed = 9f, maxDistance = 12f;
 
     [Header("瞄准辅助")]
-    [Tooltip("瞄准方向这么多度以内的小人会被吸附（取最近瞄准线的一个）。")]
+    [Tooltip("自动吸附到瞄准方向附近的小人。默认关。")]
+    public bool aimAssist;
+    [Tooltip("显示从杖尖到落点的指示线和落点光圈。默认关。")]
+    public bool showAimLine;
+    [Tooltip("瞄准方向这么多度以内的小人会被吸附（取最近瞄准线的一个）。只在 aimAssist 开着时有用。")]
     public float assistAngle = 7f;
     public Color lineColor = new Color(1f, 0.55f, 0.2f, 0.35f);
 
@@ -43,8 +50,12 @@ public class Wand : MonoBehaviour
     public Vector3 Grip { get; private set; }
     /// <summary>杖的朝向（+Z 指向杖尖）。</summary>
     public Quaternion Rotation { get; private set; } = Quaternion.identity;
-    /// <summary>这一帧手柄在追踪、杖显示着。</summary>
+    /// <summary>杖已经出现在场景里（握着或悬着）。</summary>
     public bool Visible { get; private set; }
+    /// <summary>杖现在握在手里。松开握键后是 false，杖悬在原地。</summary>
+    public bool Held { get; private set; }
+    /// <summary>杖悬着，而且这只手就在它旁边（按握键会握住它，所以这时不该去抓别的东西）。</summary>
+    public bool HandNear { get; private set; }
 
     Transform _visual, _ring;
     LineRenderer _line;
@@ -77,6 +88,8 @@ public class Wand : MonoBehaviour
             stick.transform.localPosition = new Vector3(0f, 0f, tipDistance * 0.5f);
             stick.transform.localScale = new Vector3(0.02f, 0.02f, tipDistance);
         }
+        if (!showAimLine)
+            return;
         var shader = Shader.Find("Universal Render Pipeline/Unlit");
         var mat = new Material(shader != null ? shader : Shader.Find("Sprites/Default")) { color = lineColor };
         if (mat.HasProperty("_Surface"))
@@ -110,23 +123,46 @@ public class Wand : MonoBehaviour
     void Update()
     {
         var s = Hand.Read();
-        bool show = s.tracked || Hand.Override.HasValue;
-        Visible = show;
-        _visual.gameObject.SetActive(show);
-        _line.enabled = show;
-        _ring.gameObject.SetActive(show);
-        if (!show)
+        bool tracked = s.tracked || Hand.Override.HasValue;
+        if (tracked)
+        {
+            Quaternion handRot = s.rotation * Quaternion.Euler(gripEuler);
+            Vector3 handGrip = s.position + s.rotation * gripOffset;
+            if (!Visible)
+            {
+                // 第一次看到手柄：杖出现在手的位置，悬着，等玩家按握键拿
+                Visible = true;
+                Place(handGrip, handRot);
+            }
+            // 悬着时：手在杖身旁边、而且没抓着别的东西，按握键就握住
+            bool near = !Held && DistanceToShaft(handGrip) <= grabRadius && !MinionGrabber.IsHolding(Handedness);
+            HandNear = near;
+            if (Held && !s.gripDown)
+                Held = false;                       // 松开握键：杖留在原地
+            else if (near && s.gripDown)
+            {
+                Held = true;
+                HandNear = false;
+                Hand.Haptic(0.4f, 0.04f);
+            }
+            if (Held)
+                Place(handGrip, handRot);
+        }
+        else
+            HandNear = false;                       // 手柄丢了：杖停在原地，握着的状态不变，追踪回来接着跟手
+        _visual.gameObject.SetActive(Visible);
+        bool aiming = Visible && Held && tracked;
+        if (_line != null)
+        {
+            _line.enabled = aiming;
+            _ring.gameObject.SetActive(aiming);
+        }
+        if (!aiming)
         {
             _triggerDown = false;
             return;
         }
-        Quaternion rot = s.rotation * Quaternion.Euler(gripEuler);
-        Vector3 grip = s.position + s.rotation * gripOffset;
-        Grip = grip;
-        Rotation = rot;
-        _visual.SetPositionAndRotation(grip, rot);
-        Tip = grip + rot * Vector3.forward * tipDistance;
-        UpdateAim(rot * Vector3.forward);
+        UpdateAim(Rotation * Vector3.forward);
 
         _cooldown -= Time.deltaTime;
         bool down = s.triggerDown;
@@ -135,12 +171,31 @@ public class Wand : MonoBehaviour
         _triggerDown = down;
     }
 
-    /// <summary>沿杖的方向瞄准；附近有小人就吸附到它身上。然后找落点。</summary>
+    UnityEngine.XR.Hands.Handedness Handedness =>
+        leftHand ? UnityEngine.XR.Hands.Handedness.Left : UnityEngine.XR.Hands.Handedness.Right;
+
+    void Place(Vector3 grip, Quaternion rot)
+    {
+        Grip = grip;
+        Rotation = rot;
+        _visual.SetPositionAndRotation(grip, rot);
+        Tip = grip + rot * Vector3.forward * tipDistance;
+    }
+
+    /// <summary>一个点到杖身（底部到杖尖）的距离。</summary>
+    float DistanceToShaft(Vector3 p)
+    {
+        Vector3 a = Grip - Rotation * Vector3.forward * gripHeight, ab = Tip - a;
+        float t = Mathf.Clamp01(Vector3.Dot(p - a, ab) / Mathf.Max(ab.sqrMagnitude, 1e-9f));
+        return Vector3.Distance(p, a + ab * t);
+    }
+
+    /// <summary>沿杖的方向瞄准（开了吸附时，附近有小人就吸附到它身上），然后找落点。</summary>
     void UpdateAim(Vector3 forward)
     {
         Vector3 dir = forward;
         var director = MinionDirector.Instance;
-        if (director != null && assistAngle > 0f)
+        if (aimAssist && director != null && assistAngle > 0f)
         {
             float best = assistAngle;
             foreach (var m in director.Active)
@@ -162,6 +217,8 @@ public class Wand : MonoBehaviour
         AimPoint = Physics.Raycast(Tip, dir, out RaycastHit hit, maxDistance, SpellLayers.ProjectileAimMask)
             ? hit.point
             : Tip + dir * maxDistance;
+        if (_line == null)
+            return;
         _line.SetPosition(0, Tip);
         _line.SetPosition(1, AimPoint);
         _ring.position = AimPoint + Vector3.up * 0.003f;

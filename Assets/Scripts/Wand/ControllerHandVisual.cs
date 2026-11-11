@@ -2,7 +2,7 @@ using UnityEngine;
 
 /// <summary>
 /// 手柄驱动的手部模型（不读手部追踪）。每只手一个组件：
-///  - 拿法杖的手（<see cref="wand"/> 不为空）：手固定成握杖的姿势，挂在杖上跟着杖走；
+///  - 拿法杖的手（<see cref="wand"/> 不为空）：握着杖时手固定成握杖的姿势，挂在杖上跟着杖走；松开杖后和空手一样；
 ///  - 空着的手：跟着手柄走，握键按得越深手握得越紧（Flex），扳机控制拇指食指捏合（Pinch）。
 /// 模型和动画用 Photon 示例里带的那套手（OculusSampleFrameworkHands），动画控制器的参数是 Flex / Pinch。
 /// </summary>
@@ -58,12 +58,12 @@ public class ControllerHandVisual : MonoBehaviour
         if (_model == null)
             return;
         var s = ControllerHand.Get(leftHand).Read();
-        bool show = s.tracked && (wand == null || wand.Visible);
+        bool show = s.tracked;
         if (_model.gameObject.activeSelf != show)
             _model.gameObject.SetActive(show);
         if (!show)
             return;
-        if (wand != null)
+        if (wand != null && wand.Held)
         {
             // 杖这一帧已经更新过位置（Wand 在 Update 里），手贴着握点
             Quaternion rot = wand.Rotation;

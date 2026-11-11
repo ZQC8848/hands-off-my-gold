@@ -8,7 +8,8 @@ using UnityEngine.XR.Hands;
 ///  - 放：松开握键时手很慢，小人被轻轻放下，没事；
 ///  - 扔 / 砸：松开时手很快，小人按手的速度飞出去，落地时按落地速度受伤（往下砸最疼）；
 ///  - 打：手挥得够快、碰到小人，小人就被打飞。
-/// 拿法杖的那只手（<see cref="wand"/> 不为空）不抓东西，只能用杖身敲：判定点在杖身上，伤害和击飞都比空手低。
+/// 拿法杖的那只手（<see cref="wand"/> 不为空）握着杖时不抓东西，只能用杖身敲：判定点在杖身上，伤害和击飞都比空手低。
+/// 松开杖（杖悬在空中）以后它就是一只空手，可以抓可以打；但手在杖旁边时握键是用来拿杖的，不抓小人。
 /// 同一只手正在拿金币或对着金币时（<see cref="CoinGrabber"/>）不抓小人，但仍然可以打。
 /// 抓到、打中、扔出去时手柄都会震一下。
 /// </summary>
@@ -110,9 +111,9 @@ public class MinionGrabber : MonoBehaviour
     {
         float now = Time.time;
         // 空手：判定点在手上。拿杖：判定点在杖身上（杖是上一帧的位置，差一帧没关系）
-        bool armed = wand != null;
+        bool armed = wand != null && wand.Held;
         HandSample s = sample;
-        s.palm = armed && wand.Visible
+        s.palm = armed
             ? Vector3.Lerp(wand.Grip, wand.Tip, wandStrikePoint)
             : sample.position + sample.rotation * grabOffset;
         _history.Enqueue((s.palm, now));
@@ -207,7 +208,7 @@ public class MinionGrabber : MonoBehaviour
                     Controller.Haptic(Mathf.Clamp01(speed / 4f), 0.08f);
             }
             // 抓：这一帧刚按下握键，而且这只手没在拿金币，也没拿法杖
-            else if (!armed && !CoinGrabber.IsHandBusy(hand))
+            else if (!armed && !(wand != null && wand.HandNear) && !CoinGrabber.IsHandBusy(hand))
             {
                 bool gripStart = _gripping && !wasGripping;
                 IHandGrabbable best = null;
