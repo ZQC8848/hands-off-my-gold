@@ -24,7 +24,10 @@ Material:
     serializedVersion: 3
     m_TexEnvs: []
     m_Ints: []
-    m_Floats: []
+    m_Floats:
+    - _DoorStencilComp: 6
+    - _DoorStencilReadMask: 255
+    - _DoorStencilRef: 3
     m_Colors:
     - _BaseColor: {r: 0.31999996, g: 0.27999997, b: 0.24999997, a: 1}
   m_BuildTextureStacks: []

@@ -104,7 +104,7 @@ public static class ShopSetup
     }
 
     const string RendererPath = "Assets/GraphicSettings/ForwardRenderer.asset";
-    const int DoorLayer = 24, InsideLayer = 25;
+    const int DoorLayer = 24, InsideLayer = 25, DayLayer = 26;
 
     /// <summary>
     /// 夜市要用的两个层和四个渲染通道（见 NightMarket 和 ShopPortal 的说明）：
@@ -118,23 +118,16 @@ public static class ShopSetup
         EnsureLayer(DoorLayer, "ShopDoor");
         EnsureLayer(InsideLayer, "ShopInside");
         var data = AssetDatabase.LoadAssetAtPath<UniversalRendererData>(RendererPath);
-        int door = 1 << DoorLayer, inside = 1 << InsideLayer;
-        data.opaqueLayerMask &= ~(door | inside);
-        data.transparentLayerMask &= ~(door | inside);
+        EnsureLayer(DayLayer, "ShopDay");
+        int door = 1 << DoorLayer, inside = 1 << InsideLayer, day = 1 << DayLayer;
+        data.opaqueLayerMask &= ~(door | inside | day);
+        data.transparentLayerMask &= ~(door | inside | day);
         // 门洞里的不透明物体（小镇和夜市）由 NightDoorFeature 按夜晚的灯光画，原来的 ShopDoorOpaque 关掉
         var oldDoor = data.rendererFeatures.OfType<RenderObjects>().FirstOrDefault(f => f.name == "ShopDoorOpaque");
         if (oldDoor != null) { oldDoor.SetActive(false); EditorUtility.SetDirty(oldDoor); }
-        var night = data.rendererFeatures.OfType<NightDoorFeature>().FirstOrDefault();
-        if (night == null)
-        {
-            night = ScriptableObject.CreateInstance<NightDoorFeature>();
-            night.name = "NightDoor";
-            Register(data, night);
-        }
-        night.layers = door;
-        night.stencilReference = 3;
-        night.SetActive(true);
-        EditorUtility.SetDirty(night);
+        // 门洞里"另一个时间"的小镇：在房间里看门洞是夜晚（模板 3），在夜市里看门洞、再透过房间的墙洞是白天（模板 5）
+        TimeFeature(data, "NightDoor", NightDoorFeature.Slot.NightThroughDoor, door, 3);
+        TimeFeature(data, "DayDoor", NightDoorFeature.Slot.DayThroughDoor, day, 5);
         AddFeature(data, "ShopDoorTransparent", RenderPassEvent.AfterRenderingTransparents, RenderQueueType.Transparent, door, 3, CompareFunction.Equal);
         AddFeature(data, "ShopInsideOpaque", RenderPassEvent.AfterRenderingOpaques, RenderQueueType.Opaque, inside, 1, CompareFunction.Equal);
         AddFeature(data, "ShopInsideTransparent", RenderPassEvent.AfterRenderingTransparents, RenderQueueType.Transparent, inside, 1, CompareFunction.Equal);
@@ -158,6 +151,22 @@ public static class ShopSetup
             throw new System.Exception($"Layer {index} is already '{element.stringValue}'");
         element.stringValue = name;
         tagManager.ApplyModifiedProperties();
+    }
+
+    static void TimeFeature(UniversalRendererData data, string name, NightDoorFeature.Slot slot, int layers, int stencil)
+    {
+        var feature = data.rendererFeatures.OfType<NightDoorFeature>().FirstOrDefault(f => f.name == name);
+        if (feature == null)
+        {
+            feature = ScriptableObject.CreateInstance<NightDoorFeature>();
+            feature.name = name;
+            Register(data, feature);
+        }
+        feature.slot = slot;
+        feature.layers = layers;
+        feature.stencilReference = stencil;
+        feature.SetActive(true);
+        EditorUtility.SetDirty(feature);
     }
 
     /// <summary>和渲染器 Inspector 一样把渲染通道注册成渲染器的子资源。</summary>

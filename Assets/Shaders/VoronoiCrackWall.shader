@@ -33,6 +33,12 @@ Shader "CallMeMerlin/VoronoiCrackWall"
         [Toggle] _Overlay ("Overlay On Passthrough", Float) = 0
         [HDR] _ShockColor ("Shockwave Color", Color) = (1, 0.93, 0.78, 1)
         _ShockWidth ("Shockwave Width (m)", Range(0.01, 0.3)) = 0.07
+        // 商店传送门的门洞规则（BreakableWall.SetMarketView 设）：
+        //   玩家在房间里：门洞里（模板值 3）不画墙 —— Ref 3，Comp NotEqual(6)，ReadMask 255；
+        //   玩家在夜市里：墙只在门洞里画（模板第 2 位，值 4 或 5）—— Ref 4，Comp Equal(3)，ReadMask 4。
+        [HideInInspector] _DoorStencilRef ("Door Stencil Ref", Int) = 3
+        [HideInInspector] _DoorStencilComp ("Door Stencil Comp", Int) = 6
+        [HideInInspector] _DoorStencilReadMask ("Door Stencil Read Mask", Int) = 255
     }
 
     SubShader
@@ -43,11 +49,12 @@ Shader "CallMeMerlin/VoronoiCrackWall"
         {
             Name "ForwardLit"
             Tags { "LightMode" = "UniversalForward" }
-            // 商店传送门的门洞里（模板值 3）不画墙：从门洞里看到的是夜市，不是门后面的墙（见 ShopPortal）
+            // 商店传送门的门洞规则，见 Properties 里的说明
             Stencil
             {
-                Ref 3
-                Comp NotEqual
+                Ref [_DoorStencilRef]
+                ReadMask [_DoorStencilReadMask]
+                Comp [_DoorStencilComp]
             }
             // One Zero in both modes: the overlay must replace whatever is behind with its own
             // (mostly transparent) value so the real wall shows through.
@@ -282,11 +289,12 @@ Shader "CallMeMerlin/VoronoiCrackWall"
         {
             Name "DepthOnly"
             Tags { "LightMode" = "DepthOnly" }
-            // 商店传送门的门洞里（模板值 3）不画墙：从门洞里看到的是夜市，不是门后面的墙（见 ShopPortal）
+            // 商店传送门的门洞规则，见 Properties 里的说明
             Stencil
             {
-                Ref 3
-                Comp NotEqual
+                Ref [_DoorStencilRef]
+                ReadMask [_DoorStencilReadMask]
+                Comp [_DoorStencilComp]
             }
             ZWrite On
             ColorMask R

@@ -6,6 +6,10 @@ Shader "CallMeMerlin/StencilHoleMask"
     Properties
     {
         _StencilRef ("Stencil Ref", Int) = 1
+        // 平时无条件写（Comp Always = 8）。玩家在夜市里时，墙洞的遮罩只在传送门的门洞里写：
+        // Ref 5，Comp Equal(3)，ReadMask 4 —— 模板第 2 位是 1 的地方（门洞写的是 4）改成 5。见 BreakableWall.SetMarketView。
+        _StencilComp ("Stencil Comp", Int) = 8
+        _StencilReadMask ("Stencil Read Mask", Int) = 255
     }
     SubShader
     {
@@ -20,7 +24,8 @@ Shader "CallMeMerlin/StencilHoleMask"
             Stencil
             {
                 Ref [_StencilRef]
-                Comp Always
+                ReadMask [_StencilReadMask]
+                Comp [_StencilComp]
                 Pass Replace
             }
 

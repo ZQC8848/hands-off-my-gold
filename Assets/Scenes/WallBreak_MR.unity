@@ -20333,6 +20333,9 @@ MonoBehaviour:
   glowMaterial: {fileID: 2100000, guid: 59e2d0b50e4bd4c0584a3f86166a7acc, type: 2}
   width: 0.95
   height: 2.05
+  fallbackDistance: 0.1
+  cornerFraction: 0.85
+  rearmDistance: 0.5
   hysteresis: 0.12
   skipSeconds: 30
 --- !u!114 &980404201

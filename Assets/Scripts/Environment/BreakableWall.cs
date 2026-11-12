@@ -129,6 +129,10 @@ public class BreakableWall : MonoBehaviour, ISpellDamageable
     Material _attachedMaterial;
     Material _detachedMaterial;
     Material _insideMaterial;
+    Material _insideAttached;   // 墙上碎块侧面的材质（这面墙自己的一份，门洞规则要按墙改）
+    Material _holeMask;         // 洞口遮罩的材质（同上）
+    bool _marketView;
+    readonly List<Collider> _marketDisabled = new List<Collider>();
     Mesh _intactMesh;
     bool _intactDirty;
     readonly List<Collider> _detachedColliders = new List<Collider>();
@@ -216,6 +220,10 @@ public class BreakableWall : MonoBehaviour, ISpellDamageable
         _uniformTargets[1] = _detachedMaterial;
         ApplyCrackUniforms();
         _insideMaterial = insideMaterial != null ? insideMaterial : _detachedMaterial;
+        if (insideAttachedMaterial != null)
+            _insideAttached = new Material(insideAttachedMaterial) { name = $"{insideAttachedMaterial.name} ({name})" };
+        if (holeMaskMaterial != null)
+            _holeMask = new Material(holeMaskMaterial) { name = $"{holeMaskMaterial.name} ({name})" };
 
         Vector2 size = bounds.size;
         int cols = Mathf.CeilToInt(size.x / cellSize), rows = Mathf.CeilToInt(size.y / cellSize);
@@ -275,7 +283,7 @@ public class BreakableWall : MonoBehaviour, ISpellDamageable
         go.AddComponent<MeshFilter>().sharedMesh = _intactMesh;
         var r = go.AddComponent<MeshRenderer>();
         // 还在墙上的碎块，侧面用门洞里不画的那个材质；掉下来的碎块用 _insideMaterial
-        r.sharedMaterials = new[] { _attachedMaterial, insideAttachedMaterial != null ? insideAttachedMaterial : _insideMaterial };
+        r.sharedMaterials = new[] { _attachedMaterial, _insideAttached != null ? _insideAttached : _insideMaterial };
         r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         RebuildIntactMesh();
     }
@@ -356,8 +364,57 @@ public class BreakableWall : MonoBehaviour, ISpellDamageable
         mesh.RecalculateBounds();
         go.AddComponent<MeshFilter>().sharedMesh = mesh;
         var r = go.AddComponent<MeshRenderer>();
-        r.sharedMaterial = holeMaskMaterial;
+        r.sharedMaterial = _holeMask != null ? _holeMask : holeMaskMaterial;
         r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+    }
+
+    static readonly int DoorStencilRefId = Shader.PropertyToID("_DoorStencilRef");
+    static readonly int DoorStencilCompId = Shader.PropertyToID("_DoorStencilComp");
+    static readonly int DoorStencilReadMaskId = Shader.PropertyToID("_DoorStencilReadMask");
+    static readonly int StencilRefId = Shader.PropertyToID("_StencilRef");
+    static readonly int StencilCompId = Shader.PropertyToID("_StencilComp");
+    static readonly int StencilReadMaskId = Shader.PropertyToID("_StencilReadMask");
+
+    /// <summary>
+    /// 玩家进了商店（夜市）之后墙怎么办。夜市里没有房间的墙，但隔着传送门的门洞回头看，要看到房间：
+    /// 墙上的裂纹、破洞，和破洞外面白天的小镇（用户 2026-11-11）。所以进夜市后墙不关掉，改成：
+    ///   只在门洞里画 —— 门洞（ShopPortal）写模板值 4，墙和碎块只在模板第 2 位是 1 的地方画；
+    ///   洞口遮罩也只在门洞里写，把 4 改成 5，白天的小镇只在 5 的地方画（NightMarket 的白天替身）；
+    ///   遮罩排到门洞后面画（渲染队列 +2，门洞是 +1）；
+    ///   不挡东西 —— 这面墙下面的碰撞体都关掉（和以前整面墙关掉时一样），出来时再打开。
+    /// </summary>
+    public void SetMarketView(bool market)
+    {
+        if (_marketView == market || !_built)
+            return;
+        _marketView = market;
+        foreach (var m in new[] { _attachedMaterial, _detachedMaterial, _insideAttached })
+        {
+            if (m == null || !m.HasProperty(DoorStencilRefId))
+                continue;
+            m.SetInt(DoorStencilRefId, market ? 4 : 3);
+            m.SetInt(DoorStencilCompId, (int)(market ? UnityEngine.Rendering.CompareFunction.Equal : UnityEngine.Rendering.CompareFunction.NotEqual));
+            m.SetInt(DoorStencilReadMaskId, market ? 4 : 255);
+        }
+        if (_holeMask != null && holeMaskMaterial != null)
+        {
+            _holeMask.SetInt(StencilRefId, market ? 5 : holeMaskMaterial.GetInt(StencilRefId));
+            _holeMask.SetInt(StencilCompId, (int)(market ? UnityEngine.Rendering.CompareFunction.Equal : UnityEngine.Rendering.CompareFunction.Always));
+            _holeMask.SetInt(StencilReadMaskId, market ? 4 : 255);
+            _holeMask.renderQueue = holeMaskMaterial.renderQueue + (market ? 2 : 0);
+        }
+        if (market)
+        {
+            _marketDisabled.Clear();
+            foreach (var c in GetComponentsInChildren<Collider>())
+                if (c.enabled) { c.enabled = false; _marketDisabled.Add(c); }
+        }
+        else
+        {
+            foreach (var c in _marketDisabled)
+                if (c != null) c.enabled = true;
+            _marketDisabled.Clear();
+        }
     }
 
     // Awake 里设置的材质数组在进入运行后的头几帧会丢（编辑器实测，原因未查明），所以 Start 再提交一次，
@@ -414,6 +471,8 @@ public class BreakableWall : MonoBehaviour, ISpellDamageable
     {
         if (_attachedMaterial != null) Destroy(_attachedMaterial);
         if (_detachedMaterial != null) Destroy(_detachedMaterial);
+        if (_insideAttached != null) Destroy(_insideAttached);
+        if (_holeMask != null) Destroy(_holeMask);
         if (_intactMesh != null) Destroy(_intactMesh);
     }
 

@@ -17,9 +17,11 @@ using UnityEngine;
 /// 三种显示方式（<see cref="View"/>）：
 ///   Hidden —— 平时，夜市不显示；
 ///   Door —— 传送门立着、玩家还在房间里：夜市只在门洞里看得见（门洞的模板值是 3），而且只画门后面的那些东西；
-///   Inside —— 玩家在夜市里：到处都画，只有门洞里不画（门洞的模板值是 0，那里透出真实房间）。
-/// 靠两个渲染层实现：ShopDoor 层只在模板 = 3 的地方画，ShopInside 层只在模板 = 1 的地方画（ShopSetup 配的渲染通道）。
-/// 透视一直开着：在夜市里，门洞以外的画面被小镇和天空盖满，门洞里什么都不画，所以透出来的是真实房间。
+///   Inside —— 玩家在夜市里：到处都画，只有门洞里不画（门洞的模板值是 4）。门洞里是房间：真实画面（透视），
+///             加上房间的墙（裂纹、破洞），破洞外面是白天的小镇（模板值 5，画的是小镇的白天替身）。
+/// 靠三个渲染层实现：ShopDoor 层只在模板 = 3 的地方画，ShopInside 层只在模板 = 1 的地方画，
+/// ShopDay 层只在模板 = 5 的地方画（ShopSetup 配的渲染通道）。
+/// 透视一直开着：在夜市里，门洞以外的画面被小镇和天空盖满。
 ///
 /// 这一版只有场景，没有买卖。
 /// </summary>
@@ -63,20 +65,26 @@ public class NightMarket : MonoBehaviour
     bool _built, _night;
     // 夜市里的每一件东西（一个摊位、一段栅栏……）：按"在门的哪一侧"单独开关
     readonly List<(GameObject go, Vector3 center)> _pieces = new();
-    int _doorLayer, _insideLayer;
-    // 白天的样子，变回白天时恢复
+    int _doorLayer, _insideLayer, _dayLayer;
+    // 白天的样子：第一次立起传送门时记下来，变回白天时恢复，白天替身也按它画
+    bool _dayCaptured;
     Light _sun;
     Color _sunColor, _ambient, _fogColor;
     float _sunIntensity, _fogStart, _fogEnd;
     UnityEngine.Rendering.AmbientMode _ambientMode;
+    UnityEngine.Rendering.SphericalHarmonicsL2 _dayProbe;
     Material _daySky;
     Renderer _skyDome;
     readonly List<(Renderer r, Material day)> _windows = new();
-    readonly List<GameObject> _hidden = new();
+    readonly List<BreakableWall> _marketWalls = new();
+    // 小镇的两份替身：夜晚的（在房间里隔着门洞看）和白天的（在夜市里隔着门洞、再透过墙洞看）
+    Transform _doorNight, _doorDay;
+    MaterialPropertyBlock _nightBlock, _dayBlock;
+    bool _roomWindow;
 
     // ---------------------------------------------------------------- 显示、进出
 
-    /// <summary>传送门立起来了：夜市在门洞里看得见。天还是白天（墙洞外的小镇不变），门洞里的夜色是 ShopPortal 盖的一层深蓝；进了门才真的变成夜晚。</summary>
+    /// <summary>传送门立起来了：夜市在门洞里看得见。天还是白天（墙洞外的小镇不变），进了门才变成夜晚。</summary>
     public void ShowThroughDoor()
     {
         if (director == null || director.track == null || director.track.Room == null)
@@ -85,6 +93,7 @@ public class NightMarket : MonoBehaviour
             Build();
         if (arena != null)
             arena.EnsureActive();
+        CaptureDay();
         if (Current == View.Hidden)
             SetView(View.Door);
     }
@@ -98,7 +107,7 @@ public class NightMarket : MonoBehaviour
         SetView(View.Hidden);
     }
 
-    /// <summary>玩家穿过门洞进了夜市。</summary>
+    /// <summary>玩家进了夜市。</summary>
     public void Enter()
     {
         if (Inside || director == null || director.track == null || director.track.Room == null)
@@ -107,27 +116,28 @@ public class NightMarket : MonoBehaviour
         SetNight(true);
         Inside = true;
         float t0 = Time.realtimeSinceStartup;
-        // 墙和天花板收起来（露天），整个画面都算"洞"：小镇到处都画
-        _hidden.Clear();
+        // 整个画面都算"洞"：小镇到处都画。房间的墙不关掉，改成只在传送门的门洞里画、不挡东西
+        // （隔着门洞回头看房间时，要看到墙上的裂纹、破洞和破洞外面白天的小镇，见 BreakableWall.SetMarketView）
+        _marketWalls.Clear();
         if (roomWalls != null && roomWalls.IsReady)
             foreach (var w in roomWalls.Info.Walls)
-                if (w != null && w.gameObject.activeSelf) { w.gameObject.SetActive(false); _hidden.Add(w.gameObject); }
+                if (w != null && w.gameObject.activeSelf) { w.SetMarketView(true); _marketWalls.Add(w); }
         _stencil.gameObject.SetActive(true);
         SetView(View.Inside);
         director.ShopPaused = true;
         director.ClearEnemies();
-        Debug.Log($"[NightMarket] 进商店：收起墙 {_hidden.Count} 面，用时 {(Time.realtimeSinceStartup - t0) * 1000f:F0} ms");
+        Debug.Log($"[NightMarket] 进商店：墙 {_marketWalls.Count} 面改成只在门洞里画，用时 {(Time.realtimeSinceStartup - t0) * 1000f:F0} ms");
     }
 
-    /// <summary>玩家穿过门洞回到房间。夜市还在门洞里看得见，直到传送门收起来（<see cref="Hide"/>）。</summary>
+    /// <summary>玩家回到房间。夜市还在门洞里看得见，直到传送门收起来（<see cref="Hide"/>）。</summary>
     public void Exit()
     {
         if (!Inside)
             return;
         Inside = false;
-        foreach (var go in _hidden)
-            if (go != null) go.SetActive(true);
-        _hidden.Clear();
+        foreach (var w in _marketWalls)
+            if (w != null) w.SetMarketView(false);
+        _marketWalls.Clear();
         _stencil.gameObject.SetActive(false);
         SetNight(false);
         SetView(View.Door);
@@ -163,31 +173,80 @@ public class NightMarket : MonoBehaviour
             foreach (var (go, _) in _pieces)
                 go.SetActive(true);
         SetDoorNight(view == View.Door);
+        if (view != View.Inside)
+            SetRoomWindow(false);
     }
 
-    Transform _doorNight;
-    MaterialPropertyBlock _block;
+    /// <summary>记下白天的灯光（太阳、环境光、雾）。只在还是白天的时候记一次。</summary>
+    void CaptureDay()
+    {
+        if (_dayCaptured || _night)
+            return;
+        _dayCaptured = true;
+        _sun = RenderSettings.sun;
+        if (_sun == null)
+            foreach (var l in FindObjectsByType<Light>(FindObjectsSortMode.None))
+                if (l.type == LightType.Directional) { _sun = l; break; }
+        if (_sun != null) { _sunColor = _sun.color; _sunIntensity = _sun.intensity; }
+        else { _sunColor = Color.white; _sunIntensity = 1f; }
+        _ambientMode = RenderSettings.ambientMode; _ambient = RenderSettings.ambientLight;
+        _fogColor = RenderSettings.fogColor; _fogStart = RenderSettings.fogStartDistance; _fogEnd = RenderSettings.fogEndDistance;
+        _dayProbe = RenderSettings.ambientProbe;
+
+        // 两个"另一个时间"的渲染通道要用的灯光（见 NightDoorFeature）
+        var night = NightDoorFeature.Looks[(int)NightDoorFeature.Slot.NightThroughDoor];
+        night.light = moonColor.linear * (_sunIntensity * moonIntensity);
+        night.fog = nightFog; night.fogStart = NightFogStart; night.fogEnd = NightFogEnd;
+        var day = NightDoorFeature.Looks[(int)NightDoorFeature.Slot.DayThroughDoor];
+        day.light = _sunColor.linear * _sunIntensity;
+        day.fog = _fogColor; day.fogStart = _fogStart; day.fogEnd = _fogEnd;
+    }
+
+    // 夜里雾退远：星星和远处的灯不被雾吃掉
+    const float NightFogStart = 70f, NightFogEnd = 1100f;
 
     /// <summary>
-    /// 让一个渲染器用夜晚的环境光，不管场景现在的环境光是什么。环境光（球谐系数）是引擎按物体填的，渲染通道里换不了，
-    /// 只能按渲染器给：光照探针改成"自己提供"，系数放在 MaterialPropertyBlock 里（纯色环境光只有常数项）。
+    /// 让一个渲染器用指定的环境光，不管场景现在的环境光是什么。环境光（球谐系数）是引擎按物体填的，渲染通道里换不了，
+    /// 只能按渲染器给：光照探针改成"自己提供"，系数放在 MaterialPropertyBlock 里。block 为 null 时换回默认。
     /// </summary>
-    void NightAmbientOn(Renderer r, bool on)
+    static void SetAmbient(Renderer r, MaterialPropertyBlock block)
     {
-        if (_block == null)
+        r.lightProbeUsage = block != null ? UnityEngine.Rendering.LightProbeUsage.CustomProvided : UnityEngine.Rendering.LightProbeUsage.BlendProbes;
+        r.SetPropertyBlock(block);
+    }
+
+    /// <summary>夜晚的环境光是一个纯色：球谐系数只有常数项。</summary>
+    MaterialPropertyBlock NightBlock()
+    {
+        if (_nightBlock != null)
+            return _nightBlock;
+        _nightBlock = new MaterialPropertyBlock();
+        Color a = nightAmbient.linear;
+        _nightBlock.SetVector("unity_SHAr", new Vector4(0f, 0f, 0f, a.r));
+        _nightBlock.SetVector("unity_SHAg", new Vector4(0f, 0f, 0f, a.g));
+        _nightBlock.SetVector("unity_SHAb", new Vector4(0f, 0f, 0f, a.b));
+        _nightBlock.SetVector("unity_SHBr", Vector4.zero);
+        _nightBlock.SetVector("unity_SHBg", Vector4.zero);
+        _nightBlock.SetVector("unity_SHBb", Vector4.zero);
+        _nightBlock.SetVector("unity_SHC", Vector4.zero);
+        return _nightBlock;
+    }
+
+    /// <summary>白天的环境光是场景的环境光探针（天空算出来的）：按引擎往着色器里传球谐系数的那套换算放进去。</summary>
+    MaterialPropertyBlock DayBlock()
+    {
+        if (_dayBlock != null)
+            return _dayBlock;
+        _dayBlock = new MaterialPropertyBlock();
+        var sh = _dayProbe;
+        string[] a = { "unity_SHAr", "unity_SHAg", "unity_SHAb" }, b = { "unity_SHBr", "unity_SHBg", "unity_SHBb" };
+        for (int c = 0; c < 3; c++)
         {
-            _block = new MaterialPropertyBlock();
-            Color a = nightAmbient.linear;
-            _block.SetVector("unity_SHAr", new Vector4(0f, 0f, 0f, a.r));
-            _block.SetVector("unity_SHAg", new Vector4(0f, 0f, 0f, a.g));
-            _block.SetVector("unity_SHAb", new Vector4(0f, 0f, 0f, a.b));
-            _block.SetVector("unity_SHBr", Vector4.zero);
-            _block.SetVector("unity_SHBg", Vector4.zero);
-            _block.SetVector("unity_SHBb", Vector4.zero);
-            _block.SetVector("unity_SHC", Vector4.zero);
+            _dayBlock.SetVector(a[c], new Vector4(sh[c, 3], sh[c, 1], sh[c, 2], sh[c, 0] - sh[c, 6]));
+            _dayBlock.SetVector(b[c], new Vector4(sh[c, 4], sh[c, 5], sh[c, 6] * 3f, sh[c, 7]));
         }
-        r.lightProbeUsage = on ? UnityEngine.Rendering.LightProbeUsage.CustomProvided : UnityEngine.Rendering.LightProbeUsage.BlendProbes;
-        r.SetPropertyBlock(on ? _block : null);
+        _dayBlock.SetVector("unity_SHC", new Vector4(sh[0, 8], sh[1, 8], sh[2, 8], 1f));
+        return _dayBlock;
     }
 
     /// <summary>
@@ -195,28 +254,28 @@ public class NightMarket : MonoBehaviour
     /// 小镇在门洞里要按夜晚再画一遍。主光和雾是全局的，<see cref="NightDoorFeature"/> 画之前换掉就行；
     /// 环境光、天空、窗户的材质是跟着物体走的，一个物体在一帧里只能有一种。所以门洞里画的不是小镇本身，
     /// 而是它的一份夜晚替身（同样的网格，ShopDoor 层，只在门洞里画）：环境光用夜晚的，天空和窗户换成夜晚的材质。
-    /// 替身只在"传送门立着、玩家在房间里"时存在；白天的小镇照常只在墙洞里画。
+    /// 替身只在"传送门立着、玩家在房间里"时打开；白天的小镇照常只在墙洞里画。
     /// </summary>
     void SetDoorNight(bool on)
     {
-        NightDoorFeature.Active = on;
+        NightDoorFeature.Looks[(int)NightDoorFeature.Slot.NightThroughDoor].active = on;
         var town = arena != null && arena.arenaRoot != null ? arena.arenaRoot.transform : null;
-        if (on)
+        if (on && _doorNight == null && town != null && !_night)
         {
-            NightDoorFeature.MoonColor = moonColor;
-            NightDoorFeature.MoonIntensity = moonIntensity;
-            NightDoorFeature.NightFog = nightFog;
-            NightDoorFeature.NightFogStart = 70f;
-            NightDoorFeature.NightFogEnd = 1100f;
-            if (_doorNight == null && town != null)
-                BuildDoorNight(town);
+            // 两份替身都在白天搭（这时小镇的天空和窗户还是白天的材质）
+            _doorNight = BuildTownCopies(town, "DoorNight", _doorLayer, true, NightBlock(), out int nightCopies, out int windows);
+            _doorDay = BuildTownCopies(town, "DoorDay", _dayLayer, false, DayBlock(), out int dayCopies, out _);
+            _doorDay.gameObject.SetActive(false);
+            if (_stars == null)
+                BuildStars(town);
+            Debug.Log($"[NightMarket] 小镇的替身：夜晚 {nightCopies} 个（其中亮窗 {windows} 个），白天 {dayCopies} 个");
         }
         if (_doorNight != null)
             _doorNight.gameObject.SetActive(on);
         // 夜市自己的东西：门洞里看时用夜晚的环境光（进门之后场景的环境光本来就是夜晚的，换回默认）
         if (_root != null)
             foreach (var r in _root.GetComponentsInChildren<MeshRenderer>(true))
-                NightAmbientOn(r, on);
+                SetAmbient(r, on ? NightBlock() : null);
         if (_stars != null && town != null)
         {
             int layer = on ? _doorLayer : town.gameObject.layer;
@@ -226,25 +285,48 @@ public class NightMarket : MonoBehaviour
         }
     }
 
-    void BuildDoorNight(Transform town)
+    /// <summary>
+    /// 玩家在夜市里，传送门的门洞现在看得见（<see cref="ShopPortal"/> 每帧告诉）：门洞里是房间，房间墙洞外是白天的小镇。
+    /// 这时场景已经是夜晚，所以墙洞里画的是小镇的白天替身（ShopDay 层，只在模板 = 5 的地方画，
+    /// 见 BreakableWall.SetMarketView）。门洞不在视野里时替身关掉，不花开销。
+    /// </summary>
+    public void SetRoomWindow(bool on)
     {
-        _doorNight = new GameObject("DoorNight").transform;
-        _doorNight.SetParent(town, false);
-        int windows = 0, copies = 0;
+        on &= Inside && _doorDay != null;
+        if (_roomWindow == on)
+            return;
+        _roomWindow = on;
+        NightDoorFeature.Looks[(int)NightDoorFeature.Slot.DayThroughDoor].active = on;
+        if (_doorDay != null)
+            _doorDay.gameObject.SetActive(on);
+    }
+
+    /// <summary>
+    /// 小镇的一份替身：每个开着的渲染器复制一个（同样的网格和材质，不投阴影），放在指定的层上，环境光自己带。
+    /// night 为真时天空和窗户换成夜晚的材质。必须在白天调用（小镇本身的天空和窗户这时是白天的材质）。
+    /// </summary>
+    Transform BuildTownCopies(Transform town, string rootName, int layer, bool night, MaterialPropertyBlock ambient, out int copies, out int windows)
+    {
+        var root = new GameObject(rootName).transform;
+        root.SetParent(town, false);
+        copies = 0; windows = 0;
         foreach (var r in town.GetComponentsInChildren<MeshRenderer>(false))
         {
             var mf = r.GetComponent<MeshFilter>();
-            if (!r.enabled || mf == null || mf.sharedMesh == null || r.transform.IsChildOf(_doorNight) || (_stars != null && r.transform.IsChildOf(_stars)))
+            if (!r.enabled || mf == null || mf.sharedMesh == null || Under(r.transform, root) || Under(r.transform, _doorNight) || Under(r.transform, _doorDay) || Under(r.transform, _stars))
                 continue;
-            bool sky = r.name == "SkyDome" && nightSkyMaterial != null;
             var mats = r.sharedMaterials;
             bool window = false;
-            for (int i = 0; i < mats.Length; i++)
-                if (sky) mats[i] = nightSkyMaterial;
-                else if (nightWindowMaterial != null && mats[i] != null && mats[i].name.StartsWith("M_window")) { mats[i] = nightWindowMaterial; window = true; }
-            var go = new GameObject(r.name + " (night)");
-            go.layer = _doorLayer;
-            go.transform.SetParent(_doorNight, false);
+            if (night)
+            {
+                bool sky = r.name == "SkyDome" && nightSkyMaterial != null;
+                for (int i = 0; i < mats.Length; i++)
+                    if (sky) mats[i] = nightSkyMaterial;
+                    else if (nightWindowMaterial != null && mats[i] != null && mats[i].name.StartsWith("M_window")) { mats[i] = nightWindowMaterial; window = true; }
+            }
+            var go = new GameObject(r.name + (night ? " (night)" : " (day)"));
+            go.layer = layer;
+            go.transform.SetParent(root, false);
             go.transform.SetPositionAndRotation(r.transform.position, r.transform.rotation);
             var ls = r.transform.lossyScale;
             var ts = town.lossyScale;
@@ -254,13 +336,13 @@ public class NightMarket : MonoBehaviour
             nr.sharedMaterials = mats;
             nr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             nr.receiveShadows = r.receiveShadows;
-            NightAmbientOn(nr, true);
+            SetAmbient(nr, ambient);
             copies++;
             if (window) windows++;
         }
-        if (_stars == null)
-            BuildStars(town);
-        Debug.Log($"[NightMarket] 门洞里的夜晚：小镇的夜晚替身 {copies} 个（其中亮窗 {windows} 个）");
+        return root;
+
+        static bool Under(Transform t, Transform parent) => parent != null && t.IsChildOf(parent);
     }
 
     /// <summary>
@@ -286,18 +368,13 @@ public class NightMarket : MonoBehaviour
     {
         if (on)
         {
-            _sun = RenderSettings.sun;
-            if (_sun == null)
-                foreach (var l in FindObjectsByType<Light>(FindObjectsSortMode.None))
-                    if (l.type == LightType.Directional) { _sun = l; break; }
-            if (_sun != null) { _sunColor = _sun.color; _sunIntensity = _sun.intensity; _sun.color = moonColor; _sun.intensity = _sunIntensity * moonIntensity; }
-            _ambientMode = RenderSettings.ambientMode; _ambient = RenderSettings.ambientLight;
-            _fogColor = RenderSettings.fogColor; _fogStart = RenderSettings.fogStartDistance; _fogEnd = RenderSettings.fogEndDistance;
+            CaptureDay();
+            if (_sun != null) { _sun.color = moonColor; _sun.intensity = _sunIntensity * moonIntensity; }
             RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
             RenderSettings.ambientLight = nightAmbient;
             RenderSettings.fogColor = nightFog;
-            RenderSettings.fogStartDistance = 70f;
-            RenderSettings.fogEndDistance = 1100f;   // 夜里雾退远：星星和远处的灯不被雾吃掉
+            RenderSettings.fogStartDistance = NightFogStart;
+            RenderSettings.fogEndDistance = NightFogEnd;
 
             var town = arena != null ? arena.arenaRoot.transform : null;
             _windows.Clear();
@@ -306,7 +383,7 @@ public class NightMarket : MonoBehaviour
                 foreach (var r in town.GetComponentsInChildren<Renderer>(true))
                 {
                     var m = r.sharedMaterial;
-                    if (m == null)
+                    if (m == null || (_doorNight != null && r.transform.IsChildOf(_doorNight)) || (_doorDay != null && r.transform.IsChildOf(_doorDay)))
                         continue;
                     if (r.name == "SkyDome") { _skyDome = r; _daySky = m; if (nightSkyMaterial != null) r.sharedMaterial = nightSkyMaterial; }
                     else if (nightWindowMaterial != null && m.name.StartsWith("M_window")) { _windows.Add((r, m)); r.sharedMaterial = nightWindowMaterial; }
@@ -341,8 +418,9 @@ public class NightMarket : MonoBehaviour
         Merchant = null;
         _doorLayer = LayerMask.NameToLayer("ShopDoor");
         _insideLayer = LayerMask.NameToLayer("ShopInside");
-        if (_doorLayer < 0 || _insideLayer < 0)
-            Debug.LogError("[NightMarket] 缺少 ShopDoor / ShopInside 层，先运行 CallMeMerlin/Setup Night Market");
+        _dayLayer = LayerMask.NameToLayer("ShopDay");
+        if (_doorLayer < 0 || _insideLayer < 0 || _dayLayer < 0)
+            Debug.LogError("[NightMarket] 缺少 ShopDoor / ShopInside / ShopDay 层，先运行 CallMeMerlin/Setup Night Market");
         var room = director.track.Room;
         float t0 = Time.realtimeSinceStartup;
         _root = new GameObject("NightMarket").transform;
