@@ -313,6 +313,28 @@ public class BreakableWall : MonoBehaviour, ISpellDamageable
             RebuildIntactMesh();
     }
 
+    Mesh _holeMaskMesh;
+
+    /// <summary>
+    /// 把洞口遮罩往四边各加宽一点（墙自己的局部坐标：x 负方向、x 正方向、y 负方向、y 正方向，米）。
+    /// 遮罩贴在墙的背面，比墙面靠外一个墙厚；两面墙在墙角相接时，两块遮罩各自往外错开，中间留下一条哪块都不盖的缝，
+    /// 墙全打掉以后那条缝里露出的是真实房间（用户 2026-11-12）。加宽之后相邻的遮罩在墙角叠上。
+    /// 由 RoomWalls 按墙角的形状决定每一边加不加：加宽的部分不能伸进房间里。
+    /// </summary>
+    public void ExtendHoleMask(float xMin, float xMax, float yMin, float yMax)
+    {
+        if (_holeMaskMesh == null)
+            return;
+        var b = LocalBounds;
+        float z = b.max.z;
+        _holeMaskMesh.SetVertices(new[]
+        {
+            new Vector3(b.min.x - xMin, b.min.y - yMin, z), new Vector3(b.max.x + xMax, b.min.y - yMin, z),
+            new Vector3(b.max.x + xMax, b.max.y + yMax, z), new Vector3(b.min.x - xMin, b.max.y + yMax, z),
+        });
+        _holeMaskMesh.RecalculateBounds();
+    }
+
     void CreateHoleMask(Bounds bounds)
     {
         // 墙背面的一块四边形，写 stencil；竞技场只在 stencil 区域里画，再被完好碎块的深度挡住。
@@ -320,6 +342,7 @@ public class BreakableWall : MonoBehaviour, ISpellDamageable
         go.transform.SetParent(transform, false);
         go.layer = gameObject.layer;
         var mesh = new Mesh { name = "WallHoleMask" };
+        _holeMaskMesh = mesh;
         float z = bounds.max.z;
         mesh.SetVertices(new[]
         {

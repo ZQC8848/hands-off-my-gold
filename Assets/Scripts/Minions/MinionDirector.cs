@@ -503,15 +503,14 @@ public class MinionDirector : MonoBehaviour
         var coins = Coins;
         if (thiefPrefab == null || coins == null || Wagon == null || Failed)
             return;
-        // 失败：车上有过金币，现在被偷光了
+        // 金币被偷光不算失败（用户 2026-11-12）：游戏继续，车接着开，到下一个装金币站又有金币；
+        // 这期间小偷没东西可偷，在房间里闲逛（下面 Count == 0 的那一段）。只记一条日志
         if (coins.Count > 0)
             _hadCoins = true;
         else if (_hadCoins && Stolen > 0)
         {
-            Failed = true;
-            Debug.Log($"[MinionDirector] 车上的金币被偷光了：被带走 {Stolen} 枚，击倒 {Killed} 个");
-            _stations.FailRun();
-            return;
+            _hadCoins = false;
+            Debug.Log($"[MinionDirector] 车上的金币被偷光了（不算失败，继续）：累计被带走 {Stolen} 枚，击倒 {Killed} 个");
         }
         if (coins.Count == 0)
         {

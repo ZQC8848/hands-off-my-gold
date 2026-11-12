@@ -181,10 +181,12 @@ public class Coin : MonoBehaviour
     {
         Holder = null;
         ReservedBy = null;
-        transform.localScale = Vector3.one;
         if (!float.IsNaN(killY))
             _killY = killY;
+        // 先脱离父物体再把大小设回 1。顺序反了的话，挂在小人手上（小人只有 0.14 倍大，手骨还有自己的缩放）的金币
+        // 脱手时会保留那个缩放，变成原来的千分之一：看不见，但还在那儿，收集者照样走过去捡（2026-11-12 真机）。
         transform.SetParent(null, true);
+        transform.localScale = Vector3.one;
         transform.SetPositionAndRotation(position, rotation);
         Body.isKinematic = false;
         Body.detectCollisions = true;

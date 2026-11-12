@@ -533,6 +533,50 @@ public class RoomWalls : MonoBehaviour
         return center;
     }
 
+    /// <summary>
+    /// 把每面墙的洞口遮罩在墙角处加宽，让相邻的遮罩叠上（见 <see cref="BreakableWall.ExtendHoleMask"/>）。
+    /// 侧墙：左右两端各看一下，加宽出去的那一块如果落在房间里面（L 形房间往里凸的墙角），那一端就不加；上沿总是加（和天花板的遮罩叠上），
+    /// 下沿不加（下面是真实地板，加了会在墙根露出一条）。天花板四边都加。
+    /// </summary>
+    void ExtendHoleMasks(Transform root, Surface floorSurface)
+    {
+        float extra = wallThickness * 1.5f + 0.02f;
+        var poly = new List<Vector2>();
+        if (floorSurface.anchor != null && floorSurface.anchor.polygon != null)
+            foreach (var v in floorSurface.anchor.polygon)
+            {
+                Vector3 p = floorSurface.local.MultiplyPoint3x4(v);
+                poly.Add(new Vector2(p.x, p.z));
+            }
+        bool InsideRoom(Vector3 world)
+        {
+            if (poly.Count < 3)
+                return false;
+            Vector3 l = root.InverseTransformPoint(world);
+            bool inside = false;
+            for (int i = 0, j = poly.Count - 1; i < poly.Count; j = i++)
+                if ((poly[i].y > l.z) != (poly[j].y > l.z) &&
+                    l.x < (poly[j].x - poly[i].x) * (l.z - poly[i].y) / (poly[j].y - poly[i].y) + poly[i].x)
+                    inside = !inside;
+            return inside;
+        }
+        foreach (var w in _walls)
+        {
+            if (w == null)
+                continue;
+            if (w.Horizontal)
+            {
+                w.ExtendHoleMask(extra, extra, extra, extra);
+                continue;
+            }
+            var b = w.LocalBounds;
+            float midY = b.center.y, z = b.max.z;
+            bool minIn = InsideRoom(w.transform.TransformPoint(new Vector3(b.min.x - extra * 0.6f, midY, z)));
+            bool maxIn = InsideRoom(w.transform.TransformPoint(new Vector3(b.max.x + extra * 0.6f, midY, z)));
+            w.ExtendHoleMask(minIn ? 0f : extra, maxIn ? 0f : extra, 0f, extra);
+        }
+    }
+
     // ── 搭建 ────────────────────────────────────────────────────────────────
 
     void Build(RoomSnapshot snap)
@@ -623,6 +667,8 @@ public class RoomWalls : MonoBehaviour
         Vector2 circle = EnclosingCircle(outline, new Vector2(floorCenter.x, floorCenter.z), out float circleRadius);
         var enclosingCenter = new Vector3(circle.x, floorCenter.y, circle.y);
 
+        ExtendHoleMasks(root, floorSurface);
+
         Info = new RoomInfo
         {
             FloorCenter = floorCenter, EnclosingCenter = enclosingCenter, EnclosingRadius = circleRadius,
@@ -676,9 +722,11 @@ public class RoomWalls : MonoBehaviour
         if (SpellLayers.RoomFloor >= 0)
             go.layer = SpellLayers.RoomFloor; // 只给掉落的碎块落地用，法术不碰它
         var box = go.AddComponent<BoxCollider>();
-        // 多边形在锚点的 x-y 平面；z 轴朝上还是朝下没核实，所以厚度对称地放在地板平面两侧。
-        // 碎块用 ContinuousDynamic 碰撞检测，0.2m 厚足够接住。
-        box.center = new Vector3((min.x + max.x) * 0.5f, (min.y + max.y) * 0.5f, 0f);
+        // 多边形在锚点的 x-y 平面。碰撞体整个放在地板平面下面，顶面正好是地板：
+        // 以前厚度对称地放在平面两侧，顶面比地板高 10 厘米，金币和碎块都悬在离地 10 厘米的地方。
+        // 锚点的 z 轴朝上还是朝下看它现在的朝向。碎块用 ContinuousDynamic 碰撞检测，0.2m 厚足够接住。
+        float down = Vector3.Dot(anchor.forward, Vector3.up) >= 0f ? -0.1f : 0.1f;
+        box.center = new Vector3((min.x + max.x) * 0.5f, (min.y + max.y) * 0.5f, down);
         box.size = new Vector3(max.x - min.x + 2f, max.y - min.y + 2f, 0.2f);
     }
 

@@ -15,10 +15,11 @@ using UnityEngine.XR.Hands;
 public class CoinGrabber : MonoBehaviour
 {
     public Handedness hand = Handedness.Right;
-    [Tooltip("抓取点相对手柄的位置（手柄自己的坐标，米）：大致在握着手柄的手指前面。")]
-    public Vector3 grabOffset = new Vector3(0f, 0f, 0.05f);
+    [Tooltip("抓取点相对手柄的位置（手柄自己的坐标，米）：在手柄的前端。" +
+             "以前只往前 5 厘米（握把中间靠前一点），玩家是拿手柄的前端去够金币的，前端碰到金币时抓取点还差着十厘米左右，够不着（2026-11-12 真机）。")]
+    public Vector3 grabOffset = new Vector3(0f, 0f, 0.10f);
     [Tooltip("抓取点离金币多近才能抓到（米）。")]
-    public float grabRadius = 0.09f;
+    public float grabRadius = 0.16f;
     [Tooltip("悬停时替身浮起的高度（米）和放大倍数。")]
     public float hoverLift = 0.025f, hoverScale = 1.3f;
     [Tooltip("悬停替身上下浮动的幅度（米）和自转速度（度/秒）。")]
@@ -76,7 +77,8 @@ public class CoinGrabber : MonoBehaviour
             SetBusy(false);
             return;
         }
-        Tick(s.position + s.rotation * grabOffset, s.gripDown, s.rotation);
+        // 握键或扳机都能拿（空着的那只手扳机没有别的用处；真机上玩家不一定想到要按握键）
+        Tick(s.position + s.rotation * grabOffset, s.gripDown || s.triggerDown, s.rotation);
     }
 
     /// <summary>每帧逻辑（编辑器里没有手柄时，测试可以直接喂抓取点和握键状态）。</summary>
@@ -119,8 +121,27 @@ public class CoinGrabber : MonoBehaviour
 
         UpdateHover(pinchPoint);
         if (_pinching && !wasPinching)
+        {
             TryGrab();
+            if (_held == null)
+                LogMiss(pinchPoint);
+        }
         SetBusy(_held != null || _hoverUid >= 0 || _hoverLoose != null);
+    }
+
+    /// <summary>按了键却没拿到：记一下最近的金币有多远，真机上拿不起来时从日志里能看出是够不着还是别的原因。</summary>
+    void LogMiss(Vector3 point)
+    {
+        float loose = float.MaxValue, wagon = float.MaxValue;
+        foreach (var c in Coin.LooseCoins)
+            loose = Mathf.Min(loose, Vector3.Distance(point, c.transform.position));
+        foreach (var w in WagonCoins.All)
+            if (w.TryGetTop(out Vector3 top))
+                wagon = Mathf.Min(wagon, Vector3.Distance(point, top));
+        if (loose > 0.6f && wagon > 0.6f)
+            return;   // 附近根本没有金币，不是想拿金币
+        Debug.Log($"[CoinGrabber] {hand} 手按了键没拿到：最近的地上金币 {(loose < 99f ? loose.ToString("F2") + " m" : "没有")}，" +
+                  $"车里最上面的金币 {(wagon < 99f ? wagon.ToString("F2") + " m" : "没有")}（要 {grabRadius:F2} m 以内）");
     }
 
     // ---------------------------------------------------------------- 悬停
@@ -242,6 +263,7 @@ public class CoinGrabber : MonoBehaviour
         c.transform.position = _anchor.position;
         _held = c;
         ControllerHand.Get(hand == Handedness.Left).Haptic(0.35f, 0.04f);
+        Debug.Log($"[CoinGrabber] {hand} 手拿起一枚金币");
     }
 
     void ReleaseHeld()

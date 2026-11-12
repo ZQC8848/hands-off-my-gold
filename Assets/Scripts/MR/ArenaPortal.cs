@@ -106,6 +106,59 @@ public class ArenaPortal : MonoBehaviour
         }
     }
 
+    bool Kept(Transform x)
+    {
+        if (neverHide != null)
+            foreach (var k in neverHide)
+                if (k != null && x.IsChildOf(k)) return true;
+        return false;
+    }
+
+    void Start()
+    {
+        // 小镇网格的碰撞数据提前算好（这时候画面还是黑的），第一次破洞加碰撞体时就不卡
+        if (neverHide == null)
+            return;
+        foreach (var k in neverHide)
+            if (k != null)
+                foreach (var mf in k.GetComponentsInChildren<MeshFilter>(true))
+                    if (mf.sharedMesh != null)
+                        Physics.BakeMesh(mf.sharedMesh.GetInstanceID(), false);
+    }
+
+    /// <summary>
+    /// 小镇的碰撞：房子、树、石头按网格碰撞（Arena 层，只有法杖的瞄准射线会碰它）；
+    /// 地面是一大块和地板同层的盒子，顶面在镇上的地面高度，金币、碎块、被扔出去的小人掉在墙外时落在上面。
+    /// </summary>
+    int BuildTownColliders()
+    {
+        int n = 0;
+        if (neverHide != null)
+            foreach (var k in neverHide)
+                if (k != null)
+                    foreach (var mf in k.GetComponentsInChildren<MeshFilter>(true))
+                        if (mf.sharedMesh != null && mf.GetComponent<Collider>() == null)
+                        {
+                            mf.gameObject.AddComponent<MeshCollider>().sharedMesh = mf.sharedMesh;
+                            n++;
+                        }
+        if (arenaRoot.transform.Find("OutsideFloor") == null)
+        {
+            Transform ground = null;
+            foreach (var t in arenaRoot.GetComponentsInChildren<Transform>(true))
+                if (t.name == "Ground") { ground = t; break; }
+            var go = new GameObject("OutsideFloor");
+            go.transform.SetParent(arenaRoot.transform, false);
+            float y = ground != null ? arenaRoot.transform.InverseTransformPoint(ground.position).y : 0f;
+            go.transform.localPosition = new Vector3(0f, y - 0.1f, 0f);
+            if (SpellLayers.RoomFloor >= 0)
+                go.layer = SpellLayers.RoomFloor;
+            go.AddComponent<BoxCollider>().size = new Vector3(400f, 0.2f, 400f);
+            n++;
+        }
+        return n;
+    }
+
     void OnFirstBreach(BreakableWall wall)
     {
         if (!_placed && !Application.isEditor)
@@ -120,11 +173,12 @@ public class ArenaPortal : MonoBehaviour
             Place();
             HideInsideRoom();
         }
-        // 竞技场只用来看：碰撞体全部关掉，法术和碎块都不会碰到它。
+        // 竞技场里别的东西只用来看，碰撞体关掉；小镇（neverHide 下面的）留着碰撞：法杖的法球打在房子和地上，金币掉在镇上的地面上。
         int disabled = 0;
         foreach (var c in arenaRoot.GetComponentsInChildren<Collider>())
-            if (c.enabled) { c.enabled = false; disabled++; }
-        Debug.Log($"[ArenaPortal] 关闭竞技场碰撞体 {disabled} 个");
+            if (c.enabled && !Kept(c.transform)) { c.enabled = false; disabled++; }
+        int added = BuildTownColliders();
+        Debug.Log($"[ArenaPortal] 关闭竞技场碰撞体 {disabled} 个，小镇加碰撞体 {added} 个");
         Debug.Log($"[ArenaPortal] {wall.name} 第一次破洞，激活竞技场，用时 {(Time.realtimeSinceStartup - t0) * 1000f:F0} ms");
     }
 
@@ -154,14 +208,6 @@ public class ArenaPortal : MonoBehaviour
                 minZ = Mathf.Min(minZ, local.z); maxZ = Mathf.Max(maxZ, local.z);
             }
             return Rect.MinMaxRect(minX, minZ, maxX, maxZ).Overlaps(rect);
-        }
-
-        bool Kept(Transform x)
-        {
-            if (neverHide != null)
-                foreach (var k in neverHide)
-                    if (k != null && x.IsChildOf(k)) return true;
-            return false;
         }
 
         foreach (var r in arenaRoot.GetComponentsInChildren<Renderer>())

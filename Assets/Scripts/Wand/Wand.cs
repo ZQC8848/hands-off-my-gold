@@ -760,7 +760,7 @@ public class Wand : MonoBehaviour
             }
         }
         AimDirection = dir;
-        AimPoint = SpellLayers.SpellRaycast(Tip, dir, out RaycastHit hit, maxDistance, SpellLayers.ProjectileAimMask)
+        AimPoint = SpellLayers.SpellRaycast(Tip, dir, out RaycastHit hit, maxDistance, SpellLayers.WandAimMask)
             ? hit.point
             : Tip + dir * maxDistance;
         if (_line == null)

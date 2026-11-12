@@ -31,6 +31,12 @@ public static class SpellLayers
     /// </summary>
     public static int ProjectileAimMask => SpellHitMask | Bit(RoomFloor);
 
+    /// <summary>
+    /// 法杖瞄准用的掩码：比 <see cref="ProjectileAimMask"/> 多了墙外的小镇（Arena 层）。
+    /// 从墙洞往外打的法球落在镇上的地面和房子上，而不是飞到最远处在半空里炸开（用户 2026-11-12）。
+    /// </summary>
+    public static int WandAimMask => ProjectileAimMask | Bit(Arena);
+
     /// <summary>只有地板。</summary>
     public static int FloorMask => Bit(RoomFloor);
 

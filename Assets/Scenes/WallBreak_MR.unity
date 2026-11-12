@@ -20026,8 +20026,8 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::CoinGrabber
   hand: 1
-  grabOffset: {x: 0, y: 0, z: 0.05}
-  grabRadius: 0.09
+  grabOffset: {x: 0, y: 0, z: 0.1}
+  grabRadius: 0.16
   hoverLift: 0.025
   hoverScale: 1.3
   hoverBob: 0.006
