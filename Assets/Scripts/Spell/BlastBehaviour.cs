@@ -67,7 +67,7 @@ public class BlastBehaviour : SpellBehaviour
         Vector3 target        = source + blastDir * blastDistance;
         // 朝下打时，爆发的终点停在地板上，不钻到地板下面
         if (!spawnOnGround && blastDir.y < -0.05f &&
-            Physics.Raycast(source, blastDir, out RaycastHit floorHit, blastDistance, SpellLayers.FloorMask))
+            SpellLayers.SpellRaycast(source, blastDir, out RaycastHit floorHit, blastDistance, SpellLayers.FloorMask))
             target = floorHit.point;
 
         FireEffects(new SpellPayload
@@ -118,7 +118,7 @@ public class BlastBehaviour : SpellBehaviour
         if (!spawnOnGround) return palm.position;
 
         Ray ray = new Ray(palm.position, Vector3.down);
-        if (Physics.Raycast(ray, out RaycastHit hit, groundRayLength, SpellLayers.GroundMask))
+        if (SpellLayers.SpellRaycast(ray.origin, ray.direction, out RaycastHit hit, groundRayLength, SpellLayers.GroundMask))
             return hit.point;
 
         Debug.LogWarning("[BlastBehaviour] isSpawnOnGround: 未检测到地面 Collider，回退到掌心位置");

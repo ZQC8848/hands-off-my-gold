@@ -46,7 +46,7 @@ public class ProjectileBehaviour : SpellBehaviour
     {
         Ray ray = new Ray(indexTip.position, indexTip.forward);
         // 瞄准法术能打的东西（墙、天花板、目标、火车、门架）和地板，不停在掉落碎块或竞技场上。
-        if (Physics.Raycast(ray, out RaycastHit hit, maxDistance, SpellLayers.ProjectileAimMask))
+        if (SpellLayers.SpellRaycast(ray.origin, ray.direction, out RaycastHit hit, maxDistance, SpellLayers.ProjectileAimMask))
             return hit.point;
 
         return indexTip.position + indexTip.forward * maxDistance;

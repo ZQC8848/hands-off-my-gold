@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
@@ -38,6 +39,35 @@ public static class SpellLayers
 
     /// <summary>粒子特效的碰撞掩码：只碰墙和天花板。</summary>
     public static int ParticleCollisionMask => Bit(RoomSurface);
+
+    /// <summary>
+    /// 家具顶面的碰撞体（桌面上那层薄板，MinionDirector.BuildTableTops 放的）。它们和地板在同一层，
+    /// 为的是让金币、碎块、被扔出去的小人能落在桌面上；但法术和特效要直接穿过所有家具（用户 2026-11-12），
+    /// 所以法术的射线用 <see cref="SpellRaycast"/>，会跳过这里登记的碰撞体。
+    /// </summary>
+    public static readonly HashSet<Collider> FurnitureTops = new();
+    static readonly RaycastHit[] s_Hits = new RaycastHit[32];
+
+    /// <summary>法术用的射线：和 Physics.Raycast 一样取最近的命中，但跳过家具顶面。</summary>
+    public static bool SpellRaycast(Vector3 origin, Vector3 direction, out RaycastHit hit, float maxDistance, int mask)
+    {
+        hit = default;
+        int n = Physics.RaycastNonAlloc(origin, direction, s_Hits, maxDistance, mask);
+        float best = float.MaxValue;
+        bool found = false;
+        for (int i = 0; i < n; i++)
+        {
+            if (s_Hits[i].distance >= best || FurnitureTops.Contains(s_Hits[i].collider))
+                continue;
+            best = s_Hits[i].distance;
+            hit = s_Hits[i];
+            found = true;
+        }
+        return found;
+    }
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void ResetFurniture() => FurnitureTops.Clear();
 
     public static bool IsSpellHittable(GameObject go) => (SpellHitMask & (1 << go.layer)) != 0;
 

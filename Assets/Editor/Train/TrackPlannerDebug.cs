@@ -24,7 +24,7 @@ public static class TrackPlannerDebug
     /// <summary>读快照、规划、画图，返回日志。</summary>
     public static string Run(string snapshotPath, string pngPath, TrackPlanner.Settings settings)
     {
-        var snap = JsonUtility.FromJson<RoomWalls.RoomSnapshot>(File.ReadAllText(snapshotPath));
+        var snap = RoomWalls.Parse(File.ReadAllText(snapshotPath));
         var room = RoomLayout.FromSnapshot(snap, RoomLayout.Classification.Default);
         var t0 = System.Diagnostics.Stopwatch.StartNew();
         var result = TrackPlanner.Plan(room, settings);

@@ -169,18 +169,10 @@ public class SpellTrigger : MonoBehaviour
     {
         if (_hasHit) return false;
 
-        if (!CombatTargeting.TryGetDamageTarget(other, _casterPlayer, out var netObj))
-        {
-            // 不是玩家：可受击的场景物体（破墙等）同样算命中，弹体就此消失
-            // 冲击中心取弹体在墙面上的最近点（弹体此时贴着或刚碰到墙）。
-            if (!CombatTargeting.TryDamageLocal(other, new SpellImpact(other.ClosestPoint(transform.position), _wallDamage))) return false;
-            _hasHit = true;
-            Destroy(gameObject);
-            return true;
-        }
-
+        // 可受击的场景物体（破墙、小人等）算命中，弹体就此消失。玩家没有血量，不结算对玩家的伤害。
+        // 冲击中心取弹体在墙面上的最近点（弹体此时贴着或刚碰到墙）。
+        if (!CombatTargeting.TryDamageLocal(other, new SpellImpact(other.ClosestPoint(transform.position), _wallDamage))) return false;
         _hasHit = true;
-        CombatManager.ReportHit(netObj, _damage);
         Destroy(gameObject);
         return true;
     }

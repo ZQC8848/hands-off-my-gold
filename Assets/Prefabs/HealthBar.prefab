@@ -187,7 +187,6 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 2358311389105703099}
-  - component: {fileID: 8875909285897186493}
   m_Layer: 0
   m_Name: HealthBar
   m_TagString: Untagged
@@ -211,19 +210,6 @@ Transform:
   - {fileID: 5246529347919340335}
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!114 &8875909285897186493
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1844126545382856316}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 86c5a5c5861d35e428b0acd24a117c42, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::HealthBarUI
-  fillImage: {fileID: 1281639462312392240}
 --- !u!1 &2156775619376024080
 GameObject:
   m_ObjectHideFlags: 0

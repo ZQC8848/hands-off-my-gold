@@ -52,7 +52,7 @@ public class RoomTrackGenerator : ProceduralMesh, ITrackPath
         LastPlan = null;
         if (rail == null || (_runtimeSnapshot == null && snapshot == null))
             return;
-        var snap = _runtimeSnapshot ?? JsonUtility.FromJson<RoomWalls.RoomSnapshot>(snapshot.text);
+        var snap = _runtimeSnapshot ?? RoomWalls.Parse(snapshot.text);
         Room = RoomLayout.FromSnapshot(snap, classification);
         var watch = System.Diagnostics.Stopwatch.StartNew();
         LastPlan = useGrowPlanner

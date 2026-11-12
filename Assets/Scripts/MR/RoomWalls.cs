@@ -92,6 +92,8 @@ public class RoomWalls : MonoBehaviour
     public float ceilingCellSize = 0.8f;
     [Tooltip("天花板可破坏，破洞后看到竞技场的天空。")]
     public bool breakableCeiling = true;
+    [Tooltip("把扫描整理成闭合、端正的柱体（墙首尾相接、竖直、一样高，地板和天花板水平）。关掉就用扫描原样的墙。")]
+    public bool regularizeRoom = true;
     [Tooltip("VirtualWall 和 Wall 的距离小于这个值、且朝向一致时，视为同一面墙，丢掉 VirtualWall。")]
     public float duplicateWallDistance = 0.25f;
 
@@ -114,6 +116,12 @@ public class RoomWalls : MonoBehaviour
     public RoomInfo Info { get; private set; }
     /// <summary>搭建房间用的锚点数据（真机上是实时查到的，编辑器里是快照）。铁轨生成器读它。</summary>
     public RoomSnapshot Snapshot { get; private set; }
+
+    /// <summary>
+    /// 读一份存下来的房间扫描，并整理成闭合、端正的柱体（见 <see cref="RoomRegularizer"/>）。
+    /// 编辑器里用到快照的地方（搭墙、画线框、预览小镇位置、生成铁轨）都走这里，和真机上看到的是同一个房间。
+    /// </summary>
+    public static RoomSnapshot Parse(string json) => RoomRegularizer.Apply(JsonUtility.FromJson<RoomSnapshot>(json), out _);
     /// <summary>锚点坐标系的根节点（挂在 XR Origin 的 TrackablesParent 下）。快照里的坐标都相对它。</summary>
     public Transform Root { get; private set; }
 
@@ -125,7 +133,7 @@ public class RoomWalls : MonoBehaviour
         if (Application.isEditor)
         {
             if (snapshot != null && buildFromSnapshotInEditor)
-                Build(JsonUtility.FromJson<RoomSnapshot>(snapshot.text));
+                Build(JsonUtility.FromJson<RoomSnapshot>(snapshot.text));   // Build 里面整理
             else
                 Debug.Log("[RoomWalls] 编辑器里没有房间数据，保留原型墙");
             return;
@@ -471,7 +479,7 @@ public class RoomWalls : MonoBehaviour
         center = Vector3.zero; along = Vector3.forward; radius = 0f;
         if (snapshot == null)
             return false;
-        var snap = JsonUtility.FromJson<RoomSnapshot>(snapshot.text);
+        var snap = Parse(snapshot.text);
         var origin = FindFirstObjectByType<XROrigin>();
         Matrix4x4 root = origin != null && origin.TrackablesParent != null
             ? origin.TrackablesParent.localToWorldMatrix
@@ -535,6 +543,12 @@ public class RoomWalls : MonoBehaviour
         if (origin != null)
             root.SetParent(origin.TrackablesParent, false);
         Root = root;
+        // 先把扫描整理成闭合、端正的柱体，后面搭墙、铁轨、小镇用的都是整理过的这一份
+        if (regularizeRoom)
+        {
+            snap = RoomRegularizer.Apply(snap, out string report);
+            Debug.Log("[RoomWalls] " + report);
+        }
         Snapshot = snap;
 
         var surfaces = Classify(snap);
@@ -680,7 +694,7 @@ public class RoomWalls : MonoBehaviour
             return;
         if (_gizmoSource != snapshot)
         {
-            _gizmoSnapshot = JsonUtility.FromJson<RoomSnapshot>(snapshot.text);
+            _gizmoSnapshot = Parse(snapshot.text);
             _gizmoSource = snapshot;
         }
         var origin = FindFirstObjectByType<XROrigin>();

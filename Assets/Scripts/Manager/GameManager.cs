@@ -37,11 +37,7 @@ public class GameManager : NetworkBehaviour
     {
         if (!HasStateAuthority) return;
 
-        if (State == GameState.Playing)
-        {
-            CheckForDeadPlayers();
-        }
-        else if (State == GameState.GameOver)
+        if (State == GameState.GameOver)
         {
             Countdown -= Runner.DeltaTime;
             if (Countdown <= 0f)
@@ -55,27 +51,8 @@ public class GameManager : NetworkBehaviour
             UIManager.Instance?.UpdateCountdown(Countdown);
     }
 
-    void CheckForDeadPlayers()
-    {
-        foreach (var p in FindObjectsByType<MyNetworkPlayer>(FindObjectsSortMode.None))
-        {
-            if (p.Object != null && !p.IsAlive)
-            {
-                LoserPlayerRef = p.Object.InputAuthority;
-                Countdown      = RestartDelay;
-                State          = GameState.GameOver;
-                return;
-            }
-        }
-    }
-
     void RestartGame()
     {
-        foreach (var p in FindObjectsByType<MyNetworkPlayer>(FindObjectsSortMode.None))
-        {
-            if (p.Object != null)
-                p.RpcResetHP();
-        }
         State     = GameState.Playing;
         Countdown = RestartDelay;
     }

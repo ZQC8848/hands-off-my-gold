@@ -358,7 +358,11 @@ public class MinionDirector : MonoBehaviour
     void BuildTableTops()
     {
         if (_tableTops != null)
+        {
+            foreach (var c in _tableTops.GetComponentsInChildren<Collider>())
+                SpellLayers.FurnitureTops.Remove(c);
             Destroy(_tableTops.gameObject);
+        }
         _tableTops = new GameObject("TableTops").transform;
         _tableTops.SetParent(Room, false);
         int layer = LayerMask.NameToLayer("RoomFloor");
@@ -372,7 +376,9 @@ public class MinionDirector : MonoBehaviour
             go.transform.SetParent(_tableTops, false);
             go.transform.localPosition = new Vector3(b.center.x, b.topY - 0.02f, b.center.y);
             go.transform.localRotation = Quaternion.LookRotation(new Vector3(-b.axisX.y, 0f, b.axisX.x), Vector3.up);
-            go.AddComponent<BoxCollider>().size = new Vector3(b.half.x * 2f, 0.04f, b.half.y * 2f);
+            var top = go.AddComponent<BoxCollider>();
+            top.size = new Vector3(b.half.x * 2f, 0.04f, b.half.y * 2f);
+            SpellLayers.FurnitureTops.Add(top);   // 法术的射线跳过它（特效直接穿过家具），金币和碎块照样落在上面
         }
     }
 

@@ -26,22 +26,33 @@ public class SpellVfxWarmup : MonoBehaviour
     public float fadeInSeconds = 0.3f;
 
     static bool s_Done;
+    /// <summary>预热做完了（或者这次不用做）。开场的黑幕（StartupCurtain）等它。</summary>
+    public static bool Finished { get; private set; }
 
     IEnumerator Start()
     {
         if (s_Done)
+        {
+            Finished = true;
             yield break;
+        }
         s_Done = true;
 
         var prefabs = CollectPrefabs();
         if (prefabs.Count == 0)
+        {
+            Finished = true;
             yield break;
+        }
 
         // Wait for the rig and camera to be ready.
         yield return null;
         var cam = Camera.main != null ? Camera.main : FindFirstObjectByType<Camera>();
         if (cam == null)
+        {
+            Finished = true;
             yield break;
+        }
 
         var fader = FindFirstObjectByType<Fader>();
         if (fader != null)
@@ -73,9 +84,14 @@ public class SpellVfxWarmup : MonoBehaviour
         Destroy(holder);
         Debug.Log($"[SpellVfxWarmup] warmed {copies.Count} effects in {(Time.realtimeSinceStartup - t0) * 1000f:F0} ms");
 
-        if (fader != null)
+        Finished = true;
+        // 开场的黑幕还挡着的时候不在这里淡入，由它等所有东西都加载完再统一淡入
+        if (fader != null && !StartupCurtain.Holding)
             yield return fader.Fade(fadeInSeconds, 1f, 0f);
     }
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void ResetStatics() { s_Done = false; Finished = false; }
 
     List<BaseVfx> CollectPrefabs()
     {

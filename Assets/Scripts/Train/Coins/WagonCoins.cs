@@ -76,6 +76,14 @@ public class WagonCoins : MonoBehaviour
         Changed();
     }
 
+    /// <summary>直接把车里的金币设成 n 枚（开局带的那一点）。</summary>
+    public void SetCount(int n)
+    {
+        _reserved.Clear();
+        Heap.SetCoins(n);
+        Changed();
+    }
+
     // ---------------------------------------------------------------- 玩家
 
     /// <summary>离 point 最近、radius 以内、上面没压着别的、没被预约的金币的 uid；没有返回 -1。</summary>

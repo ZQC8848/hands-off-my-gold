@@ -31,8 +31,6 @@ public class BlastDamageEffect : MonoBehaviour, ISpellEffect
 
     public void OnSpellActivate(SpellPayload payload)
     {
-        var casterPlayer = CombatTargeting.GetCasterPlayer(payload.HandInput);
-        var reportedTargets = new HashSet<NetworkObject>();
 
         var hits = Physics.OverlapSphere(
             payload.Source,
@@ -42,7 +40,6 @@ public class BlastDamageEffect : MonoBehaviour, ISpellEffect
 
         foreach (var hit in hits)
         {
-            CombatTargeting.TryReportHit(hit, casterPlayer, damage, reportedTargets);
             hit.GetComponentInParent<NPCDummy>()?.TakeDamage(damage);
         }
 

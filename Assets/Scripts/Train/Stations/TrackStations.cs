@@ -6,7 +6,7 @@ using UnityEngine;
 ///   起点门架 → 装金币站 1（约 40%）→ 装金币站 2（约 75%）→ 终点门架。
 ///
 /// 站点只放在"地面、平直、立柱脚下是空地"的位置：从目标位置开始前后搜索，找到第一个合格的点。
-///  - 起点门架：列车车头停在起点线后 gateGap 处，开局矿车是空的。
+///  - 起点没有门架（用户 2026-11-12 去掉）：列车从轨道最前面发车，开局矿车里带 startCoins 枚金币。
 ///  - 装金币站：列车停在矿车正好在桶下的位置，桶翻过来倒金币；停够时间再出发。
 ///  - 终点门架：车头过线 finishOvershoot 后停下。loop 为真时停 finishHold 秒后回到起点重新开始（测试用）。
 /// 站点之间至少隔 minSpacing 米。合格位置找不到的站点会跳过并打日志。
@@ -28,9 +28,10 @@ public class TrackStations : MonoBehaviour
     public Material paletteMaterial;
 
     [Header("布置")]
-    public float[] stationFractions = { 0.4f, 0.75f };
-    [Tooltip("开局车头离起点线多远（米）。")]
-    public float gateGap = 0.1f;
+    [Tooltip("装金币站在哪：发车位置到终点门架这一段路程的几分之几。两个站把路程三等分：开局带着一点金币跑第一段，每到一站装一次。")]
+    public float[] stationFractions = { 1f / 3f, 2f / 3f };
+    [Tooltip("开局矿车里带多少枚金币（第一段路上小偷就有东西可偷，也让玩家一开始就有东西要守）。")]
+    public int startCoins = 6;
     [Tooltip("车头过终点线多少米后停下。")]
     public float finishOvershoot = 0.3f;
     public float minSpacing = 1.5f;
@@ -96,17 +97,10 @@ public class TrackStations : MonoBehaviour
         var taken = new List<float>();
         var log = new System.Text.StringBuilder();
 
-        // 起点门架：只往前找
-        float s0 = Search(runner.MinLead + frontZ + gateGap, +1, 0.3f, 0.3f, 0.62f, 0f, taken, max: runner.MinLead + frontZ + gateGap + 2f);
-        if (s0 < 0f)
-        {
-            s0 = runner.MinLead + frontZ + gateGap;
-            log.Append("起点门架没有合格位置，放在最前面；");
-        }
-        StartGateS = s0;
-        _startLead = s0 - frontZ - gateGap;
-        Place(gateModel, s0, "StartGate", 0.62f, 0f);
-        taken.Add(s0);
+        // 起点没有门架：列车从轨道最前面发车。s0 是发车时车头前端的位置
+        _startLead = runner.MinLead;
+        float s0 = _startLead + frontZ;
+        StartGateS = -1f;
 
         // 终点门架：只往后找
         float sf = Search(runner.MaxLead + frontZ - finishOvershoot, -1, 0.3f, 0.3f, 0.62f, 0f, taken, min: runner.MaxLead + frontZ - finishOvershoot - 2f);
@@ -124,6 +118,8 @@ public class TrackStations : MonoBehaviour
         float before = 0.5f, after = 0.5f;
         // 先找出所有合格位置，再按目标比例依次挑：离目标最近、且给后面的站留得下位置
         float lo = s0 + 1f, hi = sf - (wagonOff + frontZ) - 0.3f;   // 车头停下时不能越过终点门架
+        // 矿车开局停在 s0 + wagonOff - frontZ；装金币站的位置是矿车停下时所在的位置，所以路程从这里量到终点门架前矿车最后停的地方
+        float runFrom = _startLead + wagonOff, runTo = sf + finishOvershoot - frontZ + wagonOff;
         var valid = new List<float>();
         for (float x = lo; x <= hi; x += 0.05f)
             if (!taken.Exists(t => Mathf.Abs(t - x) < minSpacing) && SpotOK(x, before, after, 0.56f, 0.36f))
@@ -146,7 +142,7 @@ public class TrackStations : MonoBehaviour
                 }
                 return true;
             }
-            float target = stationFractions[i] * L;
+            float target = Mathf.Lerp(runFrom, runTo, stationFractions[i]);
             float best = -1f, bestD = float.MaxValue;
             foreach (float x in valid)
                 if (x >= lowerBound && Fits(x) && Mathf.Abs(x - target) < bestD)
@@ -180,7 +176,7 @@ public class TrackStations : MonoBehaviour
         }
         stops.Add(new TrackRunner.Stop { leadS = sf + finishOvershoot - frontZ, dwell = 0.01f });
 
-        log.Insert(0, $"轨道 {L:F1} m：起点门架 s={s0:F1}，终点门架 s={sf:F1}，装金币站 [{string.Join(", ", _stations.ConvertAll(x => x.s.ToString("F1")))}]。");
+        log.Insert(0, $"轨道 {L:F1} m：发车时车头在 s={s0:F1}（没有起点门架），终点门架 s={sf:F1}，装金币站 [{string.Join(", ", _stations.ConvertAll(x => x.s.ToString("F1")))}]。");
 
         if (runDuration > 0f)
         {
@@ -242,7 +238,7 @@ public class TrackStations : MonoBehaviour
         Lost = LostAimedAtRim = 0;
         Coin.RecycleAll();            // 地上散落的、手里拿着的都清掉
         if (coins != null)
-            coins.Clear();            // 开局空车
+            coins.SetCount(Mathf.Max(0, startCoins));   // 开局车里带一点金币
     }
 
     void OnLost(Coin c)

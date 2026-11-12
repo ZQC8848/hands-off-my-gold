@@ -14,7 +14,7 @@ public class RoomPreview : ProceduralMesh
     {
         if (snapshot == null)
             return;
-        var snap = JsonUtility.FromJson<RoomWalls.RoomSnapshot>(snapshot.text);
+        var snap = RoomWalls.Parse(snapshot.text);
         var room = RoomLayout.FromSnapshot(snap, RoomLayout.Classification.Default);
         float y = room.floorY - 0.002f; // 比地板低一点，铁轨的枕木底面不会和它重合
 

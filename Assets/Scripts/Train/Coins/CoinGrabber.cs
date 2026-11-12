@@ -167,7 +167,9 @@ public class CoinGrabber : MonoBehaviour
         foreach (var c in Coin.LooseCoins)
         {
             float d = Vector3.Distance(point, c.transform.position);
-            if (d < bestD && c.ReservedBy == null)
+            // 被小人"预订"的也能拿（玩家优先）：以前跳过被预订的，场上有收集者或拾荒者时地上的金币一落地就被订走，
+            // 玩家伸手过去没有任何反应（2026-11-12 真机）。拿起来时预订自动取消，那个小人会改找别的。
+            if (d < bestD)
             {
                 bestD = d;
                 bestLoose = c;

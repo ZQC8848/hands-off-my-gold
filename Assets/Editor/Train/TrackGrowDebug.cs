@@ -21,7 +21,7 @@ public static class TrackGrowDebug
     public static string RunSnapshot(string dir, int seed, int count)
     {
         Directory.CreateDirectory(dir);
-        var snap = JsonUtility.FromJson<RoomWalls.RoomSnapshot>(File.ReadAllText(TrackPlannerDebug.SnapshotPath));
+        var snap = RoomWalls.Parse(File.ReadAllText(TrackPlannerDebug.SnapshotPath));
         var room = RoomLayout.FromSnapshot(snap, RoomLayout.Classification.Default);
         var sb = new System.Text.StringBuilder();
         for (int k = 0; k < count; k++)

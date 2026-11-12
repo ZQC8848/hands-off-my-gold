@@ -179,7 +179,7 @@ public static class TrackGrowPlanner
             gateStraight = 1.0f,
             stationStraight = 1.2f,
             endStraight = 1.2f,
-            stationFractions = new[] { 0.4f, 0.75f },
+            stationFractions = new[] { 0.35f, 0.67f },   // 和 TrackStations 的"路程三等分"对应（那边按发车点到终点门架的路程算）
             stationTolerance = 0.18f,
             gatePostX = 0.62f,
             stationPostX = 0.56f,

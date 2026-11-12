@@ -46,17 +46,12 @@ public class BeamDamageEffect : MonoBehaviour, ISpellEffect
     {
         _nextDamageTime = Time.time + Mathf.Max(0.01f, tickInterval);
 
-        var reportedTargets = new HashSet<NetworkObject>();
         var damagedLocal    = new HashSet<ISpellDamageable>();
         float radius = Mathf.Max(0.01f, beamRadius);
         Vector3 delta = target - source;
 
         if (delta.sqrMagnitude <= 0.000001f)
-        {
-            foreach (var hit in Physics.OverlapSphere(source, radius, hitMask & SpellLayers.SpellHitMask, QueryTriggerInteraction.Collide))
-                CombatTargeting.TryReportHit(hit, _casterPlayer, damagePerTick, reportedTargets);
             return;
-        }
 
         var hits = Physics.SphereCastAll(
             source,
@@ -68,7 +63,6 @@ public class BeamDamageEffect : MonoBehaviour, ISpellEffect
 
         foreach (var hit in hits)
         {
-            CombatTargeting.TryReportHit(hit.collider, _casterPlayer, damagePerTick, reportedTargets);
             hit.collider.GetComponentInParent<NPCDummy>()?.TakeDamage(damagePerTick);
             CombatTargeting.TryDamageLocal(hit.collider, new SpellImpact(hit.distance > 0f ? hit.point : source, wallDamagePerTick), damagedLocal);
         }

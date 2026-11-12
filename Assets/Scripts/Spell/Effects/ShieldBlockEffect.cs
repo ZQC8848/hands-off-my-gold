@@ -21,7 +21,7 @@ public class ShieldBlockEffect : MonoBehaviour, ISpellEffect
             return;
         }
 
-        _player.SetBlocking(true, blockedDamageMultiplier);
+        // 玩家没有血量了，护盾不再减伤，只剩特效
     }
 
     public void OnSpellUpdate(SpellPayload payload) { }
@@ -38,9 +38,6 @@ public class ShieldBlockEffect : MonoBehaviour, ISpellEffect
 
     void DeactivateInternal()
     {
-        if (_player != null)
-            _player.SetBlocking(false);
-
         _player = null;
     }
 }

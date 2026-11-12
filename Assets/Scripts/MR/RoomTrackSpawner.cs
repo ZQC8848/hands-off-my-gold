@@ -14,6 +14,8 @@ public class RoomTrackSpawner : MonoBehaviour
     public GameObject[] cars;
     [Tooltip("轨道短于这个长度（米）就不发车（房间太小或数据不完整）。")]
     public float minLength = 2f;
+    [Tooltip("每次打开游戏用当前时间做种子重新规划一条路线。关掉就用轨道生成器上设的固定种子（调试、复现问题时用）。")]
+    public bool randomRouteEachLaunch = true;
 
     bool _spawned;
 
@@ -50,6 +52,13 @@ public class RoomTrackSpawner : MonoBehaviour
         var cam = Camera.main;
         if (cam != null)
             hint = RoomLayout.XZ(roomWalls.Root.InverseTransformPoint(cam.transform.position));
+        if (randomRouteEachLaunch)
+        {
+            // 每次打开游戏换一条路线：用当前时间做随机数种子（同一个房间、同一个种子规划出来的路线是一样的）
+            int seed = unchecked((int)(System.DateTime.UtcNow.Ticks / System.TimeSpan.TicksPerMillisecond)) & 0x7FFFFFFF;
+            track.growSettings.seed = seed;
+            Debug.Log($"[RoomTrackSpawner] 这次的路线种子 {seed}");
+        }
         track.SetRoom(roomWalls.Snapshot, hint);
 
         var plan = track.LastPlan;
