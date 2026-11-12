@@ -76,7 +76,7 @@ public class NightMarket : MonoBehaviour
 
     // ---------------------------------------------------------------- 显示、进出
 
-    /// <summary>传送门立起来了：天变成夜晚，夜市在门洞里看得见。</summary>
+    /// <summary>传送门立起来了：夜市在门洞里看得见。天还是白天（墙洞外的小镇不变），门洞里的夜色是 ShopPortal 盖的一层深蓝；进了门才真的变成夜晚。</summary>
     public void ShowThroughDoor()
     {
         if (director == null || director.track == null || director.track.Room == null)
@@ -85,7 +85,6 @@ public class NightMarket : MonoBehaviour
             Build();
         if (arena != null)
             arena.EnsureActive();
-        SetNight(true);
         if (Current == View.Hidden)
             SetView(View.Door);
     }
@@ -105,6 +104,7 @@ public class NightMarket : MonoBehaviour
         if (Inside || director == null || director.track == null || director.track.Room == null)
             return;
         ShowThroughDoor();
+        SetNight(true);
         Inside = true;
         float t0 = Time.realtimeSinceStartup;
         // 墙和天花板收起来（露天），整个画面都算"洞"：小镇到处都画
@@ -129,6 +129,7 @@ public class NightMarket : MonoBehaviour
             if (go != null) go.SetActive(true);
         _hidden.Clear();
         _stencil.gameObject.SetActive(false);
+        SetNight(false);
         SetView(View.Door);
         director.ShopPaused = false;
         Debug.Log("[NightMarket] 出商店");

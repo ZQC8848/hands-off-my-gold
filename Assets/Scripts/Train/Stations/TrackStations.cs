@@ -40,7 +40,7 @@ public class TrackStations : MonoBehaviour
 
     [Header("行程")]
     [Tooltip("一局从发车到抵达终点的总时长（秒）。车速按轨道长度反算：轨道长就开得快，短就开得慢。0 表示不改车速。")]
-    public float runDuration = 300f;
+    public float runDuration = 300f;   // 场景里暂时是 60（用户 2026-11-11：测试商店用），测完改回 300
     [Tooltip("倒完金币后再多停几秒（设计文档里车站总共停约 25 秒，测试时短一点）。")]
     public float stationExtraDwell = 2.5f;
     public float finishHold = 5f;

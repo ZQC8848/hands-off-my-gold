@@ -87,6 +87,7 @@ public static class ShopSetup
         portal.maskMaterial = mask;
         portal.glowBodyMaterial = bright;
         portal.glowMaterial = glow;
+        portal.nightTintMaterial = Mat("DoorNightTint", Shader.Find("CallMeMerlin/DoorNightTint"));
         EditorUtility.SetDirty(market);
         EditorUtility.SetDirty(portal);
         UnityEditor.SceneManagement.EditorSceneManager.MarkSceneDirty(go.scene);

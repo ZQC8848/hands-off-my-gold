@@ -19921,7 +19921,7 @@ MonoBehaviour:
   finishOvershoot: 0.3
   minSpacing: 1.5
   searchRange: 30
-  runDuration: 300
+  runDuration: 60
   stationExtraDwell: 2.5
   finishHold: 5
   loop: 1
@@ -20329,6 +20329,7 @@ MonoBehaviour:
   maskMaterial: {fileID: 2100000, guid: 6caa085738e064cc0bed6d9d5bff6990, type: 2}
   glowBodyMaterial: {fileID: 2100000, guid: 974b769c0f04b4a919ab1e59d5c4abc7, type: 2}
   glowMaterial: {fileID: 2100000, guid: 59e2d0b50e4bd4c0584a3f86166a7acc, type: 2}
+  nightTintMaterial: {fileID: 2100000, guid: e9ae46589324d46668d203a4e70aaee1, type: 2}
   width: 0.95
   height: 2.05
   hysteresis: 0.12
