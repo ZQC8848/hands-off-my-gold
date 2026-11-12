@@ -58,7 +58,8 @@ public class StartupCurtain : MonoBehaviour
             waited += step;
             // 铁轨规划完（成功或者房间被拒绝都算）、车站布置过、特效预热做完
             var stations = FindFirstObjectByType<TrackStations>();
-            bool trackDone = _roomChecked && (stations == null || stations.BuildVersion > 0 || stations.track == null || stations.track.Length <= 0f);
+            bool trackDone = _roomChecked && (stations == null || stations.BuildVersion > 0 || stations.track == null || stations.track.Length <= 0f
+                                              || RoomTrackSpawner.WaitingForLook);   // 铁轨规划好了，在等玩家看向火车：也算准备好了
             bool ready = trackDone && SpellVfxWarmup.Finished;
             readyFor = ready ? readyFor + step : 0f;
             if (readyFor >= settleSeconds)

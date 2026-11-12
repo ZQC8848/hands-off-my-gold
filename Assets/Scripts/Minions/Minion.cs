@@ -320,6 +320,14 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
         set => transform.localPosition = new Vector3(value.x, Director.FloorY + Height, value.y);
     }
 
+    /// <summary>直接放到寻路图的一个节点上（地面或者桌面）；exact 离节点很近时就站在 exact。商店里买下的雇佣兵用。</summary>
+    public void PlaceOn(int node, Vector2 exact)
+    {
+        Height = Director.Grid.NodeHeight(node);
+        Vector2 at = Director.Grid.NodePos(node);
+        Pos = (at - exact).sqrMagnitude < 0.2f * 0.2f ? exact : at;
+    }
+
     public bool HasPath => pathIndex < path.Count;
     /// <summary>上一次 Advance 时前面被火车挡住了。</summary>
     public bool Blocked { get; protected set; }
@@ -491,20 +499,76 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
         Anim.speed = animSpeed;
         if (_state == state)
             return;
+        // 正在欢呼：站着不动的话接着欢呼，要跑要跳就不欢呼了
+        if (_cheer > 0f)
+        {
+            if (state == "Idle")
+                return;
+            _cheer = 0f;
+        }
         _state = state;
-        // 待机动画从各自随机的位置开始放，几个小人站在一起时动作不会整齐划一
+        // 待机动画有好几个（Idle、Idle2……），每次随机挑一个，站久了隔一阵再换；
+        // 并且从各自随机的位置开始放，几个小人站在一起时动作不会整齐划一
         if (state == "Idle")
-            Anim.CrossFadeInFixedTime(state, fade, 0, _idleOffset);
+        {
+            _idleName = MinionAnims.Pick(Anim, MinionAnims.IdleStates, null) ?? "Idle";
+            _idleSwitch = Time.time + Random.Range(4f, 9f);
+            Anim.CrossFadeInFixedTime(_idleName, fade, 0, _idleOffset);
+        }
         else
             Anim.CrossFadeInFixedTime(state, fade, 0);
     }
     float _idleOffset;
+    string _idleName = "Idle";
+    float _idleSwitch, _cheer;
+
+    /// <summary>欢呼一阵（这一关赢了）：随机放一个胜利动作。之后站着就接着放，一动就停。</summary>
+    public void Cheer(float seconds)
+    {
+        if (Anim == null || Dead)
+            return;
+        string win = MinionAnims.Pick(Anim, MinionAnims.WinStates, null);
+        if (win == null)
+            return;
+        Anim.speed = 1f;
+        Anim.CrossFadeInFixedTime(win, 0.15f);
+        _state = win;
+        _cheer = seconds;
+        if (Face != null) Face.Flash(MinionExpression.Happy, seconds);
+    }
+
+    /// <summary>每帧：欢呼到时间了回到待机；待机久了换一个待机动作。</summary>
+    void AnimVarietyTick(float dt)
+    {
+        if (Anim == null)
+            return;
+        if (_cheer > 0f)
+        {
+            _cheer -= dt;
+            if (_cheer <= 0f)
+            {
+                _state = null;
+                Play("Idle", 0.25f);
+            }
+        }
+        else if (_state == "Idle" && Time.time >= _idleSwitch)
+        {
+            _idleSwitch = Time.time + Random.Range(4f, 9f);
+            string next = MinionAnims.Pick(Anim, MinionAnims.IdleStates, _idleName);
+            if (next != null && next != _idleName)
+            {
+                _idleName = next;
+                Anim.CrossFadeInFixedTime(next, 0.35f);
+            }
+        }
+    }
 
     // ---------------------------------------------------------------- 每帧
 
     void Update()
     {
         float dt = Time.deltaTime;
+        AnimVarietyTick(dt);
         if (_held)
         {
             HeldTick(dt);

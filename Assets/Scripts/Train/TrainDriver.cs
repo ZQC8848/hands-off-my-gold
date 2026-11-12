@@ -17,8 +17,10 @@ public class TrainDriver : MonoBehaviour
     [Tooltip("车上的金币不多于这么多枚（而且已经被偷过）时流泪。")]
     public int lowCoins = 3;
     [Tooltip("平时隔多久回头看一眼金币（秒，随机范围），每次看多久（秒）。")]
-    public Vector2 glanceInterval = new Vector2(9f, 16f);
-    public float glanceSeconds = 1.2f;
+    public Vector2 glanceInterval = new Vector2(22f, 38f);
+    public float glanceSeconds = 0.7f;
+    [Tooltip("回头一次之后，至少隔这么久才会再回头（秒）。小偷不断上车、金币不断被偷时不会一直扭着头（用户 2026-11-12：回头太勤、太久）。")]
+    public float lookCooldown = 8f;
     [Tooltip("被偷之后难过多久、进站之后高兴多久（秒）。")]
     public float sadSeconds = 3f, happySeconds = 2.6f;
 
@@ -115,15 +117,22 @@ public class TrainDriver : MonoBehaviour
     {
         if (_anim == null)
             return;
+        // 胜利动作有好几个（Win、Win2……），每次随机挑一个
+        if (state == "Win")
+            state = MinionAnims.Pick(_anim, MinionAnims.WinStates, null) ?? state;
         _anim.CrossFadeInFixedTime(state, 0.15f);
         _animBack = seconds;
     }
 
+    float _lookReady;
+
     void Look(float seconds)
     {
-        if (_look <= 0f)
-            _lookSign = Random.value < 0.5f ? -1f : 1f; // 这次从哪一边回头
-        _look = Mathf.Max(_look, seconds);
+        if (Time.time < _lookReady)
+            return;
+        _lookReady = Time.time + lookCooldown;
+        _lookSign = Random.value < 0.5f ? -1f : 1f; // 这次从哪一边回头
+        _look = seconds;
     }
 
     void Update()
@@ -148,9 +157,13 @@ public class TrainDriver : MonoBehaviour
                 }
             if (onCart)
             {
-                if (!_thiefOnCart && _face != null)
-                    _face.Flash(MinionExpression.Surprised, 0.9f);
-                Look(0.6f);
+                // 小偷刚上车的那一下才回头（以前只要车上有小偷就一直扭着头）
+                if (!_thiefOnCart)
+                {
+                    if (_face != null)
+                        _face.Flash(MinionExpression.Surprised, 0.9f);
+                    Look(0.6f);
+                }
                 _cartRecent = 2f;
             }
             _thiefOnCart = onCart;
@@ -160,7 +173,7 @@ public class TrainDriver : MonoBehaviour
             if (_director.Stolen > _stolen)
             {
                 SetMood(MinionExpression.Sad, sadSeconds);
-                Look(1f);
+                Look(0.7f);
             }
             _stolen = _director.Stolen;
             // 车上（或者刚从车上下来）的小偷被打倒了

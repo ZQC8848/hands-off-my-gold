@@ -42,6 +42,8 @@ public class NightMarket : MonoBehaviour
     public Material nightWindowMaterial;
     [Tooltip("商人的预制体（戴礼帽的小人，Idle / Win / Lose）。")]
     public GameObject merchantPrefab;
+    [Tooltip("封住商品的球、锁链、锁的材质（CallMeMerlin/ShopSeal）。")]
+    public Material sealMaterial;
 
     [Header("夜晚")]
     public Color moonColor = new Color(0.55f, 0.66f, 1f);
@@ -58,6 +60,10 @@ public class NightMarket : MonoBehaviour
     public bool Inside { get; private set; }
     /// <summary>商人（没有预制体或者还没搭时是 null）。</summary>
     public Transform Merchant { get; private set; }
+    /// <summary>货架（商品、价格、钱包）。夜市搭好之后才有。</summary>
+    public ShopGoods Goods { get; private set; }
+    /// <summary>夜市的东西现在在哪个层上（玩家在夜市里是 ShopInside，隔着门洞看是 ShopDoor）。</summary>
+    public int GoodsLayer => Current == View.Inside ? _insideLayer : _doorLayer;
     /// <summary>每个柜台：台面中心（夜市根节点的局部坐标）、台面尺寸、朝向、能不能摆商品（上面有屏幕的、商人站的那张不摆）。</summary>
     public readonly List<(Vector3 top, Vector2 size, float yaw, bool goods)> Stalls = new();
 
@@ -77,6 +83,7 @@ public class NightMarket : MonoBehaviour
     Renderer _skyDome;
     readonly List<(Renderer r, Material day)> _windows = new();
     readonly List<BreakableWall> _marketWalls = new();
+    readonly List<Collider> _standInColliders = new();
     // 小镇的两份替身：夜晚的（在房间里隔着门洞看）和白天的（在夜市里隔着门洞、再透过墙洞看）
     Transform _doorNight, _doorDay;
     MaterialPropertyBlock _nightBlock, _dayBlock;
@@ -95,7 +102,12 @@ public class NightMarket : MonoBehaviour
             arena.EnsureActive();
         CaptureDay();
         if (Current == View.Hidden)
+        {
+            // 新的一次逛商店：价格按现在的算，上一次买走的重新上货
+            if (Goods != null)
+                Goods.BeginVisit();
             SetView(View.Door);
+        }
     }
 
     /// <summary>传送门收起来了：天变回白天，夜市不显示。</summary>
@@ -175,6 +187,11 @@ public class NightMarket : MonoBehaviour
         SetDoorNight(view == View.Door);
         if (view != View.Inside)
             SetRoomWindow(false);
+        if (Goods != null)
+            Goods.OnViewChanged();
+        // 替身的碰撞体（挡法术用）只在玩家进了夜市之后才有：在房间里时那些位置是真实的家具，法术要穿过去
+        foreach (var c in _standInColliders)
+            if (c != null) c.enabled = view == View.Inside;
     }
 
     /// <summary>记下白天的灯光（太阳、环境光、雾）。只在还是白天的时候记一次。</summary>
@@ -415,6 +432,7 @@ public class NightMarket : MonoBehaviour
             Destroy(_root.gameObject);
         Stalls.Clear();
         _pieces.Clear();
+        _standInColliders.Clear();
         Merchant = null;
         _doorLayer = LayerMask.NameToLayer("ShopDoor");
         _insideLayer = LayerMask.NameToLayer("ShopInside");
@@ -446,11 +464,19 @@ public class NightMarket : MonoBehaviour
             r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             s.SetActive(false);
         }
+        // 货架：把商品摆上柜台
+        Goods = GetComponent<ShopGoods>();
+        if (Goods == null) Goods = gameObject.AddComponent<ShopGoods>();
+        Goods.market = this;
+        Goods.Populate();
         _built = true;
         SetView(View.Hidden);
         Debug.Log($"[NightMarket] 搭好了：家具替身 {standIns} 件（柜台 {Stalls.Count} 个），栅栏 {spans} 段，" +
                   $"商人 {(Merchant != null ? "有" : "没有")}，用时 {(Time.realtimeSinceStartup - t0) * 1000f:F0} ms");
     }
+
+    /// <summary>给货架用：在夜市里加一件东西（见 <see cref="NewPiece"/>）。</summary>
+    public Transform AddPiece(string name, Vector3 center) => NewPiece(name, center);
 
     /// <summary>新的一件东西：一个空物体，下面挂它的网格。center 是它在夜市里的位置（判断在门的哪一侧用）。</summary>
     Transform NewPiece(string name, Vector3 center)
@@ -619,6 +645,16 @@ public class NightMarket : MonoBehaviour
             var body = AddMesh("Body", b, paletteMaterial, piece);
             body.transform.localPosition = origin;
             body.transform.localRotation = rot;
+            // 夜市里法术和特效打在箱子、柜台上（用户 2026-11-12）：按这件家具的包围盒放一个碰撞体。
+            // 小人的寻路用的本来就是这些家具的包围盒（桌面能上去），不用另外处理
+            if (body != null)
+            {
+                var col = body.AddComponent<BoxCollider>();
+                col.center = new Vector3(0f, h * 0.5f, 0f);
+                col.size = new Vector3(w, h, d);
+                col.enabled = false;
+                _standInColliders.Add(col);
+            }
             AddMesh("Lights", bright, glowBodyMaterial, piece);
             AddGlow(glow, piece);
             count++;

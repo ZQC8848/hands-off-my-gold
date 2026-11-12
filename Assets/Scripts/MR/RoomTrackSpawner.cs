@@ -17,7 +17,55 @@ public class RoomTrackSpawner : MonoBehaviour
     [Tooltip("每次打开游戏用当前时间做种子重新规划一条路线。关掉就用轨道生成器上设的固定种子（调试、复现问题时用）。")]
     public bool randomRouteEachLaunch = true;
 
-    bool _spawned;
+    [Header("开场")]
+    [Tooltip("开场先只有火车和它脚下的一小节铁轨。玩家看向火车之后铁轨才长出来、火车才发车，这一关才算开始（小人、撞墙的计时都从这时算）（用户 2026-11-12）。关掉就一加载好直接发车。")]
+    public bool waitForLook = true;
+    [Tooltip("看向火车的判定（用户 2026-11-12：不要太严，火车基本在视野里就算）：视线和火车方向的夹角不超过这么多度，火车在这么多米以内，连续这么久（秒）。")]
+    public float lookAngle = 50f;
+    public float lookDistance = 15f, lookSeconds = 0.1f;
+    [Tooltip("加载完之后至少过这么久才开始判定（秒）：开场的黑幕还没拉开时不算。")]
+    public float lookDelay = 2.5f;
+    [Tooltip("铁轨长出来用多久（秒）。")]
+    public float growSeconds = 2.4f;
+
+    /// <summary>铁轨规划好了，火车摆好了，在等玩家看过来。开场的黑幕把这也算作"准备好了"。</summary>
+    public static bool WaitingForLook { get; private set; }
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void ResetStatics() => WaitingForLook = false;
+
+    bool _spawned, _waiting;
+    float _waitTime, _lookTime;
+
+    void Update()
+    {
+        if (!_waiting)
+            return;
+        _waitTime += Time.unscaledDeltaTime;
+        var cam = Camera.main;
+        if (cam == null || cars == null || cars.Length == 0 || cars[0] == null)
+            return;
+        Vector3 to = cars[0].transform.position - cam.transform.position;
+        bool looking = _waitTime >= lookDelay && to.magnitude <= lookDistance && Vector3.Angle(cam.transform.forward, to) <= lookAngle;
+        _lookTime = looking ? _lookTime + Time.unscaledDeltaTime : 0f;
+        if (_lookTime < lookSeconds)
+            return;
+        _waiting = false;
+        WaitingForLook = false;
+        Debug.Log($"[RoomTrackSpawner] 玩家看向火车了（等了 {_waitTime:F1} 秒）：铁轨长出来，然后发车");
+        track.GrowIn(runner.MinLead + 0.5f, growSeconds, Begin);
+    }
+
+    /// <summary>这一关真正开始：摆车站、发车。小人的寻路图和各种计时都从车站摆好之后才开始。</summary>
+    void Begin()
+    {
+        runner.enabled = true;
+        var stations = GetComponent<TrackStations>();
+        if (stations != null)
+            stations.Build();
+        else
+            runner.Teleport(0f);
+    }
 
     /// <summary>房间检查做完时（铁轨生成之后）。界面据此显示"房间偏小"的提示或"不能进入游戏"的原因；第一版规划器传 null。</summary>
     public static event System.Action<RoomFit> RoomChecked;
@@ -76,11 +124,16 @@ public class RoomTrackSpawner : MonoBehaviour
         foreach (var c in cars)
             if (c != null)
                 c.SetActive(true);
-        runner.enabled = true;
-        var stations = GetComponent<TrackStations>();
-        if (stations != null)
-            stations.Build();
-        else
-            runner.Teleport(0f);
+        if (!waitForLook || track.SectionCount == 0)
+        {
+            Begin();
+            return;
+        }
+        // 开场：火车停在起点，只有脚下的一小节铁轨；等玩家看过来
+        runner.Teleport(runner.MinLead);
+        track.HideBeyond(runner.MinLead + 0.5f);
+        _waiting = true;
+        WaitingForLook = true;
+        _waitTime = _lookTime = 0f;
     }
 }

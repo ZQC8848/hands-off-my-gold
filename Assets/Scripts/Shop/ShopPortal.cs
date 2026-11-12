@@ -27,10 +27,14 @@ public class ShopPortal : MonoBehaviour
     public TrackStations stations;
     public NightMarket market;
     public MinionDirector director;
+    [Tooltip("关和关之间换铁轨的（没有的话到终点直接立传送门，出来后原路重新开局）。")]
+    public TrackRebuilder rebuilder;
     public Material paletteMaterial;
     [Tooltip("只写模板的遮罩材质（Assets/Spikes/WallBreak/WallHoleMask.mat，和墙洞用的是同一个）。")]
     public Material maskMaterial;
     public Material glowBodyMaterial, glowMaterial;
+    [Tooltip("金币面板的材质（Assets/Shop/M_CoinHud.mat）。")]
+    public Material hudMaterial;
 
     public float width = 0.95f, height = 2.05f;
     [Tooltip("门洞一直没占满画面的话，眼睛离门面不到这么远（米）也切换。")]
@@ -74,7 +78,25 @@ public class ShopPortal : MonoBehaviour
         if (market == null || director == null || director.track == null || director.track.Room == null)
             return;
         stations.holdRestart = true;
-        Show();
+        // 火车到终点：不再放新的敌人进来；场上剩下的敌人离场或者被打倒之后这一关才算结束 ——
+        // 这时雇佣兵欢呼，传送门立起来（用户 2026-11-12）。
+        // 等敌人的同时拆铁轨（只留火车停着的那一小节）：拆完之后能放门的地方多得多。
+        director.SpawnsStopped = true;
+        _pending = true;
+        _pendingTime = 0f;
+        _dismantled = rebuilder == null;
+        if (rebuilder != null)
+            rebuilder.FinishLevel(() => _dismantled = true);
+        // 金币面板：到终点时出现在视野左上角，数字从 0 滚到矿车里的金币数（用户 2026-11-12）
+        if (hudMaterial != null)
+        {
+            if (_hud == null)
+            {
+                _hud = gameObject.AddComponent<CoinHud>();
+                _hud.material = hudMaterial;
+            }
+            _hud.Show(() => market != null && market.Goods != null ? market.Goods.Wallet : 0);
+        }
     }
 
     /// <summary>把传送门立起来（测试时也可以直接调用）。</summary>
@@ -84,30 +106,38 @@ public class ShopPortal : MonoBehaviour
             BuildDoor();
         var cam = Camera.main;
         Vector2 player = cam != null ? director.ToRoom(cam.transform.position) : Vector2.zero;
-        if (!FindSpot(player, out Vector2 spot))
+        if (!FindSpot(player, out Vector2 spot, out float yaw, out int blocked))
         {
             Debug.LogWarning("[ShopPortal] 找不到放传送门的空地，这次不开商店");
             stations.holdRestart = false;
-            stations.RestartNow();
+            if (_hud != null) _hud.HideLater();
+            NextRun();
             return;
         }
         Vector2 face = player - spot;
-        float yaw = face.sqrMagnitude > 1e-4f ? Mathf.Atan2(face.x, face.y) * Mathf.Rad2Deg : 0f;
         _door.localPosition = new Vector3(spot.x, director.FloorY, spot.y);
         _door.localRotation = Quaternion.Euler(0f, yaw, 0f);
         _door.gameObject.SetActive(true);
+        _door.localScale = new Vector3(0.6f, 0.001f, 0.6f);
+        _rise = 0f;
         _doorMask.sharedMaterial = _maskFromRoom;
         market.ShowThroughDoor();
         Open = true;
         _entered = false;
         _waited = 0f;
         _doorMask.enabled = true;
-        Debug.Log($"[ShopPortal] 传送门立在 {spot:F2}（离玩家 {face.magnitude:F1} m）");
+        Debug.Log($"[ShopPortal] 传送门立在 {spot:F2}（离玩家 {face.magnitude:F1} m，朝向 {yaw:F0}°，门前门后被挡住的采样点 {blocked} 个）");
     }
+
+    CoinHud _hud;
+    public CoinHud Hud => _hud;
 
     void Close(bool restart)
     {
         Open = false;
+        _pending = false;
+        if (_hud != null)
+            _hud.HideLater();   // 离开商店（或者没进去）几秒后淡出
         if (_door != null)
             _door.gameObject.SetActive(false);
         if (market != null)
@@ -116,13 +146,60 @@ public class ShopPortal : MonoBehaviour
         {
             stations.holdRestart = false;
             if (restart)
-                stations.RestartNow();
+                NextRun();
         }
     }
 
+    /// <summary>下一关：有换铁轨的就换上新铁轨再发车，没有就原路重新开局。</summary>
+    void NextRun()
+    {
+        if (rebuilder != null)
+            rebuilder.StartNextLevel();
+        else if (stations != null)
+            stations.RestartNow();
+    }
+
+    bool _pending, _dismantled;
+    float _pendingTime, _rise = 1f;
+    [Tooltip("火车到终点后最多等这么久（秒）让剩下的敌人离场；到时间还没走完的直接清掉。")]
+    public float clearTimeout = 20f;
+    [Tooltip("传送门从地上长出来用多久（秒）。")]
+    public float riseSeconds = 0.7f;
+
+    /// <summary>火车到终点了，还在等敌人走完、铁轨拆完。</summary>
+    public bool Pending => _pending;
+
     void Update()
     {
-        if (Open && Camera.main != null)
+        if (_pending)
+        {
+            _pendingTime += Time.deltaTime;
+            int enemies = director.EnemyCount;
+            if (_dismantled && (enemies == 0 || _pendingTime >= clearTimeout))
+            {
+                _pending = false;
+                if (enemies > 0)
+                {
+                    Debug.Log($"[ShopPortal] 等了 {_pendingTime:F0} 秒还有 {enemies} 个敌人没走，直接清掉");
+                    director.ClearEnemies();
+                }
+                Debug.Log($"[ShopPortal] 这一关结束（到终点后 {_pendingTime:F1} 秒）：雇佣兵欢呼，立传送门");
+                director.Celebrate(3.5f);
+                Show();
+            }
+            return;
+        }
+        if (!Open)
+            return;
+        if (_rise < 1f)
+        {
+            // 传送门从地上长出来：竖直方向从 0 拉到 1，略带一点过冲
+            _rise = Mathf.Min(1f, _rise + Time.deltaTime / Mathf.Max(0.05f, riseSeconds));
+            float e = 1f - (1f - _rise) * (1f - _rise);
+            float y = e + Mathf.Sin(_rise * Mathf.PI) * 0.12f;
+            _door.localScale = new Vector3(Mathf.Lerp(0.6f, 1f, e), Mathf.Max(0.001f, y), Mathf.Lerp(0.6f, 1f, e));
+        }
+        if (Camera.main != null)
             Tick(Camera.main);
     }
 
@@ -293,15 +370,56 @@ public class ShopPortal : MonoBehaviour
     }
 
     /// <summary>
-    /// 找放门的地方（房间坐标）：能站人，离墙和家具 0.9 米以上，不压着铁轨，离玩家 1.2–3.5 米里最好；
-    /// 这样的没有就放宽到整个房间里离玩家最近的合格位置。
+    /// 找放门的地方和门的朝向（房间坐标）。
+    /// 位置：离墙和家具 0.9 米以上，不压着铁轨（铁轨拆过之后只算留下的那一小节）和立柱，离玩家 1.2–3.5 米里最好。
+    /// 朝向（用户 2026-11-12）：门前门后各要有一条能走的通道 —— 沿门的法线前后各 corridor 米、和门差不多宽的范围里，
+    /// 不能有墙、家具、铁轨。每个位置试八个朝向，先比被挡住的采样点少，再比离玩家合适、门面朝着玩家。
+    /// 一个采样点都不挡的找不到时，用挡得最少的。blocked 返回选中的那个被挡住几个点。
     /// </summary>
-    bool FindSpot(Vector2 player, out Vector2 spot)
+    bool FindSpot(Vector2 player, out Vector2 spot, out float yawDeg, out int blocked)
     {
         spot = default;
+        yawDeg = 0f;
+        blocked = 0;
         var room = director.track.Room;
-        var grid = director.Grid;
         var track = director.track;
+        float keptFrom = rebuilder != null && rebuilder.Dismantled ? rebuilder.KeptFromS : 0f;
+        // 留着的铁轨上的点
+        var rail = new System.Collections.Generic.List<Vector2>();
+        for (float s = keptFrom; s <= track.Length; s += 0.2f)
+        {
+            Vector3 q = track.PoseAt(s).position;
+            rail.Add(new Vector2(q.x, q.z));
+        }
+        int n = room.floor.Count;
+        float WallDistance(Vector2 p)
+        {
+            float best = float.MaxValue;
+            for (int i = 0; i < n; i++)
+            {
+                Vector2 a = room.floor[i], b = room.floor[(i + 1) % n], ab = b - a;
+                float t = ab.sqrMagnitude > 1e-8f ? Mathf.Clamp01(Vector2.Dot(p - a, ab) / ab.sqrMagnitude) : 0f;
+                best = Mathf.Min(best, Vector2.Distance(p, a + ab * t));
+            }
+            return best;
+        }
+        // 一个点能不能站人、走过去：在房间里，离墙、家具、铁轨、立柱有 margin 的距离
+        bool Free(Vector2 p, float margin, float railMargin)
+        {
+            if (!room.InsideFloor(p) || WallDistance(p) < margin)
+                return false;
+            foreach (var box in room.boxes)
+                if (box.kind != RoomLayout.BoxKind.Ignored && box.Contains(p, margin))
+                    return false;
+            foreach (var q in rail)
+                if ((q - p).sqrMagnitude < railMargin * railMargin)
+                    return false;
+            if (stations != null)
+                foreach (var foot in stations.PostFeet)
+                    if ((foot - p).sqrMagnitude < (margin + 0.15f) * (margin + 0.15f))
+                        return false;
+            return true;
+        }
         Vector2 min = room.floor[0], max = room.floor[0];
         foreach (var p in room.floor) { min = Vector2.Min(min, p); max = Vector2.Max(max, p); }
         float best = float.MaxValue;
@@ -310,41 +428,43 @@ public class ShopPortal : MonoBehaviour
         for (float z = min.y; z <= max.y; z += 0.2f)
         {
             var p = new Vector2(x, z);
-            if (!room.InsideFloor(p) || (grid != null && !grid.Walkable(p)))
+            if (!Free(p, 0.9f, 0.85f))
                 continue;
             float d = Vector2.Distance(p, player);
-            float score = d < 1.2f ? 10f + (1.2f - d) : Mathf.Abs(d - 2f);
-            if (score >= best)
-                continue;
-            // 离墙
-            bool ok = true;
-            int n = room.floor.Count;
-            for (int i = 0; i < n && ok; i++)
+            float distanceScore = d < 1.2f ? 10f + (1.2f - d) : Mathf.Abs(d - 2f);
+            if (distanceScore >= best)
+                continue;   // 就算通道全通也比不过已经找到的
+            Vector2 toPlayer = (player - p).normalized;
+            float baseYaw = Mathf.Atan2(toPlayer.x, toPlayer.y) * Mathf.Rad2Deg;
+            for (int k = 0; k < 8; k++)
             {
-                Vector2 a = room.floor[i], b = room.floor[(i + 1) % n], ab = b - a;
-                float t = ab.sqrMagnitude > 1e-8f ? Mathf.Clamp01(Vector2.Dot(p - a, ab) / ab.sqrMagnitude) : 0f;
-                ok = Vector2.Distance(p, a + ab * t) >= 0.9f;
+                // 朝着玩家的方向开始，左右各偏 22.5°、45°……到 90°（门两面都能进，再偏就重复了）
+                float offset = ((k + 1) / 2) * 22.5f * (k % 2 == 0 ? 1f : -1f);
+                if (Mathf.Abs(offset) > 90f)
+                    continue;
+                float yaw = baseYaw + offset;
+                Vector2 f = new Vector2(Mathf.Sin(yaw * Mathf.Deg2Rad), Mathf.Cos(yaw * Mathf.Deg2Rad)), right = new Vector2(f.y, -f.x);
+                int hit = 0;
+                for (float along = 0.3f; along <= corridor + 1e-3f; along += 0.2f)
+                    foreach (float side in new[] { -0.3f, 0f, 0.3f })
+                    {
+                        if (!Free(p + f * along + right * side, 0.25f, 0.3f)) hit++;
+                        if (!Free(p - f * along + right * side, 0.25f, 0.3f)) hit++;
+                    }
+                // 挡住一个采样点的代价比什么都大；其次是离玩家的距离；最后才是门面偏离玩家多少
+                float score = hit * 100f + distanceScore + Mathf.Abs(offset) / 90f * 0.4f;
+                if (score >= best)
+                    continue;
+                best = score;
+                spot = p;
+                yawDeg = yaw;
+                blocked = hit;
+                found = true;
             }
-            // 离家具
-            foreach (var box in room.boxes)
-                if (ok && box.kind != RoomLayout.BoxKind.Ignored && box.Contains(p, 0.9f))
-                    ok = false;
-            // 离车站和门架的立柱
-            if (ok && stations != null)
-                foreach (var foot in stations.PostFeet)
-                    if ((foot - p).sqrMagnitude < 1.0f * 1.0f) { ok = false; break; }
-            // 离铁轨
-            for (float s = 0f; ok && s <= track.Length; s += 0.2f)
-            {
-                Vector3 q = track.PoseAt(s).position;
-                ok = (new Vector2(q.x, q.z) - p).sqrMagnitude >= 0.85f * 0.85f;
-            }
-            if (!ok)
-                continue;
-            best = score;
-            spot = p;
-            found = true;
         }
         return found;
     }
+
+    [Tooltip("门前门后各要留出这么长的通道（米）。")]
+    public float corridor = 1.1f;
 }

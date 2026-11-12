@@ -296,6 +296,47 @@ public class MeshBuilder
 
     // ---------------------------------------------------------------- 输出
 
+    /// <summary>
+    /// 把现在的几何体按三角面分成 groups 组，每组写进一个网格（顶点减去这一组的 pivot，网格放在 pivot 处就和原来重合）。
+    /// groupOf 给出一个三角面的中心属于哪一组。铁轨用它切成一节一节（拆轨、长轨的动画）。
+    /// </summary>
+    public void WriteSplit(System.Func<Vector3, int> groupOf, int groups, IReadOnlyList<Vector3> pivots, IReadOnlyList<Mesh> meshes)
+    {
+        var verts = new List<Vector3>[groups];
+        var normals = new List<Vector3>[groups];
+        var uvs = new List<Vector2>[groups];
+        for (int g = 0; g < groups; g++)
+        {
+            verts[g] = new List<Vector3>();
+            normals[g] = new List<Vector3>();
+            uvs[g] = new List<Vector2>();
+        }
+        for (int t = 0; t < _tris.Count; t += 3)
+        {
+            int a = _tris[t], b = _tris[t + 1], c = _tris[t + 2];
+            int g = Mathf.Clamp(groupOf((_verts[a] + _verts[b] + _verts[c]) / 3f), 0, groups - 1);
+            Vector3 pivot = pivots[g];
+            verts[g].Add(_verts[a] - pivot); verts[g].Add(_verts[b] - pivot); verts[g].Add(_verts[c] - pivot);
+            normals[g].Add(_normals[a]); normals[g].Add(_normals[b]); normals[g].Add(_normals[c]);
+            uvs[g].Add(_uvs[a]); uvs[g].Add(_uvs[b]); uvs[g].Add(_uvs[c]);
+        }
+        var tris = new List<int>();
+        for (int g = 0; g < groups; g++)
+        {
+            var mesh = meshes[g];
+            mesh.Clear();
+            mesh.indexFormat = verts[g].Count > 65535 ? IndexFormat.UInt32 : IndexFormat.UInt16;
+            mesh.SetVertices(verts[g]);
+            mesh.SetNormals(normals[g]);
+            mesh.SetUVs(0, uvs[g]);
+            tris.Clear();
+            for (int i = 0; i < verts[g].Count; i++)
+                tris.Add(i);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateBounds();
+        }
+    }
+
     public void WriteTo(Mesh mesh)
     {
         mesh.Clear();

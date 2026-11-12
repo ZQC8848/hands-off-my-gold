@@ -82,9 +82,7 @@ public class MinionDirector : MonoBehaviour
     public GameObject magePrefab;
     public GameObject collectorPrefab;
     public GameObject chargerPrefab;
-    [Tooltip("最多同时雇几个雇佣兵。")]
-    public int maxAllies = 3;
-    [Tooltip("商店还没做：开局直接带上这些雇佣兵，用来测试。商店做好之后改成调用 HireAlly。")]
+    [Tooltip("开局直接带上这些雇佣兵（测试用）。正常是空的：雇佣兵在商店里买（ShopGoods）。带上的也算已雇的人数，商店的价格跟着涨。")]
     public List<AllySpec> startAllies = new();
 
     public enum AllyKind { Mage, Collector, Charger }
@@ -100,19 +98,58 @@ public class MinionDirector : MonoBehaviour
     readonly List<AllySpec> _hired = new();
     bool _startAlliesHired;
 
-    /// <summary>场上还能不能再放一个敌人（没到同屏上限）。</summary>
-    bool HasRoom => _active.Count < maxActive;
-
-    /// <summary>还能不能再雇（没到 maxAllies）。</summary>
-    public bool CanHire => _hired.Count < maxAllies;
-
-    /// <summary>雇一个雇佣兵（商店调用）：记下来，并马上放到矿车旁边。满员时返回 null。每关开始、重新开局时已经雇的会重新出现在矿车旁边。</summary>
-    public Minion HireAlly(AllySpec spec)
+    /// <summary>场上还能不能再放一个敌人（没到同屏上限）。同屏上限只算敌人，雇佣兵不占名额（用户 2026-11-12）。</summary>
+    bool HasRoom
     {
-        if (_hired.Count >= maxAllies)
-            return null;   // 满员了
+        get
+        {
+            if (SpawnsStopped)
+                return false;
+            int enemies = 0;
+            foreach (var m in _active)
+                if (!m.Friendly) enemies++;
+            return enemies < maxActive;
+        }
+    }
+
+    /// <summary>
+    /// 火车到终点了：不再放新的敌人进来（用户 2026-11-12）。场上剩下的敌人离场或者被打倒之后这一关才算结束。
+    /// 重新开局时自动清掉。
+    /// </summary>
+    [System.NonSerialized] public bool SpawnsStopped;
+
+    /// <summary>场上还有几个敌人（小人和鹅）。</summary>
+    public int EnemyCount
+    {
+        get
+        {
+            int n = Goose.Live.Count;
+            foreach (var m in _active)
+                if (!m.Friendly) n++;
+            return n;
+        }
+    }
+
+    /// <summary>这一关赢了：雇佣兵欢呼。</summary>
+    public void Celebrate(float seconds)
+    {
+        foreach (var m in _active)
+            if (m.Friendly && !m.Dead)
+                m.Cheer(seconds);
+    }
+
+    /// <summary>已经雇了几个雇佣兵（商店按它定价）。雇佣兵不设上限（用户 2026-11-12）。</summary>
+    public int HiredCount => _hired.Count;
+
+    /// <summary>
+    /// 雇一个雇佣兵（商店调用）：记下来，并马上放到场上 —— near（房间坐标）不为空时放在它附近的地面上，否则放在矿车旁边。
+    /// 找不到能站的地方时返回 null（已经记下了，下一局开始时会出现在矿车旁边）。
+    /// 每关开始、重新开局时已经雇的会重新出现在矿车旁边。
+    /// </summary>
+    public Minion HireAlly(AllySpec spec, Vector2? near = null, float height = 0f)
+    {
         _hired.Add(spec);
-        return SpawnAlly(spec, _hired.Count - 1);
+        return SpawnAlly(spec, _hired.Count - 1, near, height);
     }
 
     /// <summary>解雇所有雇佣兵（一整局结束时）。</summary>
@@ -133,8 +170,7 @@ public class MinionDirector : MonoBehaviour
         {
             _startAlliesHired = true;
             foreach (var s in startAllies)
-                if (_hired.Count < maxAllies)
-                    _hired.Add(s);
+                _hired.Add(s);
         }
         _tmp.Clear();
         _tmp.AddRange(_active);
@@ -145,7 +181,7 @@ public class MinionDirector : MonoBehaviour
             SpawnAlly(_hired[i], i);
     }
 
-    Minion SpawnAlly(AllySpec spec, int index)
+    Minion SpawnAlly(AllySpec spec, int index, Vector2? near = null, float height = 0f)
     {
         var prefab = spec.kind == AllyKind.Mage ? magePrefab : spec.kind == AllyKind.Collector ? collectorPrefab : chargerPrefab;
         if (prefab == null || Grid == null || Wagon == null)
@@ -153,6 +189,19 @@ public class MinionDirector : MonoBehaviour
         // 矿车周围一圈里找一个能站的地面格子，几个雇佣兵错开方向
         Vector2 cart = ToRoom(Wagon.transform.position);
         int node = -1;
+        bool placed = false;
+        if (near.HasValue)
+        {
+            // 商店里刚买下：就站在商品原来的位置（柜台的台面上），自己再跳下来；那里站不了就放在旁边最近的地面上
+            int n = Grid.NearestNode(near.Value, height, 0.6f);
+            if (n < 0 || Grid.IsTrack(n))
+                n = Grid.NearestNode(near.Value, 0f, 1.5f);
+            if (n >= 0 && !Grid.IsTrack(n))
+            {
+                node = n;
+                placed = true;
+            }
+        }
         for (int k = 0; k < 12 && node < 0; k++)
         {
             float a = (index * 2.4f + k * 0.9f);
@@ -166,7 +215,9 @@ public class MinionDirector : MonoBehaviour
         if (m is Mage mage)
             mage.element = spec.element;
         m.allySlot = index;
-        m.Init(this, Grid.Center(node), minionScale);
+        m.Init(this, placed ? Grid.NodePos(node) : Grid.Center(node), minionScale);
+        if (placed)
+            m.PlaceOn(node, near.Value);
         _active.Add(m);
         return m;
     }
@@ -574,7 +625,7 @@ public class MinionDirector : MonoBehaviour
             }
         }
         // 笨鹅：第一个装金币站之后才有，场上最多 maxGeese 只，每隔 gooseInterval 秒补一只
-        if (goosePrefab != null && _gooseUnlocked && (!ViaHoles || Breach.HasCeilingHole))
+        if (goosePrefab != null && _gooseUnlocked && !SpawnsStopped && (!ViaHoles || Breach.HasCeilingHole))
         {
             if (_gooseWait < 0f)
                 _gooseWait = Mathf.Max(0f, gooseDelay - (ViaHoles ? TownLead : 0f));
@@ -1200,6 +1251,7 @@ public class MinionDirector : MonoBehaviour
 
     void OnRunRestarted()
     {
+        SpawnsStopped = false;
         // 重新开局：场上的小人全部清掉（金币已经被站点脚本回收了）
         _tmp.Clear();
         _tmp.AddRange(_active);

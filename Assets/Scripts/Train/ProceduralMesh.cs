@@ -39,6 +39,7 @@ public abstract class ProceduralMesh : MonoBehaviour
             GetComponent<MeshRenderer>().sharedMaterial = paletteMaterial;
         _builder.Clear();
         Build(_builder);
+        OnBuilt(_builder);
         _builder.WriteTo(_mesh);
         TriangleCount = _builder.TriangleCount;
         BuildParts();
@@ -75,6 +76,9 @@ public abstract class ProceduralMesh : MonoBehaviour
         TriangleCount += _partBuilder.TriangleCount;
         return t;
     }
+
+    /// <summary>主网格的几何体加完、还没写进网格时调用，子类可以在这里拿构建器里的数据另作他用（铁轨把它切成一节一节）。</summary>
+    protected virtual void OnBuilt(MeshBuilder b) { }
 
     /// <summary>网格重建之后调用，子类在这里更新挂点（乘客位、金币堆位置等）。</summary>
     protected virtual void OnRebuilt() { }

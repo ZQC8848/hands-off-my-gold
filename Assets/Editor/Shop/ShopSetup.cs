@@ -78,6 +78,7 @@ public static class ShopSetup
         market.nightSkyMaterial = nightSky;
         market.nightWindowMaterial = window;
         market.merchantPrefab = merchant;
+        market.sealMaterial = Mat("M_ShopSeal", Shader.Find("CallMeMerlin/ShopSeal"));
         var portal = go.GetComponent<ShopPortal>();
         if (portal == null) portal = go.AddComponent<ShopPortal>();
         portal.stations = go.GetComponent<TrackStations>();
@@ -87,6 +88,25 @@ public static class ShopSetup
         portal.maskMaterial = mask;
         portal.glowBodyMaterial = bright;
         portal.glowMaterial = glow;
+        // 关和关之间换铁轨
+        var rebuilder = go.GetComponent<TrackRebuilder>();
+        if (rebuilder == null) rebuilder = go.AddComponent<TrackRebuilder>();
+        rebuilder.stations = portal.stations;
+        rebuilder.director = director;
+        rebuilder.track = director.track;
+        rebuilder.runner = portal.stations != null ? portal.stations.runner : null;
+        portal.rebuilder = rebuilder;
+        EditorUtility.SetDirty(rebuilder);
+        var hud = Mat("M_CoinHud", Shader.Find("CallMeMerlin/HudUnlit"));
+        hud.SetTexture("_BaseMap", paletteTex);
+        portal.hudMaterial = hud;
+        // 风杖改成在商店里买：开局不归玩家
+        foreach (var w in Object.FindObjectsByType<Wand>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            if (w.element == MagicElement.Wind)
+            {
+                w.owned = false;
+                EditorUtility.SetDirty(w);
+            }
         // 墙上碎块的侧面：换成门洞里不画的材质（不然从门洞里看过去，后面那面墙的碎块侧面是一条条细线）
         if (market.roomWalls != null)
         {

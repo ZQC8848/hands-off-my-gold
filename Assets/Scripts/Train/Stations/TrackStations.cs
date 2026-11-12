@@ -261,6 +261,34 @@ public class TrackStations : MonoBehaviour
     /// <summary>到终点后先不自动重新开局（商店的传送门出现了，等玩家进去逛完、或者过一会儿没进去，再由它调用 RestartNow）。</summary>
     [System.NonSerialized] public bool holdRestart;
 
+    /// <summary>发车时车头在轨道上的位置（弧长）。</summary>
+    public float StartLead => _startLead;
+
+    /// <summary>
+    /// 到终点后铁轨要拆掉（TrackRebuilder）：装金币站跟着拆，终点门架留着。站的立柱不再算障碍（传送门选位置、小人寻路用）。
+    /// </summary>
+    public void RemoveStations()
+    {
+        foreach (var (station, _) in _stations)
+            if (station != null)
+            {
+                _spawned.Remove(station.gameObject);
+                station.gameObject.AddComponent<ShrinkAway>();
+            }
+        _stations.Clear();
+        // 立柱的脚：最前面两个是终点门架的（Build 里先放的门架）
+        if (_postFeet.Count > 2)
+            _postFeet.RemoveRange(2, _postFeet.Count - 2);
+    }
+
+    /// <summary>新的一关：铁轨换过了（或者没换），按现在的铁轨重新摆站、从头发车。</summary>
+    public void NextLevel()
+    {
+        CancelInvoke(nameof(RestartRun));
+        RunRestarted?.Invoke();
+        Build();
+    }
+
     /// <summary>现在就重新开局。</summary>
     public void RestartNow()
     {

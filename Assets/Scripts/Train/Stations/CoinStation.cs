@@ -41,6 +41,71 @@ public class CoinStation : MonoBehaviour
         coinMaterial = material;
         if (bucket != null) _bucketRest = bucket.localRotation;
         if (lever != null) _leverRest = lever.localRotation;
+        BuildFill();
+    }
+
+    Transform _fill;
+
+    /// <summary>
+    /// 桶里的金币（用户 2026-11-12）：装金币之前能看到桶里堆满了金币，倒的时候跟着变少，倒完就没了。
+    /// 一块垫底的金色圆饼加上面散着的十几枚金币，挂在桶上跟着桶翻。大小按桶的包围盒估。
+    /// </summary>
+    void BuildFill()
+    {
+        if (bucket == null || coinMaterial == null)
+            return;
+        var bounds = new Bounds(bucket.position, Vector3.zero);
+        bool any = false;
+        foreach (var r in bucket.GetComponentsInChildren<Renderer>())
+        {
+            if (any) bounds.Encapsulate(r.bounds); else bounds = r.bounds;
+            any = true;
+        }
+        if (!any)
+            return;
+        float radius = Mathf.Min(bounds.size.x, bounds.size.z) * 0.5f * 0.6f;   // 包围盒带着提手和转轴，桶口比它小
+        Vector3 mouth = spawn != null ? spawn.position : new Vector3(bounds.center.x, bounds.max.y, bounds.center.z);
+        mouth.x = bounds.center.x;
+        mouth.z = bounds.center.z;
+        mouth.y = Mathf.Min(mouth.y, bounds.max.y) - 0.035f;
+        var b = new MeshBuilder();
+        b.AddCylinder(Vector3.zero, Vector3.up, radius, 0.03f, 12, TrainColor.DarkGold);
+        var rng = new System.Random(GetInstanceID());
+        float R() => (float)rng.NextDouble();
+        const float coinRadius = 0.042f, coinThickness = 0.016f;
+        for (int i = 0; i < 16; i++)
+        {
+            float a = R() * Mathf.PI * 2f, d = Mathf.Sqrt(R()) * Mathf.Max(0.01f, radius - coinRadius * 0.8f);
+            // 中间高、边上低，堆成一个小丘
+            float h = 0.02f + (1f - d / radius) * 0.05f + R() * 0.01f;
+            Vector3 axis = (Vector3.up + new Vector3(R() - 0.5f, 0f, R() - 0.5f) * 0.9f).normalized;
+            b.AddCylinder(new Vector3(Mathf.Cos(a) * d, h, Mathf.Sin(a) * d), axis, coinRadius, coinThickness, 10, i % 3 == 0 ? TrainColor.DarkGold : TrainColor.Gold);
+        }
+        var mesh = new Mesh { name = "BucketCoins" };
+        b.WriteTo(mesh);
+        var go = new GameObject("BucketCoins");
+        _fill = go.transform;
+        _fill.SetParent(bucket, true);
+        _fill.SetPositionAndRotation(mouth, Quaternion.identity);
+        go.AddComponent<MeshFilter>().sharedMesh = mesh;
+        var mr = go.AddComponent<MeshRenderer>();
+        mr.sharedMaterial = coinMaterial;
+        mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        _fillScale = _fill.localScale;
+    }
+
+    Vector3 _fillScale;
+
+    /// <summary>桶里还剩多少金币（0–1）：跟着倒出去的数量变少，倒完就不显示了。</summary>
+    void SetFill(float left)
+    {
+        if (_fill == null)
+            return;
+        bool on = left > 0.02f;
+        if (_fill.gameObject.activeSelf != on)
+            _fill.gameObject.SetActive(on);
+        if (on)
+            _fill.localScale = new Vector3(_fillScale.x * (0.55f + 0.45f * left), _fillScale.y * left, _fillScale.z * (0.55f + 0.45f * left));
     }
 
     static Transform FindDeep(Transform t, string name)
@@ -80,6 +145,7 @@ public class CoinStation : MonoBehaviour
                 thrown++;
                 next += interval;
             }
+            SetFill(1f - (float)thrown / coinsPerPour);
             yield return null;
         }
         while (thrown < coinsPerPour)
@@ -87,6 +153,7 @@ public class CoinStation : MonoBehaviour
             Throw(wagon, floorY);
             thrown++;
         }
+        SetFill(0f);
 
         // 3. 翻回来
         for (float t = 0f; t < returnTime; t += Time.deltaTime)

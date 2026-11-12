@@ -40,6 +40,8 @@ public class Wand : MonoBehaviour
     [Tooltip("现在握着（或者上一次握着）这根杖的是哪只手。两只手都能拿任何一根杖（用户 2026-11-12）：" +
              "哪只手在杖旁边按握键就握在哪只手里，这个值跟着变。开局时杖出现在这只手旁边。")]
     public bool leftHand;
+    [Tooltip("这根杖是不是已经归玩家。没归玩家的杖不出现，要在商店里买（ShopGoods）；买下时调用 Grant。")]
+    public bool owned = true;
     bool _nearLeft;
     public MagicElement element = MagicElement.Fire;
 
@@ -247,8 +249,33 @@ public class Wand : MonoBehaviour
         ring.GetComponent<MeshRenderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
     }
 
+    /// <summary>商店里买下了这根杖：归玩家，悬在指定的位置（杖的中点在 center），等玩家伸手握住。</summary>
+    public void Grant(Vector3 center, Quaternion rotation)
+    {
+        owned = true;
+        Visible = true;
+        Held = false;
+        Place(center - rotation * Vector3.forward * MidAlong, rotation);
+        BeginFloat();
+    }
+
     void Update()
     {
+        if (!owned)
+        {
+            // 还没买：不出现，也不能握
+            if (_visual.gameObject.activeSelf) _visual.gameObject.SetActive(false);
+            if (_outlineOn)
+            {
+                _outlineOn = false;
+                foreach (var o in _outline)
+                    o.SetActive(false);
+            }
+            Visible = false;
+            Held = false;
+            HandNear = false;
+            return;
+        }
         var s = Hand.Read();
         bool tracked = s.tracked || Hand.Override.HasValue;
         if (tracked && !Visible)

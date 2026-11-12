@@ -1,0 +1,390 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+/// <summary>
+/// 商店的货架：把商品摆到夜市的柜台上，管价格、钱包和交货。一件商品的样子和交互在 <see cref="ShopItem"/>。
+///
+/// 卖的东西：
+///   雇佣兵（火法师、收集者、冲锋手各一个位置）：不设上限，按已经雇的人数翻倍涨价 —— basePrice × 2^人数：20、40、80……
+///   法杖：玩家还没有的杖（现在是风杖）各一个位置，固定价格 wandPrice；买下后杖悬在球原来的位置，以后一直是玩家的。
+/// 一次逛商店（传送门立起来到收起来）之内（用户 2026-11-12）：
+///   价格不变 —— 雇佣兵的价格按传送门立起来那一刻已经雇的人数算，这一次买了几个都不涨，下一次才涨；
+///   买走的位置空着，不再上货；下一次传送门立起来时全部重新上货（已经归玩家的法杖除外）。
+/// 买下的雇佣兵直接出现在球里（站在柜台上），自己跳下来自由行动，以后每一局都跟着矿车。
+/// 钱包就是矿车里的金币（最小接法：还没有结算和单独的钱包）：买东西直接从矿车里扣，金币从矿车飞向商人的钱箱。
+/// 商品只摆在能摆商品的柜台上（上面有屏幕的、商人站的那张不摆）；一张都没有时退而求其次用别的柜台，再没有就摆在商人旁边的地上。
+/// </summary>
+public class ShopGoods : MonoBehaviour
+{
+    public NightMarket market;
+    [Tooltip("第一个雇佣兵的价格；每多雇一个翻一倍。")]
+    public int basePrice = 20;
+    [Tooltip("法杖的价格。")]
+    public int wandPrice = 30;
+    [Tooltip("商品的球心至少离地这么高（米）：矮台子上的商品浮在半空，手刚好够得着。")]
+    public float reachHeight = 0.95f;
+    [Tooltip("一张柜台上相邻两件商品的间距（米）。")]
+    public float spacing = 0.52f;
+
+    [Tooltip("测试用（用户 2026-11-12）：多摆两件固定价格的商品，一件 1 枚金币、一件 100 枚，用来分别试买得起和买不起。买下得到的是风法师 / 水法师。测完关掉。")]
+    public bool testItems = true;
+
+    public readonly List<ShopItem> Items = new();
+    /// <summary>买成了几次、被拒绝了几次（测试看）。</summary>
+    public int Bought { get; private set; }
+    public int Refused { get; private set; }
+
+    static readonly MinionDirector.AllySpec[] k_Stock =
+    {
+        new() { kind = MinionDirector.AllyKind.Mage, element = MageElement.Fire },
+        new() { kind = MinionDirector.AllyKind.Collector },
+        new() { kind = MinionDirector.AllyKind.Charger },
+    };
+
+    MinionDirector Director => market.director;
+
+    WagonCoins Coins
+    {
+        get
+        {
+            var wagon = Director != null ? Director.Wagon : null;
+            foreach (var c in WagonCoins.All)
+                if (c != null && (wagon == null || c.Wagon == wagon))
+                    return c;
+            return null;
+        }
+    }
+
+    /// <summary>玩家现在有多少钱：矿车里的金币数。</summary>
+    public int Wallet => Coins != null ? Coins.Count : 0;
+
+    int _visitHired = -1;
+
+    /// <summary>雇佣兵这一次逛商店的价格：按传送门立起来那一刻已经雇的人数算，这一次之内不变。</summary>
+    public int MercenaryPrice
+    {
+        get
+        {
+            int owned = _visitHired >= 0 ? _visitHired : Director != null ? Director.HiredCount : 0;
+            return (int)Mathf.Min(basePrice * Mathf.Pow(2f, owned), 999999f);
+        }
+    }
+
+    public int PriceOf(ShopItem item) =>
+        item != null && item.fixedPrice >= 0 ? item.fixedPrice : item != null && item.wand != null ? wandPrice : MercenaryPrice;
+
+    /// <summary>
+    /// 新的一次逛商店（传送门立起来了）：记下现在雇了几个人（这一次的价格按它算），上一次买走的位置重新上货。
+    /// 已经归玩家的法杖不再上货。
+    /// </summary>
+    public void BeginVisit()
+    {
+        _visitHired = Director != null ? Director.HiredCount : 0;
+        int stocked = 0;
+        foreach (var item in Items)
+        {
+            if (item == null || (item.wand != null && item.wand.owned))
+                continue;
+            item.Restock();
+            stocked++;
+        }
+        Debug.Log($"[ShopGoods] 新的一次逛商店：上货 {stocked} 件，雇佣兵 {MercenaryPrice} 枚金币（已雇 {_visitHired} 个），矿车里有 {Wallet}");
+    }
+
+    // ---------------------------------------------------------------- 上货
+
+    /// <summary>夜市搭好之后调用：把商品摆上柜台。旧的商品跟着旧的夜市一起拆掉了。</summary>
+    public void Populate()
+    {
+        Items.Clear();
+        _flights.Clear();
+        if (market.sealMaterial == null)
+        {
+            Debug.LogWarning("[ShopGoods] 没有封印球的材质（NightMarket.sealMaterial），不摆商品。先运行 CallMeMerlin/Setup Night Market");
+            return;
+        }
+        var stock = new List<(MinionDirector.AllySpec spec, int fixedPrice, Wand wand)>();
+        foreach (var k in k_Stock)
+            stock.Add((k, -1, null));
+        // 玩家还没有的法杖
+        foreach (var w in FindObjectsByType<Wand>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+            if (!w.owned)
+                stock.Add((default, -1, w));
+        if (testItems)
+        {
+            stock.Add((new MinionDirector.AllySpec { kind = MinionDirector.AllyKind.Mage, element = MageElement.Wind }, 1, null));
+            stock.Add((new MinionDirector.AllySpec { kind = MinionDirector.AllyKind.Mage, element = MageElement.Water }, 100, null));
+        }
+        var slots = new List<(Vector3 at, float yaw)>();
+        // 先用能摆商品的柜台；一个位置都没有再用别的柜台
+        for (int pass = 0; pass < 2 && slots.Count == 0; pass++)
+        {
+            // 每张柜台先各摆一件（分散开），柜台不够再往同一张上加
+            for (int row = 0; slots.Count < stock.Count && row < 4; row++)
+                foreach (var stall in market.Stalls)
+                {
+                    if ((pass == 0 && !stall.goods) || slots.Count >= stock.Count)
+                        continue;
+                    int fit = Mathf.Max(1, Mathf.FloorToInt((stall.size.x - 0.1f) / spacing));
+                    if (row >= fit)
+                        continue;
+                    float x = (row - (fit - 1) * 0.5f) * spacing;
+                    slots.Add((stall.top + Quaternion.Euler(0f, stall.yaw, 0f) * new Vector3(x, 0f, 0f), stall.yaw));
+                }
+        }
+        if (slots.Count == 0 && market.Merchant != null)
+        {
+            // 没有柜台：摆在商人旁边的地上
+            Vector3 m = market.Merchant.localPosition;
+            for (int i = 0; i < stock.Count; i++)
+                slots.Add((new Vector3(m.x, 0f, m.z) + Quaternion.Euler(0f, 360f / stock.Count * i + 60f, 0f) * new Vector3(0f, 0f, 0.7f), 0f));
+        }
+        // 商品的高度（用户 2026-11-12）：要么摆在台面上，要么浮在半空、手刚好够得着；不能陷在桌子里。
+        // 下面压着的家具里最高的那个顶面再往上一点；太矮的话（矮箱子、地上）抬到球心离地 reachHeight
+        var room = Director.track.Room;
+        for (int i = 0; i < slots.Count; i++)
+        {
+            float radius = i < stock.Count && stock[i].wand != null ? 0.24f : 0.2f;
+            Vector2 p = new Vector2(slots[i].at.x, slots[i].at.z);
+            float top = 0f;
+            foreach (var box in room.boxes)
+                if (box.kind != RoomLayout.BoxKind.Ignored && box.Contains(p, radius * 0.9f))
+                    top = Mathf.Max(top, box.topY - room.floorY);
+            float y = Mathf.Max(top + 0.04f, reachHeight - radius * 0.92f);
+            slots[i] = (new Vector3(slots[i].at.x, y, slots[i].at.z), slots[i].yaw);
+        }
+        for (int i = 0; i < slots.Count && i < stock.Count; i++)
+        {
+            var piece = market.AddPiece("Goods " + (stock[i].wand != null ? "Wand " + stock[i].wand.element : stock[i].spec.kind.ToString()), slots[i].at);
+            var go = new GameObject("ShopItem");
+            go.transform.SetParent(piece, false);
+            go.layer = piece.gameObject.layer;
+            go.transform.localPosition = slots[i].at;
+            go.transform.localRotation = Quaternion.Euler(0f, slots[i].yaw, 0f);
+            var item = go.AddComponent<ShopItem>();
+            item.goods = this;
+            item.spec = stock[i].spec;
+            item.fixedPrice = stock[i].fixedPrice;
+            item.wand = stock[i].wand;
+            if (item.wand != null) item.radius = 0.24f;
+            item.Build();
+            Items.Add(item);
+        }
+        Debug.Log($"[ShopGoods] 摆了 {Items.Count} 件商品（能摆商品的柜台 {market.Stalls.FindAll(s => s.goods).Count} 张），雇佣兵现在 {MercenaryPrice} 枚金币");
+    }
+
+    /// <summary>
+    /// 摆在球里的样品：雇佣兵的预制体，走一遍它自己的初始化（换上蓝色身体、法师的帽子颜色、描边），然后关掉脑子和碰撞，
+    /// 只留着待机的动作。描边换成淡红色（没买的商品）。
+    /// </summary>
+    public GameObject MakeDisplay(MinionDirector.AllySpec spec, Transform parent)
+    {
+        var d = Director;
+        var prefab = spec.kind == MinionDirector.AllyKind.Mage ? d.magePrefab : spec.kind == MinionDirector.AllyKind.Collector ? d.collectorPrefab : d.chargerPrefab;
+        if (prefab == null)
+            return null;
+        var go = Instantiate(prefab, parent);
+        go.name = "Display " + spec.kind;
+        var m = go.GetComponent<Minion>();
+        if (m != null)
+        {
+            if (m is Mage mage)
+                mage.element = spec.element;
+            m.Init(d, Vector2.zero, d.minionScale);
+            m.enabled = false;
+        }
+        foreach (var c in go.GetComponentsInChildren<Collider>(true))
+            c.enabled = false;
+        go.transform.localPosition = Vector3.zero;
+        go.transform.localRotation = Quaternion.identity;
+        foreach (var t in go.GetComponentsInChildren<Transform>(true))
+            t.gameObject.layer = parent.gameObject.layer;
+        go.AddComponent<LookAtPlayer>();    // 样品和商人一样，一直水平转向玩家
+        var outline = go.GetComponent<MinionOutline>();
+        if (outline != null)
+            outline.SetColor(ShopItem.PaleRed);
+        return go;
+    }
+
+    /// <summary>摆在球里的法杖样品：杖的模型竖着立在球心，淡红色描边。</summary>
+    public GameObject MakeWandDisplay(Wand wand, Transform parent, Vector3 center)
+    {
+        var go = new GameObject("Display Wand " + wand.element);
+        go.transform.SetParent(parent, false);
+        go.layer = parent.gameObject.layer;
+        if (wand.model != null)
+        {
+            // 模型沿自己的 +Y 立着、底部在原点：往下挪半根杖的长度，让杖的中点在球心
+            var m = Instantiate(wand.model, go.transform, false);
+            float length = wand.tipDistance + wand.gripHeight;
+            m.transform.localPosition = Vector3.down * length * 0.5f;
+            foreach (var r in m.GetComponentsInChildren<Renderer>())
+                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            foreach (var c in m.GetComponentsInChildren<Collider>())
+                c.enabled = false;
+        }
+        go.transform.localPosition = center;
+        go.transform.localRotation = Quaternion.Euler(0f, 0f, -18f);
+        foreach (var t in go.GetComponentsInChildren<Transform>(true))
+            t.gameObject.layer = parent.gameObject.layer;
+        var outline = go.AddComponent<MinionOutline>();
+        outline.outlineShader = wand.outlineShader;
+        outline.SetColor(ShopItem.PaleRed);
+        return go;
+    }
+
+    /// <summary>夜市的显示方式变了。</summary>
+    public void OnViewChanged()
+    {
+        foreach (var item in Items)
+            if (item != null) item.OnViewChanged();
+    }
+
+    // ---------------------------------------------------------------- 买卖
+
+    /// <summary>付钱：够就从矿车里扣掉，金币飞向商人的钱箱，返回 true；不够返回 false，什么都不动。</summary>
+    public bool TryPay(ShopItem item, int price)
+    {
+        var coins = Coins;
+        if (coins == null || coins.Count < price)
+            return false;
+        Vector3 from = coins.TryGetTop(out Vector3 top) ? top : coins.transform.position;
+        coins.SetCount(coins.Count - price);
+        Vector3 to = ChestPosition(item);
+        int n = Mathf.Clamp(price, 3, 12);
+        for (int i = 0; i < n; i++)
+            _flights.Add(new Flight { from = from + Random.insideUnitSphere * 0.04f, to = to + Random.insideUnitSphere * 0.02f, delay = i * 0.045f, duration = Random.Range(0.55f, 0.75f), arc = Random.Range(0.35f, 0.6f) });
+        return true;
+    }
+
+    Vector3 ChestPosition(ShopItem item)
+    {
+        if (market.Merchant != null && market.Merchant.parent != null)
+        {
+            var chest = market.Merchant.parent.Find("Chest");
+            if (chest != null)
+                return chest.position + Vector3.up * 0.09f;
+            return market.Merchant.position + Vector3.up * 0.2f;
+        }
+        return item.Center;
+    }
+
+    public void OnBought(ShopItem item)
+    {
+        Bought++;
+        MerchantPlay("Win");
+        Debug.Log($"[ShopGoods] 买下 {Name(item)}，花了 {PriceOf(item)}，矿车里还剩 {Wallet}");
+    }
+
+    public void OnRefused(ShopItem item)
+    {
+        Refused++;
+        MerchantPlay("Lose");
+        Debug.Log($"[ShopGoods] 买不起 {Name(item)}：要 {PriceOf(item)}，只有 {Wallet}");
+    }
+
+    static string Name(ShopItem item) => item.wand != null ? item.wand.element + " 法杖" : item.spec.kind.ToString();
+
+    /// <summary>
+    /// 交货。雇佣兵：直接出现在球原来的位置（站在柜台上），自己跳下来自由行动。
+    /// 法杖：这根杖归玩家了，悬在球心，玩家伸手握住就能拿走；想放哪放哪，松手就悬在那里。
+    /// </summary>
+    public void Deliver(ShopItem item)
+    {
+        if (item.wand != null)
+        {
+            item.wand.Grant(item.Center, Quaternion.LookRotation(Vector3.up, -item.transform.forward));
+            return;
+        }
+        var d = Director;
+        // 商品的位置是夜市根节点的局部坐标：x、离地板的高度、z（见 NightMarket.Build）
+        float height = d.HeightOf(item.transform.position);
+        var ally = d.HireAlly(item.spec, d.ToRoom(item.transform.position), height);
+        if (ally == null)
+            Debug.LogWarning("[ShopGoods] 雇佣兵没放出来（找不到能站的地方），下一局开始时会出现在矿车旁边");
+        else
+            ally.transform.rotation = item.transform.rotation;
+    }
+
+    float _merchantIdleAt = -1f;
+
+    void MerchantPlay(string state)
+    {
+        if (market.Merchant == null)
+            return;
+        var anim = market.Merchant.GetComponent<Animator>();
+        if (anim == null)
+            return;
+        anim.CrossFadeInFixedTime(state, 0.15f);
+        _merchantIdleAt = Time.time + 1.6f;
+    }
+
+    // ---------------------------------------------------------------- 飞向钱箱的金币
+
+    struct Flight
+    {
+        public Vector3 from, to;
+        public float delay, duration, arc, t;
+        public Transform coin;
+    }
+
+    readonly List<Flight> _flights = new();
+    static Mesh s_Coin;
+
+    static Mesh CoinMesh()
+    {
+        if (s_Coin != null)
+            return s_Coin;
+        var b = new MeshBuilder();
+        b.AddCylinder(Vector3.zero, Vector3.up, 0.03f, 0.011f, 10, TrainColor.Gold);
+        s_Coin = new Mesh { name = "ShopCoin" };
+        b.WriteTo(s_Coin);
+        return s_Coin;
+    }
+
+    void Update()
+    {
+        if (_merchantIdleAt > 0f && Time.time >= _merchantIdleAt)
+        {
+            _merchantIdleAt = -1f;
+            if (market != null && market.Merchant != null)
+            {
+                var anim = market.Merchant.GetComponent<Animator>();
+                if (anim != null) anim.CrossFadeInFixedTime("Idle", 0.25f);
+            }
+        }
+        float dt = Time.deltaTime;
+        for (int i = _flights.Count - 1; i >= 0; i--)
+        {
+            var f = _flights[i];
+            if (f.delay > 0f)
+            {
+                f.delay -= dt;
+                _flights[i] = f;
+                continue;
+            }
+            if (f.coin == null)
+            {
+                var go = new GameObject("PaidCoin");
+                go.transform.SetParent(transform, true);
+                go.layer = market.GoodsLayer;
+                go.AddComponent<MeshFilter>().sharedMesh = CoinMesh();
+                var r = go.AddComponent<MeshRenderer>();
+                r.sharedMaterial = market.glowBodyMaterial;
+                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                f.coin = go.transform;
+            }
+            f.t += dt / f.duration;
+            float k = Mathf.Clamp01(f.t);
+            f.coin.position = Vector3.Lerp(f.from, f.to, k) + Vector3.up * (Mathf.Sin(k * Mathf.PI) * f.arc);
+            f.coin.rotation = Quaternion.Euler(k * 720f, k * 300f, 0f);
+            if (k >= 1f)
+            {
+                Destroy(f.coin.gameObject);
+                _flights.RemoveAt(i);
+                continue;
+            }
+            _flights[i] = f;
+        }
+    }
+}
