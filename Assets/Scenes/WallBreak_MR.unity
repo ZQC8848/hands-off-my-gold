@@ -8814,7 +8814,7 @@ MonoBehaviour:
     minPlayableLength: 6.5
     halfWidth: 0.4
     laneSeparation: 0.9
-    maxDeckHeight: 1.12
+    maxDeckHeight: 1.6
     deckClearance: 0.1
     crossGap: 0.95
     crossPairDistance: 0.65
@@ -8843,7 +8843,7 @@ MonoBehaviour:
     pierSpacing: 0.6
     pierMinHeight: 0.05
   classification:
-    maxBridgeableHeight: 1.2
+    maxBridgeableHeight: 1.5
     ignoreAboveHeight: 1
   railSimplifyTolerance: 0.004
 --- !u!23 &260668465
@@ -19812,6 +19812,8 @@ GameObject:
   - component: {fileID: 980404191}
   - component: {fileID: 980404198}
   - component: {fileID: 980404199}
+  - component: {fileID: 980404201}
+  - component: {fileID: 980404200}
   m_Layer: 0
   m_Name: RoomTrain
   m_TagString: Untagged
@@ -19888,6 +19890,7 @@ MonoBehaviour:
     element: 0
   townLead: 5
   trainMargin: 0.1
+  ShopPaused: 0
   bodySpacing: 0.16
   nudgeSpeed: 0.8
 --- !u!114 &980404187
@@ -20307,6 +20310,55 @@ MonoBehaviour:
   hoverSpin: 90
   throwScale: 1.1
   driveManually: 0
+--- !u!114 &980404200
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 980404180}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 14c58d07cd3e94889a24044849d71b4c, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::ShopPortal
+  stations: {fileID: 980404187}
+  market: {fileID: 980404201}
+  director: {fileID: 980404186}
+  paletteMaterial: {fileID: 2100000, guid: 002432e6dd38d4885875bc70b6687c8c, type: 2}
+  maskMaterial: {fileID: 2100000, guid: 6caa085738e064cc0bed6d9d5bff6990, type: 2}
+  glowBodyMaterial: {fileID: 2100000, guid: 974b769c0f04b4a919ab1e59d5c4abc7, type: 2}
+  glowMaterial: {fileID: 2100000, guid: 59e2d0b50e4bd4c0584a3f86166a7acc, type: 2}
+  width: 0.95
+  height: 2.05
+  hysteresis: 0.12
+  skipSeconds: 30
+--- !u!114 &980404201
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 980404180}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 643c621260e984c1091a3748c03be6ef, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::NightMarket
+  director: {fileID: 980404186}
+  roomWalls: {fileID: 125422797}
+  arena: {fileID: 125422796}
+  paletteMaterial: {fileID: 2100000, guid: 002432e6dd38d4885875bc70b6687c8c, type: 2}
+  glowBodyMaterial: {fileID: 2100000, guid: 974b769c0f04b4a919ab1e59d5c4abc7, type: 2}
+  glowMaterial: {fileID: 2100000, guid: 59e2d0b50e4bd4c0584a3f86166a7acc, type: 2}
+  nightSkyMaterial: {fileID: 2100000, guid: 4e59c30683f2743159fe5265c9f9dd1e, type: 2}
+  nightWindowMaterial: {fileID: 2100000, guid: dc0137ef0c8574c829b000adc16c7fdd, type: 2}
+  merchantPrefab: {fileID: 2030862126168121030, guid: df3d9ed9a56e34d64a96f78a3800b028, type: 3}
+  moonColor: {r: 0.55, g: 0.66, b: 1, a: 1}
+  moonIntensity: 0.4
+  nightAmbient: {r: 0.32, g: 0.35, b: 0.52, a: 1}
+  nightFog: {r: 0.04, g: 0.06, b: 0.15, a: 1}
+  lanternLight: {r: 1, g: 0.62, b: 0.22, a: 1}
 --- !u!1 &987914702
 GameObject:
   m_ObjectHideFlags: 0

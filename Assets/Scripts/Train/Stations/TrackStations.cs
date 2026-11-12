@@ -254,8 +254,18 @@ public class TrackStations : MonoBehaviour
     {
         Debug.Log($"[TrackStations] 到达终点：车里 {Loaded} 枚，撒出 {Lost} 枚");
         Finished?.Invoke();
-        if (loop)
+        if (loop && !holdRestart)
             Invoke(nameof(RestartRun), finishHold);
+    }
+
+    /// <summary>到终点后先不自动重新开局（商店的传送门出现了，等玩家进去逛完、或者过一会儿没进去，再由它调用 RestartNow）。</summary>
+    [System.NonSerialized] public bool holdRestart;
+
+    /// <summary>现在就重新开局。</summary>
+    public void RestartNow()
+    {
+        CancelInvoke(nameof(RestartRun));
+        RestartRun();
     }
 
     /// <summary>火车停进一个装金币站、开始倒金币时。</summary>

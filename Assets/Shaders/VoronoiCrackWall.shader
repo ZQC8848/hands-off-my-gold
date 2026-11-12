@@ -43,6 +43,12 @@ Shader "CallMeMerlin/VoronoiCrackWall"
         {
             Name "ForwardLit"
             Tags { "LightMode" = "UniversalForward" }
+            // 商店传送门的门洞里（模板值 3）不画墙：从门洞里看到的是夜市，不是门后面的墙（见 ShopPortal）
+            Stencil
+            {
+                Ref 3
+                Comp NotEqual
+            }
             // One Zero in both modes: the overlay must replace whatever is behind with its own
             // (mostly transparent) value so the real wall shows through.
             Blend One Zero
@@ -276,6 +282,12 @@ Shader "CallMeMerlin/VoronoiCrackWall"
         {
             Name "DepthOnly"
             Tags { "LightMode" = "DepthOnly" }
+            // 商店传送门的门洞里（模板值 3）不画墙：从门洞里看到的是夜市，不是门后面的墙（见 ShopPortal）
+            Stencil
+            {
+                Ref 3
+                Comp NotEqual
+            }
             ZWrite On
             ColorMask R
 

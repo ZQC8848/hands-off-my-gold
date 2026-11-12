@@ -250,9 +250,31 @@ public class MinionDirector : MonoBehaviour
     public bool Failed { get; private set; }
     float _wait, _debugCoin;
 
+    /// <summary>玩家在商店里：不刷新小人、不推进这一局的进度。盟友自己照常行动。</summary>
+    public bool ShopPaused;
+
+    /// <summary>把场上的敌人、鹅、炸药都清掉（进商店时用）。盟友留着。</summary>
+    public void ClearEnemies()
+    {
+        _tmp.Clear();
+        foreach (var m in _active)
+            if (!m.Friendly)
+                _tmp.Add(m);
+        foreach (var m in _tmp)
+            Despawn(m);
+        for (int i = Goose.Live.Count - 1; i >= 0; i--)
+        {
+            var g = Goose.Live[i];
+            g.Clear();
+            _goosePool.Push(g);
+        }
+        Bomb.RecycleAll();
+        _queue.Clear();
+    }
+
     void Update()
     {
-        if (track == null || track.Room == null || track.Length <= 0f)
+        if (track == null || track.Room == null || track.Length <= 0f || ShopPaused)
             return;
         if (_stations == null)
         {

@@ -159,6 +159,13 @@ public class ArenaPortal : MonoBehaviour
         return n;
     }
 
+    /// <summary>还没破过洞也把竞技场放出来（进商店时要看到整个小镇）。</summary>
+    public void EnsureActive()
+    {
+        if (!arenaRoot.activeSelf)
+            OnFirstBreach(null);
+    }
+
     void OnFirstBreach(BreakableWall wall)
     {
         if (!_placed && !Application.isEditor)
@@ -179,7 +186,7 @@ public class ArenaPortal : MonoBehaviour
             if (c.enabled && !Kept(c.transform)) { c.enabled = false; disabled++; }
         int added = BuildTownColliders();
         Debug.Log($"[ArenaPortal] 关闭竞技场碰撞体 {disabled} 个，小镇加碰撞体 {added} 个");
-        Debug.Log($"[ArenaPortal] {wall.name} 第一次破洞，激活竞技场，用时 {(Time.realtimeSinceStartup - t0) * 1000f:F0} ms");
+        Debug.Log($"[ArenaPortal] {(wall != null ? wall.name : "商店")} 第一次破洞，激活竞技场，用时 {(Time.realtimeSinceStartup - t0) * 1000f:F0} ms");
     }
 
     /// <summary>

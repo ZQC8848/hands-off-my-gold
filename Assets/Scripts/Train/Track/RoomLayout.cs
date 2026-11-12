@@ -56,7 +56,7 @@ public class RoomLayout
         [Tooltip("底面高于这个高度（离地）的东西（挂在高处的窗帘）不挡铁轨。")]
         public float ignoreAboveHeight;
 
-        public static Classification Default => new() { maxBridgeableHeight = 1.2f, ignoreAboveHeight = 1.0f };
+        public static Classification Default => new() { maxBridgeableHeight = 1.5f, ignoreAboveHeight = 1.0f };
     }
 
     public static RoomLayout FromSnapshot(RoomWalls.RoomSnapshot snap, Classification rules)
@@ -104,9 +104,11 @@ public class RoomLayout
                 bottomY = Mathf.Max(bottom, room.floorY),
             };
             float topAboveFloor = top - room.floorY;
-            if (bottom - room.floorY > rules.ignoreAboveHeight)
+            // 屏幕（显示器）当作不存在（用户 2026-11-12）：它们立在桌子上，以前把桌子上方那一块抬高到一米多，
+            // 铁轨要么绕开、要么得架很高的桥。现在规划时只看它下面的桌子。
+            if (bottom - room.floorY > rules.ignoreAboveHeight || a.label == "Screen")
                 box.kind = BoxKind.Ignored;
-            else if ((a.label == "Table" || a.label == "Screen") && topAboveFloor <= rules.maxBridgeableHeight)
+            else if (a.label == "Table" && topAboveFloor <= rules.maxBridgeableHeight)
                 box.kind = BoxKind.Bridgeable;
             else
                 box.kind = BoxKind.Blocking;

@@ -168,7 +168,7 @@ public static class TrackGrowPlanner
             minPlayableLength = 6.5f,
             halfWidth = 0.4f,
             laneSeparation = 0.9f,
-            maxDeckHeight = 1.12f,
+            maxDeckHeight = 1.6f,    // 家具顶面最高 1.5 米也能架桥过去（用户 2026-11-12，原来 1.12 → 顶面 1.02 米）
             deckClearance = 0.1f,
             crossGap = 0.95f,
             crossPairDistance = 0.65f,

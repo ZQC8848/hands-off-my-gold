@@ -11,6 +11,8 @@ public enum TrainColor
     Gold, DarkGold, Wood, DarkWood,
     Iron, Brass, White, Black,
     DarkRed,
+    // 夜市用（2026-11-12）：布篷和毯子的红、橄榄绿，灯笼和火焰的暖黄
+    Cloth, Olive, Lantern,
 }
 
 public static class TrainPalette
@@ -22,7 +24,7 @@ public static class TrainPalette
         Hex(0xC9AF8D), Hex(0x5C5F69), Hex(0x4A4C55), Hex(0x8E3B33),
         Hex(0xF2C230), Hex(0xC9921E), Hex(0xA9825C), Hex(0x6E5038),
         Hex(0x7C8089), Hex(0xC79A4A), Hex(0xEDE6DA), Hex(0x2B2B30),
-        Hex(0x5E2622),
+        Hex(0x5E2622), Hex(0xB4513E), Hex(0x7E8A52), Hex(0xFFC45A),
     };
 
     /// <summary>色块中心的 UV。</summary>
