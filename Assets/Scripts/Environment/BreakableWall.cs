@@ -44,6 +44,8 @@ public class BreakableWall : MonoBehaviour, ISpellDamageable
     public Material crackMaterial;
     [Tooltip("切面材质。")]
     public Material insideMaterial;
+    [Tooltip("还连在墙上的碎块的切面材质（WallInside 着色器：商店传送门的门洞里不画）。为空时用 insideMaterial。")]
+    public Material insideAttachedMaterial;
     [Tooltip("写 stencil 的洞口遮罩材质，为空时不放遮罩（洞后面什么都不显示）。")]
     public Material holeMaskMaterial;
     [Tooltip("真实墙：完好部分透明（只写深度），只叠加裂纹；碎块脱落后换成实心灰色。")]
@@ -272,7 +274,8 @@ public class BreakableWall : MonoBehaviour, ISpellDamageable
         _intactMesh.MarkDynamic();
         go.AddComponent<MeshFilter>().sharedMesh = _intactMesh;
         var r = go.AddComponent<MeshRenderer>();
-        r.sharedMaterials = new[] { _attachedMaterial, _insideMaterial };
+        // 还在墙上的碎块，侧面用门洞里不画的那个材质；掉下来的碎块用 _insideMaterial
+        r.sharedMaterials = new[] { _attachedMaterial, insideAttachedMaterial != null ? insideAttachedMaterial : _insideMaterial };
         r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         RebuildIntactMesh();
     }

@@ -82,6 +82,8 @@ public class RoomWalls : MonoBehaviour
     public Material crackMaterial;
     [Tooltip("切面材质（碎块脱落后露出的断面）。")]
     public Material insideMaterial;
+    [Tooltip("还连在墙上的碎块的切面材质（WallInside 着色器：商店传送门的门洞里不画）。为空时用 insideMaterial。")]
+    public Material insideAttachedMaterial;
     [Tooltip("写 stencil 的洞口遮罩材质（StencilHoleMask），竞技场只从洞里露出来。")]
     public Material holeMaskMaterial;
     [Tooltip("墙厚（米），从真实墙面往墙外长。")]
@@ -704,6 +706,7 @@ public class RoomWalls : MonoBehaviour
         var wall = go.AddComponent<BreakableWall>();
         wall.crackMaterial = crackMaterial;
         wall.insideMaterial = insideMaterial;
+        wall.insideAttachedMaterial = insideAttachedMaterial;
         wall.holeMaskMaterial = holeMaskMaterial;
         wall.overlayOnRealSurface = true;
         wall.cellSize = cell;

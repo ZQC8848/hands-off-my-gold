@@ -162,6 +162,105 @@ public class NightMarket : MonoBehaviour
         if (view == View.Inside)
             foreach (var (go, _) in _pieces)
                 go.SetActive(true);
+        SetDoorNight(view == View.Door);
+    }
+
+    Transform _doorNight;
+    MaterialPropertyBlock _block;
+
+    /// <summary>
+    /// 让一个渲染器用夜晚的环境光，不管场景现在的环境光是什么。环境光（球谐系数）是引擎按物体填的，渲染通道里换不了，
+    /// 只能按渲染器给：光照探针改成"自己提供"，系数放在 MaterialPropertyBlock 里（纯色环境光只有常数项）。
+    /// </summary>
+    void NightAmbientOn(Renderer r, bool on)
+    {
+        if (_block == null)
+        {
+            _block = new MaterialPropertyBlock();
+            Color a = nightAmbient.linear;
+            _block.SetVector("unity_SHAr", new Vector4(0f, 0f, 0f, a.r));
+            _block.SetVector("unity_SHAg", new Vector4(0f, 0f, 0f, a.g));
+            _block.SetVector("unity_SHAb", new Vector4(0f, 0f, 0f, a.b));
+            _block.SetVector("unity_SHBr", Vector4.zero);
+            _block.SetVector("unity_SHBg", Vector4.zero);
+            _block.SetVector("unity_SHBb", Vector4.zero);
+            _block.SetVector("unity_SHC", Vector4.zero);
+        }
+        r.lightProbeUsage = on ? UnityEngine.Rendering.LightProbeUsage.CustomProvided : UnityEngine.Rendering.LightProbeUsage.BlendProbes;
+        r.SetPropertyBlock(on ? _block : null);
+    }
+
+    /// <summary>
+    /// 玩家在房间里、隔着门洞看：门洞里是夜晚，墙洞外还是白天（用户 2026-11-11，方案 C）。
+    /// 小镇在门洞里要按夜晚再画一遍。主光和雾是全局的，<see cref="NightDoorFeature"/> 画之前换掉就行；
+    /// 环境光、天空、窗户的材质是跟着物体走的，一个物体在一帧里只能有一种。所以门洞里画的不是小镇本身，
+    /// 而是它的一份夜晚替身（同样的网格，ShopDoor 层，只在门洞里画）：环境光用夜晚的，天空和窗户换成夜晚的材质。
+    /// 替身只在"传送门立着、玩家在房间里"时存在；白天的小镇照常只在墙洞里画。
+    /// </summary>
+    void SetDoorNight(bool on)
+    {
+        NightDoorFeature.Active = on;
+        var town = arena != null && arena.arenaRoot != null ? arena.arenaRoot.transform : null;
+        if (on)
+        {
+            NightDoorFeature.MoonColor = moonColor;
+            NightDoorFeature.MoonIntensity = moonIntensity;
+            NightDoorFeature.NightFog = nightFog;
+            NightDoorFeature.NightFogStart = 70f;
+            NightDoorFeature.NightFogEnd = 1100f;
+            if (_doorNight == null && town != null)
+                BuildDoorNight(town);
+        }
+        if (_doorNight != null)
+            _doorNight.gameObject.SetActive(on);
+        // 夜市自己的东西：门洞里看时用夜晚的环境光（进门之后场景的环境光本来就是夜晚的，换回默认）
+        if (_root != null)
+            foreach (var r in _root.GetComponentsInChildren<MeshRenderer>(true))
+                NightAmbientOn(r, on);
+        if (_stars != null && town != null)
+        {
+            int layer = on ? _doorLayer : town.gameObject.layer;
+            foreach (var t in _stars.GetComponentsInChildren<Transform>(true))
+                t.gameObject.layer = layer;
+            _stars.gameObject.SetActive(on || _night);
+        }
+    }
+
+    void BuildDoorNight(Transform town)
+    {
+        _doorNight = new GameObject("DoorNight").transform;
+        _doorNight.SetParent(town, false);
+        int windows = 0, copies = 0;
+        foreach (var r in town.GetComponentsInChildren<MeshRenderer>(false))
+        {
+            var mf = r.GetComponent<MeshFilter>();
+            if (!r.enabled || mf == null || mf.sharedMesh == null || r.transform.IsChildOf(_doorNight) || (_stars != null && r.transform.IsChildOf(_stars)))
+                continue;
+            bool sky = r.name == "SkyDome" && nightSkyMaterial != null;
+            var mats = r.sharedMaterials;
+            bool window = false;
+            for (int i = 0; i < mats.Length; i++)
+                if (sky) mats[i] = nightSkyMaterial;
+                else if (nightWindowMaterial != null && mats[i] != null && mats[i].name.StartsWith("M_window")) { mats[i] = nightWindowMaterial; window = true; }
+            var go = new GameObject(r.name + " (night)");
+            go.layer = _doorLayer;
+            go.transform.SetParent(_doorNight, false);
+            go.transform.SetPositionAndRotation(r.transform.position, r.transform.rotation);
+            var ls = r.transform.lossyScale;
+            var ts = town.lossyScale;
+            go.transform.localScale = new Vector3(ls.x / ts.x, ls.y / ts.y, ls.z / ts.z);
+            go.AddComponent<MeshFilter>().sharedMesh = mf.sharedMesh;
+            var nr = go.AddComponent<MeshRenderer>();
+            nr.sharedMaterials = mats;
+            nr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            nr.receiveShadows = r.receiveShadows;
+            NightAmbientOn(nr, true);
+            copies++;
+            if (window) windows++;
+        }
+        if (_stars == null)
+            BuildStars(town);
+        Debug.Log($"[NightMarket] 门洞里的夜晚：小镇的夜晚替身 {copies} 个（其中亮窗 {windows} 个）");
     }
 
     /// <summary>

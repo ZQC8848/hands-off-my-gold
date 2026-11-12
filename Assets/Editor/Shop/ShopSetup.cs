@@ -87,7 +87,16 @@ public static class ShopSetup
         portal.maskMaterial = mask;
         portal.glowBodyMaterial = bright;
         portal.glowMaterial = glow;
-        portal.nightTintMaterial = Mat("DoorNightTint", Shader.Find("CallMeMerlin/DoorNightTint"));
+        // 墙上碎块的侧面：换成门洞里不画的材质（不然从门洞里看过去，后面那面墙的碎块侧面是一条条细线）
+        if (market.roomWalls != null)
+        {
+            var inside = Mat("M_WallInsideAttached", Shader.Find("CallMeMerlin/WallInside"));
+            var source = market.roomWalls.insideMaterial;
+            if (source != null && source.HasProperty("_BaseColor"))
+                inside.SetColor("_BaseColor", source.GetColor("_BaseColor"));
+            market.roomWalls.insideAttachedMaterial = inside;
+            EditorUtility.SetDirty(market.roomWalls);
+        }
         EditorUtility.SetDirty(market);
         EditorUtility.SetDirty(portal);
         UnityEditor.SceneManagement.EditorSceneManager.MarkSceneDirty(go.scene);
@@ -112,15 +121,28 @@ public static class ShopSetup
         int door = 1 << DoorLayer, inside = 1 << InsideLayer;
         data.opaqueLayerMask &= ~(door | inside);
         data.transparentLayerMask &= ~(door | inside);
-        AddFeature(data, "ShopDoorOpaque", RenderPassEvent.AfterRenderingOpaques, RenderQueueType.Opaque, door, 3, CompareFunction.Equal);
+        // 门洞里的不透明物体（小镇和夜市）由 NightDoorFeature 按夜晚的灯光画，原来的 ShopDoorOpaque 关掉
+        var oldDoor = data.rendererFeatures.OfType<RenderObjects>().FirstOrDefault(f => f.name == "ShopDoorOpaque");
+        if (oldDoor != null) { oldDoor.SetActive(false); EditorUtility.SetDirty(oldDoor); }
+        var night = data.rendererFeatures.OfType<NightDoorFeature>().FirstOrDefault();
+        if (night == null)
+        {
+            night = ScriptableObject.CreateInstance<NightDoorFeature>();
+            night.name = "NightDoor";
+            Register(data, night);
+        }
+        night.layers = door;
+        night.stencilReference = 3;
+        night.SetActive(true);
+        EditorUtility.SetDirty(night);
         AddFeature(data, "ShopDoorTransparent", RenderPassEvent.AfterRenderingTransparents, RenderQueueType.Transparent, door, 3, CompareFunction.Equal);
         AddFeature(data, "ShopInsideOpaque", RenderPassEvent.AfterRenderingOpaques, RenderQueueType.Opaque, inside, 1, CompareFunction.Equal);
         AddFeature(data, "ShopInsideTransparent", RenderPassEvent.AfterRenderingTransparents, RenderQueueType.Transparent, inside, 1, CompareFunction.Equal);
         var arena = data.rendererFeatures.OfType<RenderObjects>().FirstOrDefault(f => f.name == "ArenaOpaque");
         if (arena != null)
         {
-            // 参考值 1 不大于模板值就画：模板是 1（墙洞）或 3（商店的门洞）都画，0 不画
-            arena.settings.stencilSettings.stencilCompareFunction = CompareFunction.LessEqual;
+            // 只在墙洞里（模板 = 1）画白天的小镇；门洞里（模板 = 3）的那一遍归 NightDoorFeature
+            arena.settings.stencilSettings.stencilCompareFunction = CompareFunction.Equal;
             EditorUtility.SetDirty(arena);
         }
         EditorUtility.SetDirty(data);
@@ -138,6 +160,21 @@ public static class ShopSetup
         tagManager.ApplyModifiedProperties();
     }
 
+    /// <summary>和渲染器 Inspector 一样把渲染通道注册成渲染器的子资源。</summary>
+    static void Register(UniversalRendererData data, ScriptableRendererFeature feature)
+    {
+        AssetDatabase.AddObjectToAsset(feature, data);
+        var so = new SerializedObject(data);
+        var features = so.FindProperty("m_RendererFeatures");
+        var map = so.FindProperty("m_RendererFeatureMap");
+        features.arraySize++;
+        features.GetArrayElementAtIndex(features.arraySize - 1).objectReferenceValue = feature;
+        AssetDatabase.TryGetGUIDAndLocalFileIdentifier(feature, out _, out long localId);
+        map.arraySize++;
+        map.GetArrayElementAtIndex(map.arraySize - 1).longValue = localId;
+        so.ApplyModifiedProperties();
+    }
+
     static void AddFeature(UniversalRendererData data, string name, RenderPassEvent evt, RenderQueueType queue, int mask, int reference, CompareFunction compare)
     {
         var feature = data.rendererFeatures.OfType<RenderObjects>().FirstOrDefault(f => f.name == name);
@@ -145,17 +182,7 @@ public static class ShopSetup
         {
             feature = ScriptableObject.CreateInstance<RenderObjects>();
             feature.name = name;
-            AssetDatabase.AddObjectToAsset(feature, data);
-            // 和渲染器 Inspector 一样注册子资源
-            var so = new SerializedObject(data);
-            var features = so.FindProperty("m_RendererFeatures");
-            var map = so.FindProperty("m_RendererFeatureMap");
-            features.arraySize++;
-            features.GetArrayElementAtIndex(features.arraySize - 1).objectReferenceValue = feature;
-            AssetDatabase.TryGetGUIDAndLocalFileIdentifier(feature, out _, out long localId);
-            map.arraySize++;
-            map.GetArrayElementAtIndex(map.arraySize - 1).longValue = localId;
-            so.ApplyModifiedProperties();
+            Register(data, feature);
         }
         var s = feature.settings;
         s.passTag = name;

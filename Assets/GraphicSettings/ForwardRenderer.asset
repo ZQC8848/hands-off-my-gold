@@ -74,7 +74,8 @@ MonoBehaviour:
   - {fileID: -3074831840795978686}
   - {fileID: 6971954737749390846}
   - {fileID: 5490213209251000692}
-  m_RendererFeatureMap: 48b39b4a5d47fa304a2da8570235655b1383b073ed32d9385aeab0f870517a0042944b61bb0054d5fe75a71de55bc1607431904ed327314c
+  - {fileID: 2668290742287352664}
+  m_RendererFeatureMap: 48b39b4a5d47fa304a2da8570235655b1383b073ed32d9385aeab0f870517a0042944b61bb0054d5fe75a71de55bc1607431904ed327314c584380fb4aac0725
   m_UseNativeRenderPass: 0
   xrSystemData: {fileID: 0}
   postProcessData: {fileID: 11400000, guid: 41439944d30ece34e96484bdb6645b55, type: 2}
@@ -115,7 +116,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 6b3d386ba5cd94485973aee1479b272e, type: 3}
   m_Name: ShopDoorOpaque
   m_EditorClassIdentifier: Unity.RenderPipelines.Universal.Runtime::UnityEngine.Rendering.Universal.RenderObjects
-  m_Active: 1
+  m_Active: 0
   settings:
     passTag: ShopDoorOpaque
     Event: 300
@@ -145,6 +146,23 @@ MonoBehaviour:
       restoreCamera: 1
       offset: {x: 0, y: 0, z: 0, w: 0}
       cameraFieldOfView: 60
+--- !u!114 &2668290742287352664
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 318a63c7dd1db4ae6aa3eda774bc6e97, type: 3}
+  m_Name: NightDoor
+  m_EditorClassIdentifier: Assembly-CSharp::NightDoorFeature
+  m_Active: 1
+  layers:
+    serializedVersion: 2
+    m_Bits: 16777216
+  stencilReference: 3
 --- !u!114 &3529211724007453512
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -304,7 +322,7 @@ MonoBehaviour:
     stencilSettings:
       overrideStencilState: 1
       stencilReference: 1
-      stencilCompareFunction: 4
+      stencilCompareFunction: 3
       passOperation: 0
       failOperation: 0
       zFailOperation: 0

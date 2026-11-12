@@ -12,8 +12,8 @@ using UnityEngine;
 ///   在房间里：门洞写 3 —— 小镇（模板 ≥ 1 就画）和夜市的东西（ShopDoor 层，模板 = 3 才画）在门洞里画出来，
 ///             墙的着色器在模板 = 3 的地方不画，所以门后面的墙不会挡住。
 ///   在夜市里：门洞写 0 —— 小镇和夜市的东西（ShopInside 层，模板 = 1 才画）在门洞里都不画，透出真实房间。
-/// 天只在玩家进了门之后才变成夜晚（用户 2026-11-11）：在房间里时墙洞外的小镇还是白天。同一帧里画不出两个时间的小镇，
-/// 所以门洞里的夜色是假的：门洞上盖一张深蓝的相乘四边形（DoorNightTint），把门洞里的白天小镇和摊位压成夜色。
+/// 天只在玩家进了门之后才变成夜晚（用户 2026-11-11）：在房间里时墙洞外的小镇还是白天，
+/// 门洞里的小镇和夜市由 NightDoorFeature 按夜晚的灯光再画一遍（方案 C）。
 ///
 /// 门的位置：一块离墙、家具、铁轨都够远的空地，尽量在玩家附近但不贴脸；门面朝着出现时玩家站的方向。
 /// 穿过的判断：头在门洞宽度以内，从门面的一侧到了另一侧（中间留一点余量，站在门框正中不会来回闪）。
@@ -27,8 +27,6 @@ public class ShopPortal : MonoBehaviour
     [Tooltip("只写模板的遮罩材质（Assets/Spikes/WallBreak/WallHoleMask.mat，和墙洞用的是同一个）。")]
     public Material maskMaterial;
     public Material glowBodyMaterial, glowMaterial;
-    [Tooltip("门洞上的夜色（Assets/Shop/DoorNightTint.mat）。玩家在房间里时盖在门洞上。")]
-    public Material nightTintMaterial;
 
     public float width = 0.95f, height = 2.05f;
     [Tooltip("头离门面这么远以外才算在某一侧（米）。")]
@@ -41,7 +39,6 @@ public class ShopPortal : MonoBehaviour
 
     Transform _door;
     Renderer _doorMask;
-    GameObject _tint;
     Material _maskFromRoom, _maskFromMarket;
     int _side;          // 头在门面的哪一侧：+1 / -1，0 = 还没定
     float _waited;
@@ -137,8 +134,6 @@ public class ShopPortal : MonoBehaviour
         var mask = market.Inside ? _maskFromMarket : _maskFromRoom;
         if (_doorMask.sharedMaterial != mask)
             _doorMask.sharedMaterial = mask;
-        if (_tint != null && _tint.activeSelf == market.Inside)
-            _tint.SetActive(!market.Inside);
         if (!market.Inside)
             market.CullForDoor(_door, cam.transform.position);
         if (!_entered)
@@ -207,18 +202,6 @@ public class ShopPortal : MonoBehaviour
         _maskFromMarket.SetInt("_StencilRef", 0);
         _maskFromMarket.renderQueue = maskMaterial.renderQueue + 1;
         _doorMask.sharedMaterial = _maskFromRoom;
-        if (nightTintMaterial != null)
-        {
-            _tint = GameObject.CreatePrimitive(PrimitiveType.Quad);
-            Destroy(_tint.GetComponent<Collider>());
-            _tint.name = "NightTint";
-            _tint.transform.SetParent(_door, false);
-            _tint.transform.localPosition = face.transform.localPosition;
-            _tint.transform.localScale = face.transform.localScale;
-            var tr = _tint.GetComponent<MeshRenderer>();
-            tr.sharedMaterial = nightTintMaterial;
-            tr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-        }
         _door.gameObject.SetActive(false);
 
         void Add(string name, MeshBuilder mb, Material mat)
