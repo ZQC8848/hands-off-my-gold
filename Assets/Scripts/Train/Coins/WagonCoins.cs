@@ -86,10 +86,14 @@ public class WagonCoins : MonoBehaviour
 
     // ---------------------------------------------------------------- 玩家
 
-    /// <summary>离 point 最近、radius 以内、上面没压着别的、没被预约的金币的 uid；没有返回 -1。</summary>
+    /// <summary>
+    /// 离 point 最近、radius 以内、上面没压着别的金币的 uid；没有返回 -1。玩家用。
+    /// 被小偷预约的也算（玩家优先）：以前跳过被预约的，而墙一破小偷就不断赶来、把最上面的几枚都订走，
+    /// 玩家伸手进车斗一枚也拿不起来（2026-11-12 真机）。玩家拿走之后，订了它的小偷到时候改拿别的（见 TakeReserved）。
+    /// </summary>
     public int FindFree(Vector3 point, float radius)
     {
-        int i = Heap.FindFree(point, radius, IsReservedIndex);
+        int i = Heap.FindFree(point, radius, null);
         return i < 0 ? -1 : Heap.UidAt(i);
     }
 
@@ -143,7 +147,7 @@ public class WagonCoins : MonoBehaviour
 
     // ---------------------------------------------------------------- 小人
 
-    /// <summary>预约最上面一枚可拿的金币，返回它的 uid（-1 表示没有）。预约期间玩家拿不到它。</summary>
+    /// <summary>预约最上面一枚可拿的金币，返回它的 uid（-1 表示没有）。预约只在小偷之间有效，玩家照样能拿走它。</summary>
     public int ReserveTop(object who)
     {
         int i = Heap.TopFree(IsReservedIndex);
@@ -157,10 +161,13 @@ public class WagonCoins : MonoBehaviour
     /// <summary>拿走预约的那枚：在它的位置变出真金币，挂到 attach 下（小人的手）。</summary>
     public Coin TakeReserved(int uid, object who, Transform attach)
     {
-        if (!_reserved.TryGetValue(uid, out var owner) || owner != who)
-            return null;
-        _reserved.Remove(uid);
-        int i = Heap.IndexOf(uid);
+        // 预约还在就用掉；预约没了（玩家先拿走了那一枚）就按"那一枚不能拿了"处理，换最上面的一枚
+        bool mine = _reserved.TryGetValue(uid, out var owner) && owner == who;
+        if (mine)
+            _reserved.Remove(uid);
+        else if (owner != null)
+            return null;   // 这枚现在订给了别的小偷
+        int i = mine ? Heap.IndexOf(uid) : -1;
         // 预约之后又有金币落在它上面（不能拿了），就换最上面的一枚
         if (i < 0 || !Heap.IsFree(i))
             i = Heap.TopFree(IsReservedIndex);

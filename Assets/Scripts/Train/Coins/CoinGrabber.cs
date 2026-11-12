@@ -9,7 +9,7 @@ using UnityEngine.XR.Hands;
 /// 悬停提示：手靠近车里的一枚时，金币堆里那一枚藏起来，原处变出一枚浮起、放大的替身（<see cref="WagonCoins.ShowProxy"/>），
 /// 捏住就直接拿走这枚替身，所以拿到的正是手指对着的那枚。靠近地上的金币时它直接放大。
 ///
-/// 空着的那只手一个组件，读手柄（<see cref="ControllerHand"/>）。手里拿着金币、或者正对着一枚可拿的金币时，
+/// 两只手各一个组件（左右手功能一样，用户 2026-11-12），读手柄（<see cref="ControllerHand"/>）。手里拿着金币、或者正对着一枚可拿的金币时，
 /// 这只手算"忙"（<see cref="IsHandBusy"/>），抓小人的组件据此让金币优先。
 /// </summary>
 public class CoinGrabber : MonoBehaviour
@@ -29,7 +29,10 @@ public class CoinGrabber : MonoBehaviour
     [Tooltip("由外部（测试脚本）每帧调用 Tick，不读手柄。")]
     public bool driveManually;
 
-    static readonly bool[] s_Busy = new bool[2];
+    static readonly bool[] s_Busy = new bool[2], s_Holding = new bool[2];
+
+    /// <summary>这只手现在拿着一枚金币（这时不去握法杖）。</summary>
+    public static bool IsHolding(Handedness h) => h == Handedness.Left ? s_Holding[0] : h == Handedness.Right && s_Holding[1];
 
     /// <summary>这只手现在拿着金币，或者正对着一枚可拿的金币（法术系统据此不触发施法）。</summary>
     public static bool IsHandBusy(Handedness h) => h == Handedness.Left ? s_Busy[0] : h == Handedness.Right && s_Busy[1];
@@ -112,7 +115,9 @@ public class CoinGrabber : MonoBehaviour
         foreach (var b in Bomb.Live)
             if (b.CanBeGrabbed && Vector3.Distance(b.GrabCenter, pinchPoint) < grabRadius * 1.5f)
                 bombNear = true;
-        if (MinionGrabber.IsHolding(hand) || bombNear)
+        // 这只手握着法杖（握键和扳机都归法杖用），或者手边悬着一根按握键就能握住的法杖：不碰金币
+        bool wandBusy = Wand.HeldIn(hand == Handedness.Left) != null || Wand.AnyNear(hand == Handedness.Left);
+        if (MinionGrabber.IsHolding(hand) || bombNear || wandBusy)
         {
             ClearHover();
             SetBusy(false);
@@ -284,7 +289,10 @@ public class CoinGrabber : MonoBehaviour
 
     void SetBusy(bool busy)
     {
-        if (hand == Handedness.Left) s_Busy[0] = busy;
-        else if (hand == Handedness.Right) s_Busy[1] = busy;
+        int i = hand == Handedness.Left ? 0 : hand == Handedness.Right ? 1 : -1;
+        if (i < 0)
+            return;
+        s_Busy[i] = busy;
+        s_Holding[i] = _held != null;
     }
 }

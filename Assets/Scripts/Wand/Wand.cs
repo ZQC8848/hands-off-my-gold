@@ -32,12 +32,15 @@ public class Wand : MonoBehaviour
     public static bool AnyNear(bool left)
     {
         foreach (var w in s_All)
-            if (w.HandNear && w.leftHand == left)
+            if (w.HandNear && w._nearLeft == left)
                 return true;
         return false;
     }
 
+    [Tooltip("现在握着（或者上一次握着）这根杖的是哪只手。两只手都能拿任何一根杖（用户 2026-11-12）：" +
+             "哪只手在杖旁边按握键就握在哪只手里，这个值跟着变。开局时杖出现在这只手旁边。")]
     public bool leftHand;
+    bool _nearLeft;
     public MagicElement element = MagicElement.Fire;
 
     [Header("握持")]
@@ -131,7 +134,8 @@ public class Wand : MonoBehaviour
     public float assistAngle = 7f;
     public Color lineColor = new Color(1f, 0.55f, 0.2f, 0.35f);
 
-    public ControllerHand Hand { get; private set; }
+    /// <summary>握着这根杖的那只手的手柄（没握着时是上一次握着它的那只手）。</summary>
+    public ControllerHand Hand => ControllerHand.Get(leftHand);
     /// <summary>杖尖的世界坐标和瞄准方向（吸附之后的）。</summary>
     public Vector3 Tip { get; private set; }
     public Vector3 AimDirection { get; private set; }
@@ -184,7 +188,6 @@ public class Wand : MonoBehaviour
 
     void Awake()
     {
-        Hand = ControllerHand.Get(leftHand);
         _visual = new GameObject("WandVisual").transform;
         _visual.SetParent(transform, false);
         if (model != null)
@@ -248,36 +251,60 @@ public class Wand : MonoBehaviour
     {
         var s = Hand.Read();
         bool tracked = s.tracked || Hand.Override.HasValue;
-        if (tracked)
+        if (tracked && !Visible)
         {
-            Quaternion handRot = s.rotation * Quaternion.Euler(gripEuler);
-            Vector3 handGrip = s.position + s.rotation * gripOffset;
-            if (!Visible)
-            {
-                // 第一次看到手柄：杖出现在手的位置，悬着，等玩家按握键拿
-                Visible = true;
-                Place(handGrip + s.rotation * spawnOffset, handRot);
-                BeginFloat();
-            }
-            // 悬着时：手在杖身旁边、而且没抓着别的东西，按握键就握住
-            bool near = !Held && DistanceToShaft(handGrip) <= grabRadius && !MinionGrabber.IsHolding(Handedness) && HeldIn(leftHand) == null;
-            HandNear = near;
-            if (Held && !s.gripDown)
-            {
-                Held = false;                       // 松开握键：杖留在原地
-                BeginFloat();
-            }
-            else if (near && s.gripDown)
-            {
-                Held = true;
-                HandNear = false;
-                Hand.Haptic(0.4f, 0.04f);
-            }
-            if (Held)
-                Place(handGrip, handRot);
+            // 第一次看到手柄：杖出现在手的位置，悬着，等玩家按握键拿
+            Visible = true;
+            Place(s.position + s.rotation * (GripOffset(leftHand) + spawnOffset), s.rotation * Quaternion.Euler(gripEuler));
+            BeginFloat();
         }
-        else
-            HandNear = false;                       // 手柄丢了：杖停在原地，握着的状态不变，追踪回来接着跟手
+        if (Held)
+        {
+            HandNear = false;
+            // 手柄丢了：杖停在原地，握着的状态不变，追踪回来接着跟手
+            if (tracked)
+            {
+                if (!s.gripDown)
+                {
+                    Held = false;                   // 松开握键：杖留在原地
+                    BeginFloat();
+                }
+                else
+                    Place(s.position + s.rotation * GripOffset(leftHand), s.rotation * Quaternion.Euler(gripEuler));
+            }
+        }
+        else if (Visible)
+        {
+            // 悬着时：哪只手在杖身旁边、没拿着别的东西，按握键就握在哪只手里。先看上一次握它的那只手
+            HandNear = false;
+            for (int k = 0; k < 2 && !Held; k++)
+            {
+                bool left = k == 0 ? leftHand : !leftHand;
+                var hand = ControllerHand.Get(left);
+                var hs = hand.Read();
+                if (!hs.tracked && !hand.Override.HasValue)
+                    continue;
+                var handedness = left ? UnityEngine.XR.Hands.Handedness.Left : UnityEngine.XR.Hands.Handedness.Right;
+                Vector3 handGrip = hs.position + hs.rotation * GripOffset(left);
+                if (DistanceToShaft(handGrip) > grabRadius || MinionGrabber.IsHolding(handedness) || CoinGrabber.IsHolding(handedness) || HeldIn(left) != null)
+                    continue;
+                if (!HandNear)
+                {
+                    HandNear = true;
+                    _nearLeft = left;
+                }
+                if (hs.gripDown)
+                {
+                    leftHand = left;
+                    Held = true;
+                    HandNear = false;
+                    hand.Haptic(0.4f, 0.04f);
+                    s = hs;
+                    tracked = true;
+                    Place(handGrip, hs.rotation * Quaternion.Euler(gripEuler));
+                }
+            }
+        }
         if (Visible && !Held)
             Float();
         _visual.gameObject.SetActive(Visible);
@@ -373,6 +400,9 @@ public class Wand : MonoBehaviour
         _hapticTimer = 0.04f;
         Hand.Haptic(amplitude, 0.06f);
     }
+
+    /// <summary>杖握在这只手里时相对手柄的位置：拳心（左右手是镜像的）。</summary>
+    static Vector3 GripOffset(bool left) => ControllerHandVisual.PalmOffset(left);
 
     UnityEngine.XR.Hands.Handedness Handedness =>
         leftHand ? UnityEngine.XR.Hands.Handedness.Left : UnityEngine.XR.Hands.Handedness.Right;

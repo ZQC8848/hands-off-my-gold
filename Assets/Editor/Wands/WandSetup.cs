@@ -95,7 +95,9 @@ public static class WandSetup
         melee.wand = wand;
 
         root.AddComponent<MinionGrabber>().hand = freeHand;   // 空手：抓、扔、打
-        root.AddComponent<CoinGrabber>().hand = freeHand;     // 空手：拿金币
+        // 两只手功能一样（用户 2026-11-12）：都能握任何一根杖、拿金币、抓小人。握着杖的那只手握键和扳机归杖用，不拿金币
+        root.AddComponent<CoinGrabber>().hand = freeHand;
+        root.AddComponent<CoinGrabber>().hand = wandHand;
 
         // 手部模型：PICO SDK 自带的握着手柄的手。握杖时手不动、手柄模型藏起来，杖摆在拳心里
         wand.gripOffset = ControllerHandVisual.PalmOffset(wandInLeftHand);

@@ -19811,6 +19811,7 @@ GameObject:
   - component: {fileID: 980404192}
   - component: {fileID: 980404191}
   - component: {fileID: 980404198}
+  - component: {fileID: 980404199}
   m_Layer: 0
   m_Name: RoomTrain
   m_TagString: Untagged
@@ -20285,6 +20286,27 @@ MonoBehaviour:
     count: 3
     ceiling: 0
   squadSize: 2
+--- !u!114 &980404199
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 980404180}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ed1e6dece31e74188a37a13031f78d13, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::CoinGrabber
+  hand: 2
+  grabOffset: {x: 0, y: 0, z: 0.1}
+  grabRadius: 0.16
+  hoverLift: 0.025
+  hoverScale: 1.3
+  hoverBob: 0.006
+  hoverSpin: 90
+  throwScale: 1.1
+  driveManually: 0
 --- !u!1 &987914702
 GameObject:
   m_ObjectHideFlags: 0
