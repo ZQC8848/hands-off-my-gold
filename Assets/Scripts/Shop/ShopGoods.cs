@@ -27,7 +27,7 @@ public class ShopGoods : MonoBehaviour
     public float spacing = 0.52f;
 
     [Tooltip("测试用（用户 2026-11-12）：多摆两件固定价格的商品，一件 1 枚金币、一件 100 枚，用来分别试买得起和买不起。买下得到的是风法师 / 水法师。测完关掉。")]
-    public bool testItems = true;
+    public bool testItems = false;
 
     public readonly List<ShopItem> Items = new();
     /// <summary>买成了几次、被拒绝了几次（测试看）。</summary>

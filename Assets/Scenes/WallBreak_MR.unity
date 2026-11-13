@@ -19919,7 +19919,7 @@ MonoBehaviour:
   finishOvershoot: 0.3
   minSpacing: 1.5
   searchRange: 30
-  runDuration: 60
+  runDuration: 120
   stationExtraDwell: 2.5
   finishHold: 5
   loop: 1
