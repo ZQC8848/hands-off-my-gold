@@ -20332,6 +20332,7 @@ MonoBehaviour:
   market: {fileID: 980404201}
   director: {fileID: 980404186}
   rebuilder: {fileID: 980404202}
+  run: {fileID: 1495189106}
   paletteMaterial: {fileID: 2100000, guid: 002432e6dd38d4885875bc70b6687c8c, type: 2}
   maskMaterial: {fileID: 2100000, guid: 6caa085738e064cc0bed6d9d5bff6990, type: 2}
   glowBodyMaterial: {fileID: 2100000, guid: 974b769c0f04b4a919ab1e59d5c4abc7, type: 2}
@@ -27770,6 +27771,106 @@ MeshFilter:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1490645600}
   m_Mesh: {fileID: 10202, guid: 0000000000000000e000000000000000, type: 0}
+--- !u!1 &1495189103
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1495189105}
+  - component: {fileID: 1495189104}
+  - component: {fileID: 1495189106}
+  m_Layer: 0
+  m_Name: GameUi
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &1495189104
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1495189103}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: fa6397d799cf44867a61950a7649e6be, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::GameUi
+  panelMaterial: {fileID: 2100000, guid: c1897da1169064225ab8c8253d9ae293, type: 2}
+  font: {fileID: 11400000, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
+  textMaterial: {fileID: 2100000, guid: 9160ad569ac74485284728c18b2c3392, type: 2}
+  stations: {fileID: 980404187}
+  rebuilder: {fileID: 980404202}
+  portal: {fileID: 980404200}
+  market: {fileID: 980404201}
+  spawner: {fileID: 980404188}
+--- !u!4 &1495189105
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1495189103}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &1495189106
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1495189103}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 828e9aca58f5643c2897f9a7f675eaaa, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::GameRun
+  stations: {fileID: 980404187}
+  rebuilder: {fileID: 980404202}
+  director: {fileID: 980404186}
+  totalLevels: 5
+  plans:
+  - sprinters: 0
+    brutes: 0
+    bombers: 0
+    geese: 0
+    thiefIntervalScale: 1
+    extraThieves: 0
+  - sprinters: 1
+    brutes: 0
+    bombers: 0
+    geese: 0
+    thiefIntervalScale: 0.9
+    extraThieves: 0
+  - sprinters: 1
+    brutes: 1
+    bombers: 0
+    geese: 0
+    thiefIntervalScale: 0.8
+    extraThieves: 1
+  - sprinters: 1
+    brutes: 1
+    bombers: 1
+    geese: 0
+    thiefIntervalScale: 0.7
+    extraThieves: 1
+  - sprinters: 1
+    brutes: 1
+    bombers: 1
+    geese: 1
+    thiefIntervalScale: 0.6
+    extraThieves: 2
 --- !u!1 &1504502841
 GameObject:
   m_ObjectHideFlags: 0
@@ -35804,3 +35905,4 @@ SceneRoots:
   - {fileID: 828756323}
   - {fileID: 125422798}
   - {fileID: 980404190}
+  - {fileID: 1495189105}

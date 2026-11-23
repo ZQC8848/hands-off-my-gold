@@ -58,7 +58,18 @@ public class BombFx : MonoBehaviour
         Destroy(go, 1f);
     }
 
-    static Material s_PuffMat;
+    static Material s_PuffMat, s_VanishMat;
+
+    /// <summary>一团慢慢散开、往上飘的浅色烟（火车到终点时敌人原地消失留下的，用户 2026-11-23）。</summary>
+    public static void Smoke(Vector3 position, float size)
+    {
+        if (s_VanishMat == null)
+            s_VanishMat = Unlit(new Color(0.86f, 0.86f, 0.84f));
+        var go = new GameObject("VanishSmokeFx");
+        go.transform.position = position;
+        Burst(go.transform, "Smoke", s_VanishMat, Resources.GetBuiltinResource<Mesh>("Sphere.fbx"), 10, size * 0.4f, size * 0.7f, size * 0.9f, size * 2.2f, 0.5f, 0.95f, -0.3f);
+        Destroy(go, 1.4f);
+    }
 
     static void Part(Transform parent, string name, Mesh mesh, Material mat, float scale)
     {

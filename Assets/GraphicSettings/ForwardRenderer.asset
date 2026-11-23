@@ -76,7 +76,8 @@ MonoBehaviour:
   - {fileID: 5490213209251000692}
   - {fileID: 2668290742287352664}
   - {fileID: 3361407214507556741}
-  m_RendererFeatureMap: 48b39b4a5d47fa304a2da8570235655b1383b073ed32d9385aeab0f870517a0042944b61bb0054d5fe75a71de55bc1607431904ed327314c584380fb4aac0725857f28560d1ea62e
+  - {fileID: 5795225611878916555}
+  m_RendererFeatureMap: 48b39b4a5d47fa304a2da8570235655b1383b073ed32d9385aeab0f870517a0042944b61bb0054d5fe75a71de55bc1607431904ed327314c584380fb4aac0725857f28560d1ea62ecbe14955fdc66c50
   m_UseNativeRenderPass: 0
   xrSystemData: {fileID: 0}
   postProcessData: {fileID: 11400000, guid: 41439944d30ece34e96484bdb6645b55, type: 2}
@@ -86,7 +87,7 @@ MonoBehaviour:
     m_Bits: 4294967295
   m_OpaqueLayerMask:
     serializedVersion: 2
-    m_Bits: 4176478207
+    m_Bits: 4042260479
   m_TransparentLayerMask:
     serializedVersion: 2
     m_Bits: 524279
@@ -301,6 +302,48 @@ MonoBehaviour:
       overrideStencilState: 1
       stencilReference: 1
       stencilCompareFunction: 3
+      passOperation: 0
+      failOperation: 0
+      zFailOperation: 0
+    cameraSettings:
+      overrideCamera: 0
+      restoreCamera: 1
+      offset: {x: 0, y: 0, z: 0, w: 0}
+      cameraFieldOfView: 60
+--- !u!114 &5795225611878916555
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 6b3d386ba5cd94485973aee1479b272e, type: 3}
+  m_Name: GameUi
+  m_EditorClassIdentifier: Unity.RenderPipelines.Universal.Runtime::UnityEngine.Rendering.Universal.RenderObjects
+  m_Active: 1
+  settings:
+    passTag: GameUi
+    Event: 550
+    filterSettings:
+      RenderQueueType: 1
+      LayerMask:
+        serializedVersion: 2
+        m_Bits: 134217728
+      PassNames: []
+    overrideMaterial: {fileID: 0}
+    overrideMaterialPassIndex: 0
+    overrideShader: {fileID: 0}
+    overrideShaderPassIndex: 0
+    overrideMode: 1
+    overrideDepthState: 0
+    depthCompareFunction: 4
+    enableWrite: 1
+    stencilSettings:
+      overrideStencilState: 0
+      stencilReference: 0
+      stencilCompareFunction: 8
       passOperation: 0
       failOperation: 0
       zFailOperation: 0

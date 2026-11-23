@@ -107,6 +107,9 @@ public class TrackRebuilder : MonoBehaviour
         track.Dismantle(KeptFromS, dismantleSeconds, done);
     }
 
+    /// <summary>新的一局：下一次 StartNextLevel 之后是第 1 关。</summary>
+    public void ResetLevels() => Level = 0;
+
     int NewSeed() => unchecked((int)(System.DateTime.UtcNow.Ticks / System.TimeSpan.TicksPerMillisecond) + Level * 7919) & 0x7FFFFFFF;
 
     /// <summary>开始下一关：等规划好，换上新铁轨，长出来，摆站、发车。</summary>
@@ -116,8 +119,9 @@ public class TrackRebuilder : MonoBehaviour
             return;
         if (_next == null)
         {
-            // 没拆过（没有铁轨可换）：按原来的方式重新开局
-            if (stations != null) stations.RestartNow();
+            // 没拆过（没有铁轨可换）：沿用现在的铁轨开下一关
+            Level = Mathf.Max(1, Level + 1);
+            if (stations != null) stations.NextLevel();
             return;
         }
         Building = true;
@@ -174,14 +178,16 @@ public class TrackRebuilder : MonoBehaviour
                 child.gameObject.AddComponent<ShrinkAway>();
         Debug.Log($"[TrackRebuilder] 第 {Level} 关：{(fresh ? "换上新铁轨" : "沿用旧铁轨")}，全长 {track.Length:F1} m，{track.SectionCount} 节，" +
                   $"生成模型用时 {(Time.realtimeSinceStartup - t0) * 1000f:F0} ms" + (fresh && plan.log.Count > 0 ? "；" + plan.log[^1] : ""));
+        // 站现在就摆（先藏着），铁轨长到哪儿、那儿的金币站和终点门架就跟着弹出来；火车等铁轨长完再开
+        if (stations != null)
+            stations.NextLevel(shown, growSeconds);
+        runner.enabled = false;
         track.GrowIn(shown, growSeconds, () =>
         {
             Building = false;
             runner.enabled = true;
             if (director != null)
                 director.ShopPaused = false;
-            if (stations != null)
-                stations.NextLevel();
         });
     }
 }

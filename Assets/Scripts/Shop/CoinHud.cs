@@ -61,6 +61,7 @@ public class CoinHud : MonoBehaviour
         if (cam == null || material == null)
             return false;
         _root = new GameObject("CoinHud").transform;
+        _root.gameObject.layer = UiPanel.Layer;   // 界面的层：最后画，夜市里的光晕盖不住它
         _root.SetParent(cam.transform, false);
         _root.localPosition = offset;
         // 面板正对着眼睛
@@ -84,6 +85,7 @@ public class CoinHud : MonoBehaviour
         void Add(string name, Mesh mesh, Material mat, Vector3 at)
         {
             var go = new GameObject(name);
+            go.layer = UiPanel.Layer;
             go.transform.SetParent(_root, false);
             go.transform.localPosition = at;
             go.AddComponent<MeshFilter>().sharedMesh = mesh;

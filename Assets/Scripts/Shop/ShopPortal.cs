@@ -29,6 +29,8 @@ public class ShopPortal : MonoBehaviour
     public MinionDirector director;
     [Tooltip("关和关之间换铁轨的（没有的话到终点直接立传送门，出来后原路重新开局）。")]
     public TrackRebuilder rebuilder;
+    [Tooltip("一局五关的总管。最后一关结束时不立传送门，由它结束这一局。为空时每一关都开商店、一直玩下去。")]
+    public GameRun run;
     public Material paletteMaterial;
     [Tooltip("只写模板的遮罩材质（Assets/Spikes/WallBreak/WallHoleMask.mat，和墙洞用的是同一个）。")]
     public Material maskMaterial;
@@ -82,6 +84,8 @@ public class ShopPortal : MonoBehaviour
         // 这时雇佣兵欢呼，传送门立起来（用户 2026-11-12）。
         // 等敌人的同时拆铁轨（只留火车停着的那一小节）：拆完之后能放门的地方多得多。
         director.SpawnsStopped = true;
+        // 用户 2026-11-23：不等敌人自己走了 —— 到终点的这一刻场上的敌人全部原地消失，各留一团烟
+        director.VanishEnemies();
         _pending = true;
         _pendingTime = 0f;
         _dismantled = rebuilder == null;
@@ -131,6 +135,11 @@ public class ShopPortal : MonoBehaviour
 
     CoinHud _hud;
     public CoinHud Hud => _hud;
+
+    /// <summary>门框顶上正中（世界坐标），提示文字挂在这里。门没立起来时是零。</summary>
+    public Vector3 DoorTop => _door != null ? _door.TransformPoint(new Vector3(0f, height, 0f)) : Vector3.zero;
+    /// <summary>这次立起来之后玩家进过商店了。</summary>
+    public bool Entered => _entered;
 
     void Close(bool restart)
     {
@@ -185,7 +194,14 @@ public class ShopPortal : MonoBehaviour
                 }
                 Debug.Log($"[ShopPortal] 这一关结束（到终点后 {_pendingTime:F1} 秒）：雇佣兵欢呼，立传送门");
                 director.Celebrate(3.5f);
-                Show();
+                // 最后一关：没有商店，这一局结束（GameRun 显示结算）
+                if (run != null && run.IsFinalLevel)
+                {
+                    if (_hud != null) _hud.HideLater();
+                    run.EndRun();
+                }
+                else
+                    Show();
             }
             return;
         }

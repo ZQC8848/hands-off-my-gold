@@ -5,6 +5,9 @@ EditorBuildSettings:
   m_ObjectHideFlags: 0
   serializedVersion: 2
   m_Scenes:
+  - enabled: 1
+    path: Assets/Scenes/WallBreak_MR.unity
+    guid: 718d3013355d649de8f7bb96a47bf964
   - enabled: 0
     path: Assets/Photon/FusionAddons/Spaces/Samples/Spaces/Scenes/defaultSpace.unity
     guid: 3eb4d50392881364c8a92d4561751eba
@@ -17,10 +20,10 @@ EditorBuildSettings:
   - enabled: 0
     path: Assets/Photon/FusionAddons/XRShared/Samples/XRHandsSynchronization/Scenes/DemoXRHands.unity
     guid: b3c90c54a9e514173be1079006f22c85
-  - enabled: 1
+  - enabled: 0
     path: Assets/Scenes/Turtorial.unity
     guid: 5bdce2414132af44fa6b2d06a3813bd3
-  - enabled: 1
+  - enabled: 0
     path: Assets/Scenes/DemoXRHands.unity
     guid: c70d815f9cc393043af86db4fe5d6eb0
   m_configObjects:

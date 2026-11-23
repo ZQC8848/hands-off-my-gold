@@ -75,10 +75,24 @@ public class TrackStations : MonoBehaviour
 
     // ---------------------------------------------------------------- 布置
 
+    /// <summary>
+    /// 铁轨正在一节节长出来时摆站：车站和终点门架先藏着，等铁轨长到它们的位置再弹出来。
+    /// popFromS、popSeconds 和 <see cref="RoomTrackGenerator.GrowIn"/> 的两个参数相同。
+    /// </summary>
+    public void Build(float popFromS, float popSeconds)
+    {
+        _popFrom = popFromS;
+        _popSeconds = popSeconds;
+        try { Build(); }
+        finally { _popSeconds = 0f; }
+    }
+
+    float _popFrom, _popSeconds;
+
     public void Build()
     {
         foreach (var go in _spawned)
-            if (go != null)
+            if (go != null && go.GetComponent<ShrinkAway>() == null)   // 正在缩掉的（上一关的终点门架）让它自己缩完
                 Destroy(go);
         _spawned.Clear();
         _stations.Clear();
@@ -238,7 +252,7 @@ public class TrackStations : MonoBehaviour
         Lost = LostAimedAtRim = 0;
         Coin.RecycleAll();            // 地上散落的、手里拿着的都清掉
         if (coins != null)
-            coins.SetCount(Mathf.Max(0, startCoins));   // 开局车里带一点金币
+            coins.SetCount(Mathf.Max(0, LevelCoins));   // 第一关带一点金币；之后带着上一关剩下的
     }
 
     void OnLost(Coin c)
@@ -281,12 +295,25 @@ public class TrackStations : MonoBehaviour
             _postFeet.RemoveRange(2, _postFeet.Count - 2);
     }
 
-    /// <summary>新的一关：铁轨换过了（或者没换），按现在的铁轨重新摆站、从头发车。</summary>
-    public void NextLevel()
+    /// <summary>
+    /// 这一关开始时车上的金币数：第一关是 startCoins，之后是上一关结束、逛完商店后剩下的（一局五关，钱跟着车走）。
+    /// 重新开始这一关时也回到这个数。
+    /// </summary>
+    public int LevelCoins => _levelCoins >= 0 ? _levelCoins : startCoins;
+    int _levelCoins = -1;
+    bool _freshRun;
+
+    /// <summary>下一次 NextLevel 是新的一局的第一关：金币回到 startCoins，不带上一局剩下的。</summary>
+    public void NewRunNext() => _freshRun = true;
+
+    /// <summary>新的一关：铁轨换过了（或者没换），按现在的铁轨重新摆站、从头发车。车上的金币带过来。</summary>
+    public void NextLevel(float popFromS = 0f, float popSeconds = 0f)
     {
+        _levelCoins = _freshRun ? -1 : Loaded;
+        _freshRun = false;
         CancelInvoke(nameof(RestartRun));
         RunRestarted?.Invoke();
-        Build();
+        Build(popFromS, popSeconds);
     }
 
     /// <summary>现在就重新开局。</summary>
@@ -384,6 +411,8 @@ public class TrackStations : MonoBehaviour
                     mf.gameObject.AddComponent<MeshCollider>().sharedMesh = mf.sharedMesh;
         }
         AddLegs(holder, pose.position, right, f, postX, postY);
+        if (_popSeconds > 0f && s > _popFrom)
+            PopIn.Add(holder.gameObject, _popSeconds * (s - _popFrom) / Mathf.Max(0.01f, track.Length - _popFrom));
         _spawned.Add(holder.gameObject);
         return holder.gameObject;
     }

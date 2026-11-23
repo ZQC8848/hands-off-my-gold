@@ -53,7 +53,17 @@ public class RoomTrackSpawner : MonoBehaviour
         _waiting = false;
         WaitingForLook = false;
         Debug.Log($"[RoomTrackSpawner] 玩家看向火车了（等了 {_waitTime:F1} 秒）：铁轨长出来，然后发车");
-        track.GrowIn(runner.MinLead + 0.5f, growSeconds, Begin);
+        // 站现在就摆（先藏着），铁轨长到哪儿、那儿的金币站和终点门架就跟着弹出来；火车等铁轨长完再开
+        float shown = runner.MinLead + 0.5f;
+        var stations = GetComponent<TrackStations>();
+        if (stations != null)
+        {
+            runner.enabled = false;
+            stations.Build(shown, growSeconds);
+            track.GrowIn(shown, growSeconds, () => runner.enabled = true);
+        }
+        else
+            track.GrowIn(shown, growSeconds, Begin);
     }
 
     /// <summary>这一关真正开始：摆车站、发车。小人的寻路图和各种计时都从车站摆好之后才开始。</summary>

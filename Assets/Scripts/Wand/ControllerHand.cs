@@ -18,6 +18,8 @@ public class ControllerHand
         public Quaternion rotation;
         public float trigger, grip;
         public bool primaryButton, secondaryButton;
+        /// <summary>菜单键（PICO 左手柄上的那个）。</summary>
+        public bool menuButton;
         /// <summary>扳机 / 握键算不算按下（带滞后：按到 0.6 算按下，松到 0.35 算松开）。</summary>
         public bool triggerDown, gripDown;
     }
@@ -45,13 +47,57 @@ public class ControllerHand
     static void ResetStatics()
     {
         s_Left = s_Right = null;
+        UiCapture = false;
     }
+
+    /// <summary>
+    /// 界面占着手柄（暂停菜单开着）：游戏读到的扳机、握键、按键停在占用那一刻的值，位置和朝向照常更新 ——
+    /// 握着的法杖不会掉、也不会开火，还跟着手走。界面自己用 <see cref="ReadRaw"/> 读真实的按键。
+    /// 放开占用时，如果扳机还按着（刚用它点了按钮），游戏要等它松开一次才重新读到真实的扳机。
+    /// </summary>
+    public static bool UiCapture;
+
+    State _raw, _held;
+    bool _rawTriggerDown, _rawGripDown, _capturing, _waitRelease;
 
     public State Read()
     {
         if (_cachedFrame == Time.frameCount)
             return _cached;
         var s = Override ?? ReadDevice();
+        _rawTriggerDown = s.tracked && (_rawTriggerDown ? s.trigger > PressOff : s.trigger > PressOn);
+        _rawGripDown = s.tracked && (_rawGripDown ? s.grip > PressOff : s.grip > PressOn);
+        _raw = s;
+        _raw.triggerDown = _rawTriggerDown;
+        _raw.gripDown = _rawGripDown;
+
+        if (UiCapture)
+        {
+            if (!_capturing)
+            {
+                _capturing = true;
+                _held = _cached;   // 占用前最后一帧游戏读到的按键
+            }
+            s.trigger = _held.trigger;
+            s.grip = _held.grip;
+            s.primaryButton = _held.primaryButton;
+            s.secondaryButton = _held.secondaryButton;
+        }
+        else
+        {
+            if (_capturing)
+            {
+                _capturing = false;
+                _waitRelease = _raw.trigger > PressOff;
+            }
+            if (_waitRelease)
+            {
+                if (_raw.trigger <= PressOff)
+                    _waitRelease = false;
+                else
+                    s.trigger = _held.trigger;
+            }
+        }
         _triggerDown = s.tracked && (_triggerDown ? s.trigger > PressOff : s.trigger > PressOn);
         _gripDown = s.tracked && (_gripDown ? s.grip > PressOff : s.grip > PressOn);
         s.triggerDown = _triggerDown;
@@ -59,6 +105,13 @@ public class ControllerHand
         _cached = s;
         _cachedFrame = Time.frameCount;
         return s;
+    }
+
+    /// <summary>真实的手柄状态，不受 <see cref="UiCapture"/> 影响（界面用）。</summary>
+    public State ReadRaw()
+    {
+        Read();
+        return _raw;
     }
 
     State ReadDevice()
@@ -99,6 +152,7 @@ public class ControllerHand
         }
         _device.TryGetFeatureValue(CommonUsages.primaryButton, out s.primaryButton);
         _device.TryGetFeatureValue(CommonUsages.secondaryButton, out s.secondaryButton);
+        _device.TryGetFeatureValue(CommonUsages.menuButton, out s.menuButton);
         return s;
     }
 

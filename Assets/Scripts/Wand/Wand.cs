@@ -20,6 +20,8 @@ public class Wand : MonoBehaviour
     public enum ChargedAttack { Beam, Blast }
 
     static readonly System.Collections.Generic.List<Wand> s_All = new();
+    /// <summary>场景里所有的杖（界面的提示用）。</summary>
+    public static System.Collections.Generic.IReadOnlyList<Wand> All => s_All;
     /// <summary>这只手现在握着的杖（没握着是 null）。场景里可以有好几根杖，一只手一次只能握一根。</summary>
     public static Wand HeldIn(bool left)
     {

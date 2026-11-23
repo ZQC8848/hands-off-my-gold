@@ -128,6 +128,9 @@ public class TrackRunner : MonoBehaviour
             Init();
     }
 
+    /// <summary>测试用（用户 2026-11-23）：列车行驶的快进倍数，1 是正常。只加快行驶，停站时间不变（金币要倒完）。GameRun.testSpeed 设。</summary>
+    public static float TestSpeed = 1f;
+
     void Update() => Step(Time.deltaTime);
 
     /// <summary>推进 dt 秒。编辑器里预览、测试时也可以直接调。</summary>
@@ -178,6 +181,19 @@ public class TrackRunner : MonoBehaviour
         Stop next = _stops.Find(st => !st.done);
         if (next == null)
             return;
+        // 快进：一帧里多走几小步，加减速曲线不变，等于行驶这段时间过得快
+        int steps = Mathf.Max(1, Mathf.RoundToInt(TestSpeed));
+        for (int i = 1; i < steps && next != null; i++)
+        {
+            Travel(next, dt);
+            if (next.done)
+                return;
+        }
+        Travel(next, dt);
+    }
+
+    void Travel(Stop next, float dt)
+    {
         float dist = next.leadS - _s;
         // 刹车曲线：v² = 2·a·剩余距离；起步按 accel 加速
         float target = Mathf.Min(speed, Mathf.Sqrt(2f * accel * Mathf.Max(dist, 0f)));

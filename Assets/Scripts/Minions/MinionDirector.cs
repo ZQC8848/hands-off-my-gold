@@ -62,6 +62,11 @@ public class MinionDirector : MonoBehaviour
     [Tooltip("测试掉金币时，地上最多同时有这么多枚。")]
     public int debugMaxLooseCoins = 12;
 
+    /// <summary>
+    /// 这一关放不放这几种敌人（一局五关里逐关解锁，GameRun 在每关开始时设）。默认都放。
+    /// </summary>
+    [System.NonSerialized] public bool allowBrute = true, allowSprinter = true, allowBomber = true, allowGoose = true;
+
     public static MinionDirector Instance { get; private set; }
     void OnEnable() => Instance = this;
     void OnDisable() { if (Instance == this) Instance = null; }
@@ -303,6 +308,29 @@ public class MinionDirector : MonoBehaviour
 
     /// <summary>玩家在商店里：不刷新小人、不推进这一局的进度。盟友自己照常行动。</summary>
     public bool ShopPaused;
+
+    /// <summary>
+    /// 火车到终点（用户 2026-11-23）：场上的敌人和鹅当场消失，各自原地留下一团烟。盟友留着。
+    /// 手里拿着的金币跟着一起没了，不算被偷走。
+    /// </summary>
+    public void VanishEnemies()
+    {
+        int n = 0;
+        foreach (var m in _active)
+            if (!m.Friendly && m.gameObject.activeInHierarchy)
+            {
+                BombFx.Smoke(m.transform.position + Vector3.up * 0.14f, 0.2f);
+                n++;
+            }
+        foreach (var g in Goose.Live)
+            if (g != null && g.gameObject.activeInHierarchy)
+            {
+                BombFx.Smoke(g.transform.position + Vector3.up * 0.1f, 0.2f);
+                n++;
+            }
+        ClearEnemies();
+        Debug.Log($"[MinionDirector] 火车到终点：{n} 个敌人原地消失");
+    }
 
     /// <summary>把场上的敌人、鹅、炸药都清掉（进商店时用）。盟友留着。</summary>
     public void ClearEnemies()
@@ -610,11 +638,11 @@ public class MinionDirector : MonoBehaviour
         if (_bruteTimer >= 0f)
         {
             _bruteTimer -= Time.deltaTime;
-            if (_bruteTimer < 0f && brutePrefab != null)
+            if (_bruteTimer < 0f && brutePrefab != null && allowBrute)
                 Spawn(brutePrefab, "Brute");
         }
         // 飞毛腿：隔一阵来一群
-        if (sprinterPrefab != null)
+        if (sprinterPrefab != null && allowSprinter)
         {
             _sprinterWait += Time.deltaTime;
             if (_sprinterWait >= sprinterPackInterval)
@@ -625,7 +653,7 @@ public class MinionDirector : MonoBehaviour
             }
         }
         // 笨鹅：第一个装金币站之后才有，场上最多 maxGeese 只，每隔 gooseInterval 秒补一只
-        if (goosePrefab != null && _gooseUnlocked && !SpawnsStopped && (!ViaHoles || Breach.HasCeilingHole))
+        if (goosePrefab != null && allowGoose && _gooseUnlocked && !SpawnsStopped && (!ViaHoles || Breach.HasCeilingHole))
         {
             if (_gooseWait < 0f)
                 _gooseWait = Mathf.Max(0f, gooseDelay - (ViaHoles ? TownLead : 0f));
@@ -640,7 +668,7 @@ public class MinionDirector : MonoBehaviour
             }
         }
         // 炸药手：车上金币够多才来，同时只有一个
-        if (bomberPrefab != null)
+        if (bomberPrefab != null && allowBomber)
         {
             bool present = false;
             foreach (var m in _active)
@@ -970,13 +998,13 @@ public class MinionDirector : MonoBehaviour
         // 乘客：除了大块头都能带。拾荒者要地上有金币才带，炸药手要车上金币够多、场上没有别的炸药手才带
         var options = new List<(GameObject prefab, string label)>();
         if (thiefPrefab != null) { options.Add((thiefPrefab, "Thief")); options.Add((thiefPrefab, "Thief")); }
-        if (sprinterPrefab != null) options.Add((sprinterPrefab, "Sprinter"));
+        if (sprinterPrefab != null && allowSprinter) options.Add((sprinterPrefab, "Sprinter"));
         if (scavengerPrefab != null && Coin.LooseCoins.Count > 0) options.Add((scavengerPrefab, "Scavenger"));
         bool bomberHere = false;
         foreach (var m in _active)
             if (m is Bomber && !m.Dead)
                 bomberHere = true;
-        if (bomberPrefab != null && !bomberHere && Coins != null && Coins.Count >= bomberMinCoins) options.Add((bomberPrefab, "Bomber"));
+        if (bomberPrefab != null && allowBomber && !bomberHere && Coins != null && Coins.Count >= bomberMinCoins) options.Add((bomberPrefab, "Bomber"));
         if (options.Count == 0 || Wagon == null || !HasRoom)
             return;
         // 进场点：离矿车最远的那几个贴墙格子里随机一个（飞得久一点，玩家有时间抬头）；有墙洞时只从天花板的洞进来
