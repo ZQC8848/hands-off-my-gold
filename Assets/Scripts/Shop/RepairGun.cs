@@ -55,7 +55,10 @@ public class RepairGun : MonoBehaviour
     [Tooltip("拳心离握把多近、按握键才握得住（米）。")]
     public float grabRadius = 0.11f;
     [Tooltip("握着时枪相对手柄的朝向。")]
-    public Vector3 holdEuler = new Vector3(-12f, 0f, 0f);
+    // 握持的朝向（用户 2026-11-24）：道具的握把要和手柄的握把重合。按 PICO 手柄的模型量，手柄的握把（拳头握成的筒）
+    // 比手柄"朝前"的方向上仰大约 22°，朝大拇指那头。
+    // 枪的握把比竖直前倾 10°，所以枪身朝下转 58°：握把落在手柄的握把上，枪口朝拳头前面。
+    public Vector3 holdEuler = new Vector3(58f, 0f, 0f);
     public float floatRange = 0.012f, floatSpeed = 1.1f, floatSpin = 14f;
 
     [Header("扫描")]
@@ -119,8 +122,19 @@ public class RepairGun : MonoBehaviour
             BeginFloat(transform.position, transform.eulerAngles.y);
     }
 
+    ToolOutline _outline;
+
+    /// <summary>悬着没人拿时：金色透视描边（和法杖一样）。</summary>
+    void LateUpdate()
+    {
+        if (_outline == null && _visual != null)
+            _outline = new ToolOutline(_visual);
+        _outline?.Show(owned && !Held && _visual.gameObject.activeSelf);
+    }
+
     void OnDestroy()
     {
+        _outline?.Dispose();
         s_All.Remove(this);
         if (_beam != null) Destroy(_beam);
     }

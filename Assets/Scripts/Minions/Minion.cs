@@ -391,6 +391,107 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
     // ---------------------------------------------------------------- 移动
 
     /// <summary>规划一条到 target（房间坐标，targetHeight 是它离地板的高度）的路。走不到返回 false。</summary>
+    // ---------------------------------------------------------------- 逃跑时的出口（用户 2026-11-24）
+    // 出口只在入口表变了的时候重新选（墙被补上、又被撞开、被玩家打穿）；一个能出去的洞都没有时困在屋里乱跑，
+    // 等下一个洞开了再逃。平时每半秒的重新寻路照旧，只是目标换成新的出口。
+
+    int _exitVersion;
+    float _trapRetry, _trapWait;
+    /// <summary>想逃但是没有出口，正困在屋里乱跑。</summary>
+    public bool Trapped { get; private set; }
+
+    /// <summary>开始逃：选一个出口并朝它走。没有出口时：有墙洞的玩法里困在屋里（返回 true），否则返回 false（调用的地方直接回收）。</summary>
+    protected bool StartFlee(out Vector2 exit)
+    {
+        _exitVersion = Director.ExitVersion;
+        Trapped = false;
+        if (Director.TryGetExit(Pos, Height, out exit))
+        {
+            MoveTo(exit);
+            return true;
+        }
+        if (!Director.UsesHoles)
+            return false;
+        BeginTrapped();
+        return true;
+    }
+
+    void BeginTrapped()
+    {
+        Trapped = true;
+        _trapRetry = 1f;
+        _trapWait = 0f;
+        Stop();
+        Debug.Log($"[Minion] {name} 想逃但是没有出口，困在屋里");
+    }
+
+    /// <summary>
+    /// 逃跑的每一帧先调：入口表变了就重新选出口（换了才重新寻路）；没有出口就乱跑。
+    /// 返回 true 表示这一帧已经处理完了（正困着），调用的地方直接 break。
+    /// </summary>
+    protected bool FleeTrapped(float dt, ref Vector2 exit, float runSpeed)
+    {
+        _trapRetry -= dt;
+        if (Director.ExitVersion != _exitVersion || (Trapped && _trapRetry <= 0f))
+        {
+            _exitVersion = Director.ExitVersion;
+            _trapRetry = 1f;
+            if (Director.TryGetExit(Pos, Height, out var e))
+            {
+                if (Trapped || (e - exit).sqrMagnitude > 0.01f)
+                {
+                    exit = e;
+                    Trapped = false;
+                    speed = runSpeed;
+                    MoveTo(exit);
+                }
+            }
+            else if (Director.UsesHoles && !Trapped)
+                BeginTrapped();
+        }
+        if (!Trapped)
+            return false;
+        // 乱跑：在同一连通块里随机挑一个不太远的格子跑过去，到了喘一口气再挑下一个
+        speed = runSpeed * 0.85f;
+        if (HasPath && !Blocked)
+        {
+            Play("Run", 0.1f, runAnimSpeed * 0.85f);
+            if (Advance(dt))
+                _trapWait = Random.Range(0.15f, 0.5f);
+            return true;
+        }
+        if (Blocked)
+            Stop();
+        Play("Idle", 0.15f);
+        _trapWait -= dt;
+        if (_trapWait > 0f)
+            return true;
+        _trapWait = 0.4f;
+        var g = Director.Grid;
+        int me = g.NearestNode(Pos, Height);
+        for (int attempt = 0; attempt < 10 && me >= 0; attempt++)
+        {
+            int k = Random.Range(0, g.CellCount);
+            if (!g.walkable[k] || g.region[k] != g.region[me])
+                continue;
+            float d = (g.Center(k) - Pos).magnitude;
+            if (d < 0.6f || d > 2.5f)
+                continue;
+            if (MoveTo(g.Center(k)))
+                break;
+        }
+        return true;
+    }
+
+    /// <summary>跑到了出口：洞还在不在。不在（刚被补上）就返回 true，下一帧重新选出口，不能当成逃掉了。</summary>
+    protected bool ExitGone()
+    {
+        if (!Director.UsesHoles || Director.HasExitAt(Pos))
+            return false;
+        _exitVersion = -1;
+        return true;
+    }
+
     public bool MoveTo(Vector2 target, float targetHeight = 0f)
     {
         if (_hopping)

@@ -20971,6 +20971,92 @@ MeshFilter:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1028482961}
   m_Mesh: {fileID: -556898724454140352, guid: f6d3d70e81db5485a92760edbae3652a, type: 2}
+--- !u!1 &1032246652
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1032246654}
+  - component: {fileID: 1032246653}
+  m_Layer: 0
+  m_Name: ThunderBow
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &1032246653
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1032246652}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d3c49be4f1d8f437d912a5f4806d2aee, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::ThunderBow
+  model: {fileID: 919132149155446097, guid: b11cc4db1e88f4b18a7d19cc3d39501e, type: 3}
+  bodyMaterial: {fileID: 2100000, guid: a5f3829225545469c98f7c2e4144ea41, type: 2}
+  boltMaterial: {fileID: 2100000, guid: 00955ff9791d34502a564a3ed6651dfa, type: 2}
+  owned: 0
+  price: 50
+  gripA: {x: 0, y: -0.08, z: 0}
+  gripB: {x: 0, y: 0.08, z: 0}
+  grabRadius: 0.11
+  holdEuler: {x: 68, y: 0, z: 0}
+  floatRange: 0.012
+  floatSpeed: 1
+  floatSpin: 12
+  tipTop: {x: 0, y: 0.345, z: -0.09}
+  tipBottom: {x: 0, y: -0.282, z: -0.065}
+  stringRadius: 0.13
+  maxDraw: 0.45
+  limbFlex: 11
+  aimBlendSeconds: 0.1
+  minPull: 0.2
+  formSeconds: 0.4
+  speedMin: 7
+  speedMax: 18
+  gravity: 9.81
+  damageMin: 12
+  damageMax: 40
+  lethal: 1
+  hitRadius: 0.15
+  assistAngle: 7
+  assistRange: 3
+  assistTurn: 30
+  arrowLife: 3
+  orbRadiusMin: 0.5
+  orbRadiusMax: 1
+  orbDamage: 16
+  orbEdge: 0.4
+  orbSeconds: 0.45
+  chainRadius: 1.2
+  chainFalloff: 0.6
+  paralyze: 1
+  chainJumps: 2
+  chainJumpsFull: 3
+  leftHand: 0
+--- !u!4 &1032246654
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1032246652}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1001 &1035931246
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -23793,7 +23879,7 @@ MonoBehaviour:
   gripA: {x: 0, y: 0, z: -0.11}
   gripB: {x: 0, y: 0, z: 0.16}
   grabRadius: 0.11
-  holdEuler: {x: -12, y: 0, z: 0}
+  holdEuler: {x: -22, y: 0, z: 0}
   floatRange: 0.012
   floatSpeed: 1
   floatSpin: 12
@@ -23808,8 +23894,8 @@ MonoBehaviour:
   allyDownSeconds: 1.6
   allyKnock: 0.5
   slamSpeed: 1.5
-  waveRadiusMin: 0.7
-  waveRadiusMax: 1.6
+  waveRadiusMin: 0.4
+  waveRadiusMax: 1.8
   waveDamage: 22
   waveStun: 2.2
   waveKnock: 0.9
@@ -23820,6 +23906,14 @@ MonoBehaviour:
   wagonWaveSpill: 2
   slamCooldown: 0.7
   waveSeconds: 0.38
+  blastPrefab: {fileID: 4722155738030754497, guid: e959b337f1fcf5b4d91ddcfc34a23dd9, type: 3}
+  blastSpeed: 3.2
+  blastRadiusMin: 0.6
+  blastRadiusMax: 1
+  blastVfxScale: 2
+  blastDamage: 30
+  blastKnock: 1.1
+  blastStun: 2.4
   leftHand: 0
 --- !u!4 &1252662293
 Transform:
@@ -34656,7 +34750,7 @@ MonoBehaviour:
   gripTop: {x: 0, y: -0.012, z: -0.052}
   gripBottom: {x: 0, y: -0.092, z: -0.066}
   grabRadius: 0.11
-  holdEuler: {x: -12, y: 0, z: 0}
+  holdEuler: {x: 58, y: 0, z: 0}
   floatRange: 0.012
   floatSpeed: 1.1
   floatSpin: 14
@@ -36058,3 +36152,4 @@ SceneRoots:
   - {fileID: 1495189105}
   - {fileID: 2051249560}
   - {fileID: 1252662293}
+  - {fileID: 1032246654}

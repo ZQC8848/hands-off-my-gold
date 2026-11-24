@@ -181,10 +181,8 @@ public class Thief : Minion
                 speed = fleeSpeed;
                 _repath = 0.5f;
                 if (s == State.Leave && Face != null) Face.SetBase(MinionExpression.Sad);
-                if (!Director.TryGetExit(Pos, Height, out _exit))
+                if (!StartFlee(out _exit))
                     Director.Despawn(this);
-                else
-                    MoveTo(_exit);
                 break;
         }
     }
@@ -354,6 +352,8 @@ public class Thief : Minion
 
             case State.Flee:
             case State.Leave:
+                if (FleeTrapped(dt, ref _exit, fleeSpeed))
+                    break;
                 _repath -= dt;
                 if (_repath <= 0f || Blocked)
                 {
@@ -368,6 +368,8 @@ public class Thief : Minion
                 Play("Run", 0.1f, runAnimSpeed);
                 if (Advance(dt))
                 {
+                    if (ExitGone())
+                        break;
                     // 金币还拿在手上，跟着它一起跳出墙洞，回收时（OnDespawn）才收走
                     if (_coins.Count > 0)
                         Director.OnCoinsStolen(this, _coins.Count);

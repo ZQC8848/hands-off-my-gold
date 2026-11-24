@@ -94,10 +94,8 @@ public class Scavenger : Minion
                 speed = fleeSpeed;
                 if (Face != null) Face.SetBase(s == State.Flee ? _gloat : MinionExpression.Sad);
                 _repath = 0.5f;
-                if (!Director.TryGetExit(Pos, Height, out _exit))
-                    Director.Despawn(this);   // 没有出口，直接消失
-                else
-                    MoveTo(_exit);            // 走不通（被火车临时挡住）就等下一次重新规划
+                if (!StartFlee(out _exit))    // 走不通（被火车临时挡住）就等下一次重新规划
+                    Director.Despawn(this);   // 没有出口（也没有墙洞的玩法），直接消失
                 break;
         }
     }
@@ -215,6 +213,8 @@ public class Scavenger : Minion
             case State.Flee:
             case State.Leave:
                 // 火车在动，隔一会儿重新规划；被挡住或者暂时没有路就原地等
+                if (FleeTrapped(dt, ref _exit, fleeSpeed))
+                    break;
                 _repath -= dt;
                 if (_repath <= 0f || Blocked)
                 {
@@ -232,6 +232,8 @@ public class Scavenger : Minion
                 Play("Run", 0.1f, runAnimSpeed * speed / fleeSpeed);
                 if (Advance(dt))
                 {
+                    if (ExitGone())
+                        break;
                     if (Carried > 0)
                         Director.OnCoinsStolen(this, Carried);
                     Carried = 0;

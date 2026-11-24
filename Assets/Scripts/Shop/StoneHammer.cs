@@ -52,7 +52,10 @@ public class StoneHammer : MonoBehaviour
     public Vector3 gripA = new Vector3(0f, 0f, -0.11f), gripB = new Vector3(0f, 0f, 0.16f);
     public float grabRadius = 0.11f;
     [Tooltip("握着时锤子相对手柄的朝向。")]
-    public Vector3 holdEuler = new Vector3(-12f, 0f, 0f);
+    // 握持的朝向（用户 2026-11-24）：道具的握把要和手柄的握把重合。按 PICO 手柄的模型量，手柄的握把（拳头握成的筒）
+    // 比手柄"朝前"的方向上仰大约 22°，朝大拇指那头。
+    // 锤柄（+z）上仰 22°：柄顺着手柄的握把，锤头在大拇指那头，砸击面朝拳头前面。
+    public Vector3 holdEuler = new Vector3(-22f, 0f, 0f);
     public float floatRange = 0.012f, floatSpeed = 1.0f, floatSpin = 12f;
 
     [Header("锤头")]
@@ -74,14 +77,29 @@ public class StoneHammer : MonoBehaviour
     [Header("砸")]
     [Tooltip("锤头朝表面的速度多快才算砸（米/秒）。")]
     public float slamSpeed = 1.5f;
-    [Tooltip("冲击波半径（米）：最轻的一砸到最重的一砸。")]
-    public float waveRadiusMin = 0.7f, waveRadiusMax = 1.6f;
+    [Tooltip("冲击波半径（米）：跟着锤头撞上表面那一下的速度变，最轻的一砸（slamSpeed）到最重的一砸（fullSpeed）。")]
+    public float waveRadiusMin = 0.4f, waveRadiusMax = 1.8f;
     public float waveDamage = 22f, waveStun = 2.2f, waveKnock = 0.9f, allyStun = 1.6f;
     [Tooltip("对墙的冲击：峰值伤害（碎块强度是 25）和范围 σ（米），最重的一砸。")]
     public float wallPeak = 42f, wallSigma = 0.32f;
     [Tooltip("直接砸在矿车上震出几枚金币；冲击波扫到矿车时最多震出几枚。")]
     public int wagonDirectSpill = 4, wagonWaveSpill = 2;
     public float slamCooldown = 0.7f, waveSeconds = 0.5f;
+
+    [Header("石爆（砸得够重，用户 2026-11-24）")]
+    [Tooltip("石头炸开的特效（PixPlays 的 EarthBlast）。")]
+    public PixPlays.ElementalVFX.BaseVfx blastPrefab;
+    [Tooltip("锤头朝表面的速度超过这个数（米/秒）才有石爆。")]
+    public float blastSpeed = 3.2f;
+    [Tooltip("石爆的范围（米）：刚过门槛到最重的一砸。特效画多大、伤害打多远都是它。")]
+    public float blastRadiusMin = 0.6f, blastRadiusMax = 1.0f;
+    [Tooltip("特效的 Radius 参数 = 范围 × 这个数。2 的时候石刺炸开的圈半径大约是范围的 0.85 倍（编辑器里量的）。")]
+    public float blastVfxScale = 2f;
+    [Tooltip("范围里的敌人：伤害（不随距离衰减）、被掀开多远、倒地多久。雇佣兵不掉血，晕 allyStun 秒。")]
+    public float blastDamage = 30f, blastKnock = 1.1f, blastStun = 2.4f;
+    public int Blasts { get; private set; }
+    /// <summary>上一次砸有没有石爆、范围多大（测试用）。</summary>
+    public float LastBlastRadius { get; private set; }
 
     public bool leftHand;
     public bool Held { get; private set; }
@@ -141,8 +159,19 @@ public class StoneHammer : MonoBehaviour
             BeginFloat(transform.position, transform.eulerAngles.y);
     }
 
+    ToolOutline _outline;
+
+    /// <summary>悬着没人拿时：金色透视描边（和法杖一样）。</summary>
+    void LateUpdate()
+    {
+        if (_outline == null && _visual != null)
+            _outline = new ToolOutline(_visual);
+        _outline?.Show(owned && !Held && _visual.gameObject.activeSelf);
+    }
+
     void OnDestroy()
     {
+        _outline?.Dispose();
         s_All.Remove(this);
         if (_bodyInstance != null) Destroy(_bodyInstance);
         foreach (var w in _waves)
@@ -398,6 +427,15 @@ public class StoneHammer : MonoBehaviour
         LastPower = power;
         LastSurface = what;
         float radius = LastRadius = Mathf.Lerp(waveRadiusMin, waveRadiusMax, power);
+        // 砸得够重：石头炸开，范围里的都挨一下
+        float blastPower = Mathf.InverseLerp(slamSpeed, fullSpeed, blastSpeed);
+        bool blast = power >= blastPower;
+        float blastR = LastBlastRadius = blast ? Mathf.Lerp(blastRadiusMin, blastRadiusMax, Mathf.InverseLerp(blastPower, 1f, power)) : 0f;
+        if (blast)
+        {
+            Blasts++;
+            SpawnBlast(point, normal, blastR);
+        }
         ControllerHand.Get(leftHand).Haptic(Mathf.Lerp(0.6f, 1f, power), 0.14f);
         SpawnWave(point, normal, radius);
         BombFx.Puff(point + normal * 0.03f, Mathf.Lerp(0.12f, 0.22f, power), new Color(0.72f, 0.70f, 0.68f));
@@ -414,9 +452,10 @@ public class StoneHammer : MonoBehaviour
             if (m == null || m.Dead || m.Held)
                 continue;
             float d = Vector3.Distance(m.transform.position, point);
-            if (d >= radius)
+            bool inBlast = blast && d < blastR;
+            if (d >= radius && !inBlast)
                 continue;
-            float f = (1f - d / radius) * (1f - d / radius) * strength;
+            float f = d < radius ? (1f - d / radius) * (1f - d / radius) * strength : 0f;
             Vector3 awayW = Vector3.ProjectOnPlane(m.transform.position - point, _director.Room.up);
             if (awayW.sqrMagnitude < 1e-4f) awayW = Vector3.ProjectOnPlane(transform.forward, _director.Room.up);
             Vector3 awayR = _director.Room.InverseTransformVector(awayW.normalized);
@@ -425,11 +464,15 @@ public class StoneHammer : MonoBehaviour
             if (m.Friendly)
             {
                 // 雇佣兵：不掉血，被冲击波扫到的晕一会儿
-                if (f > 0.05f)
+                if (inBlast)
+                    m.Stun(allyStun);
+                else if (f > 0.05f)
                     m.Stun(allyStun * f);
                 continue;
             }
-            if (f > 0.3f)
+            if (inBlast)
+                m.Knockdown(Mathf.Max(blastDamage, waveDamage * f), away, Mathf.Max(blastKnock, waveKnock * f), Mathf.Max(blastStun, waveStun * f));
+            else if (f > 0.3f)
                 m.Knockdown(waveDamage * f, away, waveKnock * f, waveStun * f);
             else
             {
@@ -460,7 +503,30 @@ public class StoneHammer : MonoBehaviour
         }
         if (directOnWagon || spill > 0)
             _director.ShakeWagon(spill);
-        Debug.Log($"[StoneHammer] 砸在 {what}：力度 {power:F2}，冲击波半径 {radius:F2} m，波及小人 {touched} 个，矿车震出 {spill} 枚");
+        Debug.Log($"[StoneHammer] 砸在 {what}：力度 {power:F2}，冲击波半径 {radius:F2} m，{(blast ? $"石爆 {blastR:F2} m，" : "")}波及小人 {touched} 个，矿车震出 {spill} 枚");
+    }
+
+    // ---------------------------------------------------------------- 石爆的样子
+
+    /// <summary>石头从 point 炸开，朝表面的外面（地板上朝上，墙上朝屋里）。</summary>
+    void SpawnBlast(Vector3 point, Vector3 normal, float radius)
+    {
+        if (blastPrefab == null)
+        {
+            Debug.LogWarning("[StoneHammer] 石爆的特效预制体没有接上（blastPrefab 为空），这一下只有伤害没有画面。运行 CallMeMerlin/Setup Repair Gun", this);
+            return;
+        }
+        var vfx = Instantiate(blastPrefab);
+        // 特效自己按"地面朝上"摆；先随便给个水平方向，再整个绕撞击点转到表面的法线上
+        Vector3 flat = Vector3.ProjectOnPlane(transform.forward, Vector3.up);
+        if (flat.sqrMagnitude < 1e-4f) flat = Vector3.forward;
+        vfx.Play(new PixPlays.ElementalVFX.VfxData(point, point + flat.normalized, 1.5f, radius * blastVfxScale));
+        Quaternion tilt = Quaternion.FromToRotation(Vector3.up, normal);
+        foreach (Transform child in vfx.transform)
+        {
+            child.position = point + tilt * (child.position - point);
+            child.rotation = tilt * child.rotation;
+        }
     }
 
     // ---------------------------------------------------------------- 冲击波的样子
@@ -501,7 +567,8 @@ public class StoneHammer : MonoBehaviour
             }
             // 一圈往外扩的环：先快后慢，越往外越淡越细
             float e = 1f - (1f - w.t) * (1f - w.t);
-            float r = w.radius * e, width = Mathf.Lerp(0.30f, 0.10f, e), alpha = 1f - w.t * w.t;
+            float thick = Mathf.Clamp(w.radius / 1.2f, 0.45f, 1.4f);   // 小的一圈细，大的一圈粗
+            float r = w.radius * e, width = Mathf.Lerp(0.30f, 0.10f, e) * thick, alpha = 1f - w.t * w.t;
             const int seg = 40;
             _wv.Clear(); _wc.Clear(); _wuv.Clear(); _wk.Clear(); _wt.Clear();
             for (int k = 0; k <= seg; k++)

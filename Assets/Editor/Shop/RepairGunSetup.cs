@@ -45,10 +45,60 @@ public static class RepairGunSetup
         gun.bodyMaterial = body;
         gun.glowMaterial = glow;
         gun.beamMaterial = beam;
+        gun.holdEuler = new Vector3(58f, 0f, 0f);       // 握把和手柄的握把重合（见 RepairGun.holdEuler）
         EditorUtility.SetDirty(gun);
         EditorSceneManager.MarkSceneDirty(gun.gameObject.scene);
         Debug.Log($"[RepairGunSetup] 修复枪放好了：模型 {(gun.model != null ? gun.model.name : "没找到")}，归玩家 {gun.owned}，价格 {gun.price}");
         SetupHammer(beam);
+        SetupBow();
+        // 描边要把同一位置的法线合并平均（不然硬边推出去会裂开），网格得能读
+        foreach (var path in new[] { Dir + "RepairGunModel.fbx", "Assets/Models/Weapons/StoneHammer.fbx", "Assets/Models/Weapons/ThunderBow.fbx" })
+        {
+            var mi = AssetImporter.GetAtPath(path) as ModelImporter;
+            if (mi != null && !mi.isReadable)
+            {
+                mi.isReadable = true;
+                mi.SaveAndReimport();
+            }
+        }
+    }
+
+    /// <summary>雷电弓：材质（带发光贴图）、弦和箭的光的材质（同一个着色器，颜色由网格的顶点色定），场景里放一个 ThunderBow。</summary>
+    static void SetupBow()
+    {
+        const string dir = "Assets/Models/Weapons/";
+        var body = Material(dir + "ThunderBow.mat", "Universal Render Pipeline/Lit");
+        body.SetTexture("_BaseMap", AssetDatabase.LoadAssetAtPath<Texture2D>(dir + "ThunderBow_BaseColor.png"));
+        body.SetColor("_BaseColor", Color.white);
+        body.SetFloat("_Metallic", 0f);
+        body.SetFloat("_Smoothness", 0.25f);
+        body.EnableKeyword("_EMISSION");
+        body.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
+        body.SetTexture("_EmissionMap", AssetDatabase.LoadAssetAtPath<Texture2D>(dir + "ThunderBow_Emission.png"));
+        body.SetColor("_EmissionColor", Color.white * 0.7f);
+        var bolt = Material(dir + "ThunderBolt.mat", "CallMeMerlin/RepairBeam");
+        bolt.SetColor("_Color", Color.white);
+        bolt.SetFloat("_Intensity", 1.6f);
+        EditorUtility.SetDirty(body);
+        EditorUtility.SetDirty(bolt);
+        AssetDatabase.SaveAssets();
+        var bow = Object.FindFirstObjectByType<ThunderBow>(FindObjectsInactive.Include);
+        if (bow == null)
+        {
+            var go = new GameObject("ThunderBow");
+            Undo.RegisterCreatedObjectUndo(go, "Setup Thunder Bow");
+            bow = go.AddComponent<ThunderBow>();
+        }
+        bow.model = AssetDatabase.LoadAssetAtPath<GameObject>(dir + "ThunderBow.fbx");
+        bow.bodyMaterial = body;
+        bow.boltMaterial = bolt;
+        bow.holdEuler = new Vector3(68f, 0f, 0f);       // 弓把和手柄的握把重合
+        // 弦的两头：按模型量出来的弓梢（水晶根部）
+        bow.tipTop = new Vector3(0f, 0.345f, -0.090f);
+        bow.tipBottom = new Vector3(0f, -0.282f, -0.065f);
+        EditorUtility.SetDirty(bow);
+        EditorSceneManager.MarkSceneDirty(bow.gameObject.scene);
+        Debug.Log($"[RepairGunSetup] 雷电弓放好了：模型 {(bow.model != null ? bow.model.name : "没找到")}，归玩家 {bow.owned}，价格 {bow.price}");
     }
 
     /// <summary>石之锤：材质（带发光贴图）、冲击波的材质（和修复枪的光同一个着色器，琥珀色），场景里放一个 StoneHammer。</summary>
@@ -80,6 +130,13 @@ public static class RepairGunSetup
         hammer.model = AssetDatabase.LoadAssetAtPath<GameObject>(dir + "StoneHammer.fbx");
         hammer.bodyMaterial = body;
         hammer.waveMaterial = wave;
+        hammer.holdEuler = new Vector3(-22f, 0f, 0f);   // 柄和手柄的握把重合
+        // 场景里存着旧的数：冲击波的范围改成跟着速度变得更明显（用户 2026-11-24）
+        hammer.waveRadiusMin = 0.4f;
+        hammer.waveRadiusMax = 1.8f;
+        hammer.blastPrefab = AssetDatabase.LoadAssetAtPath<PixPlays.ElementalVFX.BaseVfx>("Assets/PixPlays/ElementalBlastVFX/EarthBlast/Version_URP/EarthBlast.prefab");
+        if (hammer.blastPrefab == null)
+            Debug.LogWarning("[RepairGunSetup] 没找到 EarthBlast.prefab，重砸时没有石爆的特效");
         EditorUtility.SetDirty(hammer);
         EditorSceneManager.MarkSceneDirty(hammer.gameObject.scene);
         Debug.Log($"[RepairGunSetup] 石之锤放好了：模型 {(hammer.model != null ? hammer.model.name : "没找到")}，归玩家 {hammer.owned}，价格 {hammer.price}");

@@ -75,6 +75,12 @@ public class MinionDirector : MonoBehaviour
     /// <summary>破墙的总管。房间里有可破的墙时小人走墙洞，否则（编辑器里的实验场景）从贴墙的格子进出。</summary>
     public BreachDirector Breach { get; private set; }
     bool ViaHoles => Breach != null && Breach.Active;
+    /// <summary>小人是不是从墙洞进出（没有可破的墙时从贴墙的格子进出）。</summary>
+    public bool UsesHoles => ViaHoles;
+    /// <summary>入口表的版本：出入口有增减或者挪了位置就变。逃跑的小人靠它知道该重新选出口了。</summary>
+    public int ExitVersion => Breach != null ? Breach.HolesVersion : 0;
+    /// <summary>p（房间坐标）旁边现在有没有能跳出去的墙洞。</summary>
+    public bool HasExitAt(Vector2 p) => ViaHoles && Breach.HoleAt(p, 0.5f) != null;
 
     [Tooltip("车上没有金币时，房间里最多有几个闲逛的普通小偷（只在小人走墙洞的房间里有；0 = 没金币就不来）。")]
     public int idleThieves = 3;

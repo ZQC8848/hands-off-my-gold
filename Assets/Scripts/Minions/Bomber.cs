@@ -163,10 +163,8 @@ public class Bomber : Minion
                 speed = fleeSpeed;
                 if (s == State.Leave && Face != null) Face.SetBase(MinionExpression.Sad);
                 _repath = 0.5f;
-                if (!Director.TryGetExit(Pos, Height, out _exit))
+                if (!StartFlee(out _exit))
                     Director.Despawn(this);
-                else
-                    MoveTo(_exit);
                 break;
         }
     }
@@ -309,6 +307,8 @@ public class Bomber : Minion
 
             case State.Flee:
             case State.Leave:
+                if (FleeTrapped(dt, ref _exit, fleeSpeed))
+                    break;
                 _repath -= dt;
                 if (_repath <= 0f || Blocked)
                 {
@@ -323,6 +323,8 @@ public class Bomber : Minion
                 Play("Run", 0.1f, runAnimSpeed);
                 if (Advance(dt))
                 {
+                    if (ExitGone())
+                        break;
                     if (_coin != null)
                     {
                         _coin.Recycle();

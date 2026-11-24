@@ -29,6 +29,8 @@ public class ItemCard
     /// <summary>商品的名字和一句话说明。</summary>
     public static (string title, string body) Describe(ShopItem item)
     {
+        if (item.bow != null)
+            return ("THUNDER BOW", "GRIP the string, pull back, let go. Lightning chains between thieves.");
         if (item.hammer != null)
             return ("STONE HAMMER", "Swing it at thieves. Slam any surface for a shockwave.");
         if (item.gun != null)

@@ -179,6 +179,28 @@ public class BreachDirector : MonoBehaviour
                   (_ready ? "" : "。没有能用的洞位，小人改从墙边进出"));
     }
 
+    /// <summary>入口表的版本：侧墙的出入口有增减或者挪了位置就加一（逃跑的小人据此重新选出口）。</summary>
+    public int HolesVersion { get; private set; }
+    int _holesStamp;
+
+    /// <summary>把现在的侧墙入口算一个指纹，和上次不一样就是入口表变了。</summary>
+    void StampHoles()
+    {
+        if (_director == null || _director.Grid == null)
+            return;
+        int stamp = 17;
+        foreach (var h in _holes)
+        {
+            if (h.ceiling || !Usable(h))
+                continue;
+            stamp = unchecked(stamp * 31 + Mathf.RoundToInt(h.land.x * 10f) * 7919 + Mathf.RoundToInt(h.land.z * 10f) * 104729 + 1);
+        }
+        if (stamp == _holesStamp)
+            return;
+        _holesStamp = stamp;
+        HolesVersion++;
+    }
+
     void Update()
     {
         // 墙上的洞变了（小人撞的、玩家打的、碎块又掉了几块）：重新算入口
@@ -187,6 +209,7 @@ public class BreachDirector : MonoBehaviour
         {
             _scanWait = 0.25f;
             ScanWalls(false);
+            StampHoles();
         }
         if (!_ready)
             return;
