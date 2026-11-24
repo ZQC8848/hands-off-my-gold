@@ -39,7 +39,8 @@ public class RoomTrackSpawner : MonoBehaviour
 
     void Update()
     {
-        if (!_waiting)
+        // 开场的核对房间、菜单键提示还没走完（RoomEditor）：先不算"看向火车"
+        if (!_waiting || RoomEditor.Blocking)
             return;
         _waitTime += Time.unscaledDeltaTime;
         var cam = Camera.main;

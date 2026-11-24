@@ -29,6 +29,10 @@ public class ItemCard
     /// <summary>商品的名字和一句话说明。</summary>
     public static (string title, string body) Describe(ShopItem item)
     {
+        if (item.magnet != null)
+            return ("COIN MAGNET", "Hold TRIGGER to pull in nearby coins. Let go to drop them.");
+        if (item.visor != null)
+            return ("LASER VISOR", "Put it on. Look at a thief and hold A or X. It overheats.");
         if (item.bow != null)
             return ("THUNDER BOW", "GRIP the string, pull back, let go. Lightning chains between thieves.");
         if (item.hammer != null)
@@ -99,9 +103,10 @@ public class ItemCard
         else
         {
             _lostFor = 0f;
-            bool withHow = PlayerPrefs.GetInt(BoughtKey, 0) == 0 && market.Goods.Bought == 0;
-            if (market.Goods.Bought > 0 && PlayerPrefs.GetInt(BoughtKey, 0) == 0)
-                PlayerPrefs.SetInt(BoughtKey, 1);
+            // 每次打开游戏都重新教一遍（用户 2026-11-24）：这一次启动里买过了才不再写
+            bool withHow = !GameHints.BoughtThisLaunch && market.Goods.Bought == 0;
+            if (market.Goods.Bought > 0)
+                GameHints.BoughtThisLaunch = true;
             if (Panel == null || withHow != _withHow)
                 Build(withHow);
             if (best != Target)

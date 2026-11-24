@@ -151,9 +151,33 @@ public class Coin : MonoBehaviour
         s_Pool.Push(this);
     }
 
+    /// <summary>
+    /// 场景重新载入（调整房间、重新扫描之后）金币对象都被销毁了，但这三个静态表还留着它们：
+    /// 下一次 RecycleAll 碰到已销毁的金币就抛异常，装金币站建到一半停下，火车不发车（2026-11-24 真机上出过）。
+    /// 所以每次场景卸载时清空。
+    /// </summary>
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void ResetStatics()
+    {
+        ClearStatics();
+        UnityEngine.SceneManagement.SceneManager.sceneUnloaded -= OnSceneUnloaded;
+        UnityEngine.SceneManagement.SceneManager.sceneUnloaded += OnSceneUnloaded;
+    }
+
+    static void OnSceneUnloaded(UnityEngine.SceneManagement.Scene _) => ClearStatics();
+
+    static void ClearStatics()
+    {
+        s_Pool.Clear();
+        s_Live.Clear();
+        s_Loose.Clear();
+    }
+
     /// <summary>回收场景里所有金币（重新开局时用）。</summary>
     public static void RecycleAll()
     {
+        s_Live.RemoveAll(c => c == null);
+        s_Loose.RemoveAll(c => c == null);
         for (int i = s_Live.Count - 1; i >= 0; i--)
             s_Live[i].Recycle();
     }

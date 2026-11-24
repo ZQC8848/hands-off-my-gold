@@ -8,7 +8,7 @@ public static class HandTools
 {
     /// <summary>这只手正握着某件工具。</summary>
     public static bool Holding(bool left) => RepairGun.HeldIn(left) != null || StoneHammer.HeldIn(left) != null
-        || ThunderBow.HeldIn(left) != null || ThunderBow.PulledBy(left) != null;
+        || ThunderBow.HeldIn(left) != null || ThunderBow.PulledBy(left) != null || LaserVisor.HeldIn(left) != null || CoinMagnet.HeldIn(left) != null;
 
     /// <summary>这只手不空（握着法杖或工具，或者抓着小人、捏着金币）：不能再拿别的。</summary>
     public static bool Busy(bool left)
@@ -18,5 +18,5 @@ public static class HandTools
     }
 
     /// <summary>拳心正靠在某件悬着的工具的握把上（这时按握键拿的是工具，不是旁边的法杖）。</summary>
-    public static bool NearGrip(Vector3 palm) => RepairGun.NearGrip(palm) || StoneHammer.NearGrip(palm) || ThunderBow.NearGrip(palm);
+    public static bool NearGrip(Vector3 palm) => RepairGun.NearGrip(palm) || StoneHammer.NearGrip(palm) || ThunderBow.NearGrip(palm) || LaserVisor.NearGrip(palm) || CoinMagnet.NearGrip(palm);
 }

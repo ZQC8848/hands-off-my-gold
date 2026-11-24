@@ -27,6 +27,7 @@ public class GameUi : MonoBehaviour
     public GameHints Hints { get; private set; }
     public ResultPanel Result { get; private set; }
     public LevelBanner Banner { get; private set; }
+    public RoomNotice Notice { get; private set; }
 
     public static GameUi Instance { get; private set; }
 
@@ -56,6 +57,7 @@ public class GameUi : MonoBehaviour
         Hints = new GameHints(this);
         Result = new ResultPanel(this);
         Banner = new LevelBanner(this);
+        Notice = new RoomNotice(this);
         BuildPointers();
     }
 
@@ -67,6 +69,7 @@ public class GameUi : MonoBehaviour
         if (Pause != null && Pause.Paused)
             Time.timeScale = 1f;
         ControllerHand.UiCapture = false;
+        Notice?.Dispose();
         if (_lineMat != null) Destroy(_lineMat);
     }
 
@@ -80,6 +83,7 @@ public class GameUi : MonoBehaviour
         Card.Tick(cam);
         Hints.Tick(cam);
         Banner.Tick(cam);
+        Notice.Tick(cam);
         // 有能点的面板开着（暂停菜单、结算）：扳机和握键归界面，游戏读到的停在打开那一刻
         ControllerHand.UiCapture = ActivePanel != null;
         TickPointers();
@@ -143,13 +147,57 @@ public class GameUi : MonoBehaviour
         return new Ray(s.position, s.rotation * Vector3.forward);
     }
 
-    /// <summary>现在能点的那块面板：暂停菜单优先，其次是结算。没有是 null。</summary>
+    /// <summary>
+    /// 重新扫描房间：拉起系统的房间扫描，扫完重新载入场景，按新的房间从第一关开始。
+    /// 没扫成返回 false，游戏不变；扫成了场景随即重新载入（返回 true 时调用的人不用再做什么）。
+    /// </summary>
+    public async System.Threading.Tasks.Task<bool> RescanRoom()
+    {
+        var walls = FindFirstObjectByType<RoomWalls>();
+        if (walls == null)
+        {
+            Debug.LogWarning("[GameUi] 场景里没有 RoomWalls，不能重新扫描");
+            return false;
+        }
+        Debug.Log("[GameUi] 重新扫描房间");
+        bool ok;
+        try { ok = await walls.Rescan(); }
+        catch (System.Exception e)
+        {
+            Debug.LogWarning($"[GameUi] 重新扫描出错：{e.Message}");
+            ok = false;
+        }
+        if (!ok || this == null)
+            return false;
+        Debug.Log("[GameUi] 扫描完成，重新载入场景");
+        Time.timeScale = 1f;
+        ControllerHand.UiCapture = false;
+        var scene = UnityEngine.SceneManagement.SceneManager.GetActiveScene();
+        UnityEngine.SceneManagement.SceneManager.LoadScene(scene.buildIndex >= 0 ? scene.name : scene.path);
+        return true;
+    }
+
+    public static void QuitGame()
+    {
+        Debug.Log("[GameUi] 退出游戏");
+        Time.timeScale = 1f;
+        ControllerHand.UiCapture = false;
+#if UNITY_EDITOR
+        UnityEditor.EditorApplication.isPlaying = false;
+#else
+        Application.Quit();
+#endif
+    }
+
+    /// <summary>现在能点的那块面板：暂停菜单优先，其次是房间提示，再其次是结算。没有是 null。</summary>
     public UiPanel ActivePanel
     {
         get
         {
             if (Pause.Paused && Pause.Panel != null && Pause.Panel.Shown)
                 return Pause.Panel;
+            if (Notice.Panel != null && Notice.Panel.Shown)
+                return Notice.Panel;
             if (Result.Panel != null && Result.Panel.Shown)
                 return Result.Panel;
             return null;

@@ -352,7 +352,7 @@ def bow():
 # ====================================================================== visor
 def visor():
     """After: X = width, the lens faces +Y, the arms run back to -Y, Z up. Origin: middle of the frame.
-    0.16 m wide. Objects: Frame, ArmL, ArmR (origin at the hinge). The inside of the lens is painted magenta."""
+    0.16 m wide. Objects: Frame, ArmL, ArmR (origin at the hinge), Lens (see make_lens)."""
     ob, px = load(os.path.join(docs, "laser-visor/tripo-output/laser-visor-hq.glb"), 9000)
     lo, hi = bounds(ob)
     size = hi - lo
@@ -409,7 +409,71 @@ def visor():
     ob.name = "Frame"
     lo, hi = bounds(ob)
     print("  visor frame bounds", np.round(lo, 3), np.round(hi, 3), "hinge cut y = %.4f" % y_cut)
+    make_lens(ob, px, is_mag, panel_y if back else -0.02)
     finish("LaserVisor")
+
+
+def make_lens(frame, px, is_mag, panel_y):
+    """The lens becomes its own see-through object (user 2026-11-24: tinted glass). The magenta faces (front of the
+    lens and the panel behind it) leave the frame, the hole gets an inner wall from the front rim back to the
+    panel, and the front faces become the object Lens: one sheet, drawn two-sided, uv = 0..1 across the lens."""
+    bm = bmesh.new()
+    bm.from_mesh(frame.data)
+    bm.faces.ensure_lookup_table()
+    uvl = bm.loops.layers.uv.active
+
+    def col(f):
+        return sample(px, sum((l[uvl].uv for l in f.loops), Vector((0, 0))) / len(f.loops))
+
+    mag = [f for f in bm.faces if is_mag(col(f)) and abs(f.normal.y) > 0.3]
+    front = [f for f in mag if f.normal.y > 0]
+    rear = [f for f in mag if f.normal.y < 0]
+    # a frame-coloured texel for the new inner wall: the face highest up on the frame
+    top = max((f for f in bm.faces if f not in mag), key=lambda f: f.calc_center_median().z)
+    dark_uv = sum((l[uvl].uv for l in top.loops), Vector((0, 0))) / len(top.loops)
+
+    # Lens object from the front faces
+    verts, faces, index = [], [], {}
+    for f in front:
+        ids = []
+        for v in f.verts:
+            if v.index not in index:
+                index[v.index] = len(verts)
+                verts.append(v.co.copy())
+            ids.append(index[v.index])
+        faces.append(ids)
+    me = bpy.data.meshes.new("Lens")
+    me.from_pydata([tuple(v) for v in verts], [], faces)
+    xs, zs = [v.x for v in verts], [v.z for v in verts]
+    uv = me.uv_layers.new(name="UVMap")
+    for poly in me.polygons:
+        for li, vi in zip(poly.loop_indices, poly.vertices):
+            c = me.vertices[vi].co
+            uv.data[li].uv = ((c.x - min(xs)) / (max(xs) - min(xs)), (c.z - min(zs)) / (max(zs) - min(zs)))
+    me.update()
+    lens = bpy.data.objects.new("Lens", me)
+    bpy.context.collection.objects.link(lens)
+
+    # hole in the frame, with an inner wall
+    y_front = sum(f.calc_center_median().y for f in front) / len(front)
+    bmesh.ops.delete(bm, geom=front + rear, context="FACES")
+    rim = [e for e in bm.edges if len(e.link_faces) == 1 and all(abs(v.co.y - y_front) < 0.004 for v in e.verts)]
+    r = bmesh.ops.extrude_edge_only(bm, edges=rim)
+    for v in (g for g in r["geom"] if isinstance(g, bmesh.types.BMVert)):
+        v.co.y = panel_y
+    wall = [g for g in r["geom"] if isinstance(g, bmesh.types.BMFace)]
+    for f in wall:
+        for l in f.loops:
+            l[uvl].uv = dark_uv
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    probe = max(bm.faces, key=lambda f: f.calc_center_median().z)
+    if probe.normal.z < 0:
+        bmesh.ops.reverse_faces(bm, faces=bm.faces[:])
+    bm.to_mesh(frame.data)
+    bm.free()
+    frame.data.update()
+    print("  lens: %d front faces, %d rear faces removed, rim %d edges, wall %d faces, y %.4f -> %.4f, size %.3f x %.3f"
+          % (len(front), len(rear), len(rim), len(wall), y_front, panel_y, max(xs) - min(xs), max(zs) - min(zs)))
 
 
 for w in which:

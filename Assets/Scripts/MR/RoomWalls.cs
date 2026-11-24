@@ -292,6 +292,20 @@ public class RoomWalls : MonoBehaviour
             await Load(false);
     }
 
+    /// <summary>
+    /// 玩家在暂停菜单里要求重新扫描房间（用户 2026-11-23）：拉起系统的房间扫描，扫完返回 true。
+    /// 调用的人随后重新载入场景，按新的扫描从头搭房间；这里不重建（重建要连铁轨、小镇、寻路一起重来）。
+    /// 编辑器里没有系统扫描，直接返回 true，用来走一遍重新载入。
+    /// </summary>
+    public async Task<bool> Rescan()
+    {
+        if (Application.isEditor)
+            return true;
+        var capture = await PXR_MixedReality.StartSceneCaptureAsync();
+        Debug.Log($"[RoomWalls] 重新扫描 StartSceneCaptureAsync = {capture}");
+        return capture == PxrResult.SUCCESS;
+    }
+
     // PICO 不接受重叠的场景查询（ERROR_LIMIT_REACHED），而 SceneAnchorDataUpdated 启动时会触发好几次，所以排队一个个来。
     async Task Load(bool allowRoomCapture)
     {

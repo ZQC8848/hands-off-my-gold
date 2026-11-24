@@ -2,7 +2,8 @@ using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
-/// 操作提示（用户 2026-11-23）：贴在东西旁边的小胶囊，一两个词，按键名是金色的。做过一次就不再出现（存在本机）。
+/// 操作提示（用户 2026-11-23）：贴在东西旁边的小胶囊，一两个词，按键名是金色的。
+/// 每次打开游戏都重新教一遍（用户 2026-11-24；以前做过一次就存在本机、再也不出现）：一次启动里做过就不再出现，重新载入场景不重来。
 ///   find    开场等玩家看向火车，等了 findDelay 秒还没看到："Look around to find the train"，跟在视线前面
 ///   grip    悬着的法杖还没被握过："GRIP to hold the wand"，在杖的上方
 ///   fire    握着杖还没开过火："TRIGGER to shoot a fireball"，在杖尖上方
@@ -47,10 +48,20 @@ public class GameHints
 
     void Add(string key, string text, bool persist)
     {
-        _hints[key] = new Hint { key = key, text = text, persist = persist, done = persist && PlayerPrefs.GetInt(Pref(key), 0) != 0 };
+        _hints[key] = new Hint { key = key, text = text, persist = persist, done = persist && s_Done.Contains(key) };
     }
 
-    static string Pref(string key) => "ui.hint." + key;
+    /// <summary>这一次启动里已经做过的提示。</summary>
+    static readonly HashSet<string> s_Done = new();
+    /// <summary>这一次启动里买过东西了（商品卡片上"怎么买"那一行不用再写，见 ItemCard）。</summary>
+    public static bool BoughtThisLaunch;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void ResetStatics()
+    {
+        s_Done.Clear();
+        BoughtThisLaunch = false;
+    }
 
     /// <summary>把"已经看过"的记录都清掉，提示重新出现（测试、演示前用）。</summary>
     public void ResetAll()
@@ -59,10 +70,9 @@ public class GameHints
         {
             h.done = false;
             h.shownFor = 0f;
-            if (h.persist)
-                PlayerPrefs.DeleteKey(Pref(h.key));
         }
-        PlayerPrefs.DeleteKey("ui.hint.bought");
+        s_Done.Clear();
+        BoughtThisLaunch = false;
     }
 
     public bool IsDone(string key) => _hints[key].done;
@@ -74,10 +84,7 @@ public class GameHints
             return;
         h.done = true;
         if (h.persist)
-        {
-            PlayerPrefs.SetInt(Pref(key), 1);
-            PlayerPrefs.Save();
-        }
+            s_Done.Add(key);
     }
 
     UiPanel Build(Hint h)
@@ -99,7 +106,7 @@ public class GameHints
         string show = null;
         Vector3 at = Vector3.zero;
         // 暂停、开场黑幕、结算画面开着的时候都不显示
-        bool paused = _ui.Pause.Paused || StartupCurtain.Holding || (GameRun.Instance != null && GameRun.Instance.Over);
+        bool paused = _ui.Pause.Paused || StartupCurtain.Holding || RoomEditor.Blocking || RoomEditor.IsOpen || (GameRun.Instance != null && GameRun.Instance.Over);
 
         // ---- 现在的状态
         Wand held = null, floating = null;

@@ -15,7 +15,11 @@ using UnityEngine;
 ///
 /// 交互：只有上面没压着金币的（<see cref="IsFree"/>）才能拿走，拿走后不会有金币悬空。
 /// 被完全埋住的金币不画（省面数）。另外生成一个简化的碰撞面（HeapCollider 子物体，Debris 层），
-/// 让落下来的金币先在堆上弹一下、滚一下再被吸收。装满之后照收，堆继续往上长；超过 <see cref="maxCoins"/> 枚只计数不显示。
+/// 让落下来的金币先在堆上弹一下、滚一下再被吸收。
+///
+/// 装满之后照收，但堆不再往上长：金币只能堆成从车斗口沿往中间按自然坡度鼓起来的一座小山（见 <see cref="Fits"/>），
+/// 再多的只计数不显示（拿走一枚就从这部分补一枚上来）。以前没有这个上限：金币滚到车斗边上就停住，堆成一根比车斗壁高好几倍的柱子，
+/// 柱子中间"被埋住不画"的金币从侧面看是空的，上面那几层就浮在车厢上空（用户 2026-11-24）。超过 <see cref="maxCoins"/> 枚也只计数。
 /// </summary>
 public class CoinPileGenerator : ProceduralMesh
 {
@@ -36,6 +40,10 @@ public class CoinPileGenerator : ProceduralMesh
     [Range(0.1f, 1f)] public float centerBias = 0.6f;
     [Tooltip("松散系数：每枚金币把高度场垫高几倍厚度（金币之间有空隙）。越大同样多的金币堆得越高。")]
     [Range(1f, 4f)] public float looseness = 1.25f;
+    [Tooltip("车斗口沿以上，金币山最陡能有多陡（度）：比这还高的地方放不下金币，多出来的只计数。")]
+    [Range(10f, 60f)] public float heapAngle = 34f;
+    [Tooltip("紧贴车斗口沿的金币最多能高出口沿多少（米）。")]
+    public float rimAllowance = 0.02f;
     [Tooltip("随机歪斜的最大角度（度）。")]
     [Range(0f, 40f)] public float tiltJitter = 10f;
     [Tooltip("斜立金币的比例。")]
@@ -93,14 +101,11 @@ public class CoinPileGenerator : ProceduralMesh
     {
         EnsureField();
         _rng ??= new System.Random(seed);
-        if (_coins.Count >= maxCoins)
+        Vector3 p = transform.InverseTransformPoint(worldPos);
+        if (_coins.Count >= maxCoins || !(AddCoin(new Vector2(p.x, p.z)) || AddCoinRandom()))
             _overflow++;
         else
-        {
-            Vector3 p = transform.InverseTransformPoint(worldPos);
-            AddCoin(new Vector2(p.x, p.z));
             RefreshFlags();
-        }
         coins = Count;
         RebuildMeshOnly();
     }
@@ -182,8 +187,8 @@ public class CoinPileGenerator : ProceduralMesh
         if (_overflow > 0)
         {
             // 看不见的那部分补一枚到堆上，保持显示的金币数不变
-            _overflow--;
-            AddCoinRandom();
+            if (AddCoinRandom())
+                _overflow--;
         }
         RestampAll();
         coins = Count;
@@ -260,14 +265,27 @@ public class CoinPileGenerator : ProceduralMesh
         return (float)(System.Math.Sqrt(-2.0 * System.Math.Log(u1)) * System.Math.Cos(2.0 * System.Math.PI * u2));
     }
 
-    void AddCoinRandom()
+    /// <summary>随机找个地方落一枚；堆满了试几次都放不下返回 false。</summary>
+    bool AddCoinRandom()
     {
-        var p = new Vector2(Gauss() * centerBias * _half.x, Gauss() * centerBias * _half.y);
-        AddCoin(p);
+        for (int k = 0; k < 4; k++)
+            if (AddCoin(new Vector2(Gauss() * centerBias * _half.x, Gauss() * centerBias * _half.y)))
+                return true;
+        return false;
     }
 
-    /// <summary>从 start 落下：滚到站得住的地方，躺好，盖进高度场。</summary>
-    void AddCoin(Vector2 start)
+    /// <summary>
+    /// 金币中心在 (p, y) 放不放得下：车斗口沿以下随便放；口沿以上只能在"从口沿往里按 heapAngle 升高"的那座山以内。
+    /// </summary>
+    bool Fits(Vector2 p, float y)
+    {
+        float rim = wagon.RimY - wagon.InnerFloorY;
+        float inset = Mathf.Max(0f, Mathf.Min(_half.x - Mathf.Abs(p.x), _half.y - Mathf.Abs(p.y)) - coinRadius * 0.6f);
+        return y <= rim + rimAllowance + inset * Mathf.Tan(heapAngle * Mathf.Deg2Rad);
+    }
+
+    /// <summary>从 start 落下：滚到站得住的地方，躺好，盖进高度场。那里放不下（堆满了）返回 false，什么都不改。</summary>
+    bool AddCoin(Vector2 start)
     {
         float tanRepose = Mathf.Tan(reposeAngle * Mathf.Deg2Rad);
         Vector2 p = Clamp(start);
@@ -349,8 +367,11 @@ public class CoinPileGenerator : ProceduralMesh
         }
         float halfT = coinThickness * 0.5f / Mathf.Max(n.y, 0.3f);
         var pos = new Vector3(p.x, center + halfT, p.y);
+        if (!Fits(p, pos.y))
+            return false;
         _coins.Add(new HeapCoin { uid = _nextUid++, position = pos, rotation = rot });
         Stamp(_coins[^1]);
+        return true;
     }
 
     /// <summary>把一枚金币盖进高度场（按 looseness 加厚）。</summary>
@@ -395,6 +416,7 @@ public class CoinPileGenerator : ProceduralMesh
     void RefreshFlags()
     {
         float r = coinRadius * 0.5f;
+        float rim = wagon != null ? wagon.RimY - wagon.InnerFloorY : float.MaxValue;
         int highest = -1;
         bool anyFree = false;
         for (int i = 0; i < _coins.Count; i++)
@@ -418,7 +440,8 @@ public class CoinPileGenerator : ProceduralMesh
                 above = Mathf.Max(above, field - own);
             }
             c.free = above < coinThickness * 0.6f;
-            c.covered = minAbove > coinThickness * 1.5f;
+            // 被埋住不画：上面压实了，而且从侧面也看不到（在车斗口沿以下，或者四周的堆都比它高）
+            c.covered = minAbove > coinThickness * 1.5f && (top < rim || !SideExposed(c.position));
             _coins[i] = c;
             anyFree |= c.free;
             if (highest < 0 || c.position.y > _coins[highest].position.y)
@@ -431,6 +454,20 @@ public class CoinPileGenerator : ProceduralMesh
             c.free = true;
             _coins[highest] = c;
         }
+    }
+
+    /// <summary>金币旁边一圈有没有比它低的地方（有就能从侧面看到它）。</summary>
+    bool SideExposed(Vector3 p)
+    {
+        float d = coinRadius * 1.6f;
+        for (int k = 0; k < 8; k++)
+        {
+            float a = k * Mathf.PI / 4f;
+            float x = p.x + Mathf.Cos(a) * d, z = p.z + Mathf.Sin(a) * d;
+            if (Mathf.Abs(x) > _half.x || Mathf.Abs(z) > _half.y || H(x, z) < p.y)
+                return true;
+        }
+        return false;
     }
 
     // ---------------------------------------------------------------- 生成
@@ -459,10 +496,8 @@ public class CoinPileGenerator : ProceduralMesh
             System.Array.Copy(_base, _height, _base.Length);
             for (int i = 0; i < coins; i++)
             {
-                if (_coins.Count >= maxCoins)
+                if (_coins.Count >= maxCoins || !AddCoinRandom())
                     _overflow++;
-                else
-                    AddCoinRandom();
             }
             RefreshFlags();
             _dirtyCoins = false;

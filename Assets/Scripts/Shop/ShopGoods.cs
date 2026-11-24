@@ -77,10 +77,10 @@ public class ShopGoods : MonoBehaviour
     [Tooltip("修复枪、石之锤、雷电弓统一卖这个价（用户 2026-11-24：1）。小于 0 时用各自组件上的 price。")]
     public int toolsPrice = 1;
 
-    static bool IsTool(ShopItem item) => item != null && (item.gun != null || item.hammer != null || item.bow != null);
+    static bool IsTool(ShopItem item) => item != null && (item.gun != null || item.hammer != null || item.bow != null || item.visor != null || item.magnet != null);
 
     public int PriceOf(ShopItem item) =>
-        item != null && item.fixedPrice >= 0 ? item.fixedPrice : toolsPrice >= 0 && IsTool(item) ? toolsPrice : item != null && item.bow != null ? item.bow.price
+        item != null && item.fixedPrice >= 0 ? item.fixedPrice : toolsPrice >= 0 && IsTool(item) ? toolsPrice : item != null && item.magnet != null ? item.magnet.price : item != null && item.visor != null ? item.visor.price : item != null && item.bow != null ? item.bow.price
         : item != null && item.hammer != null ? item.hammer.price
         : item != null && item.gun != null ? item.gun.price
         : item != null && item.wand != null ? wandPrice : MercenaryPrice;
@@ -96,7 +96,7 @@ public class ShopGoods : MonoBehaviour
         foreach (var item in Items)
         {
             if (item == null || (item.wand != null && item.wand.owned) || (!toolsAlways && ((item.gun != null && item.gun.owned)
-                || (item.hammer != null && item.hammer.owned) || (item.bow != null && item.bow.owned))))
+                || (item.hammer != null && item.hammer.owned) || (item.bow != null && item.bow.owned) || (item.visor != null && item.visor.owned) || (item.magnet != null && item.magnet.owned))))
                 continue;
             item.Restock();
             stocked++;
@@ -135,6 +135,25 @@ public class ShopGoods : MonoBehaviour
                 stock.Add((default, -1, null, null));
                 hammers.Add(h);
             }
+        // 激光墨镜：和修复枪一样大的球，排在锤子和弓前面（按货单里的序号记下是哪一副）
+        var visorAt = new Dictionary<int, LaserVisor>();
+        foreach (var v in LaserVisor.All)
+            if (v != null && (toolsAlways || !v.owned))
+            {
+                // 插在锤子前面：锤子和弓要占货单的最后几格
+                int at = stock.Count - hammers.Count;
+                stock.Insert(at, (default, -1, null, null));
+                visorAt[at] = v;
+            }
+        // 金币磁铁：同样插在锤子前面，球和修复枪一样大
+        var magnetAt = new Dictionary<int, CoinMagnet>();
+        foreach (var mg in CoinMagnet.All)
+            if (mg != null && (toolsAlways || !mg.owned))
+            {
+                int at = stock.Count - hammers.Count;
+                stock.Insert(at, (default, -1, null, null));
+                magnetAt[at] = mg;
+            }
         // 雷电弓：同样排在最后
         var bows = new List<ThunderBow>();
         foreach (var b in ThunderBow.All)
@@ -154,17 +173,28 @@ public class ShopGoods : MonoBehaviour
         // 先用能摆商品的柜台；一个位置都没有再用别的柜台
         for (int pass = 0; pass < 2 && slots.Count == 0; pass++)
         {
-            // 每张柜台先各摆一件（分散开），柜台不够再往同一张上加
-            for (int row = 0; slots.Count < stock.Count && row < 4; row++)
-                foreach (var stall in market.Stalls)
+            // 每张柜台先各摆一件（分散开），柜台不够再往同一张上加。一张台面按长、宽两个方向排成格子
+            // （用户 2026-11-24：以前只沿一个方向排一排，货位不够，多出来的都挤在商人旁边）；商人站的那张、离商人太近的位置不摆。
+            // 离商人近的台面先摆（房间大的时候，商品不至于散到最远的角落去）
+            var ordered = new List<(Vector3 top, Vector2 size, float yaw, bool goods)>(market.Stalls);
+            if (market.Merchant != null)
+            {
+                Vector3 mp = market.Merchant.localPosition;
+                ordered.Sort((p, q) => Vector3.ProjectOnPlane(p.top - mp, Vector3.up).sqrMagnitude.CompareTo(Vector3.ProjectOnPlane(q.top - mp, Vector3.up).sqrMagnitude));
+            }
+            for (int row = 0; slots.Count < stock.Count && row < 8; row++)
+                foreach (var stall in ordered)
                 {
                     if ((pass == 0 && !stall.goods) || slots.Count >= stock.Count)
                         continue;
-                    int fit = Mathf.Max(1, Mathf.FloorToInt((stall.size.x - 0.1f) / spacing));
-                    if (row >= fit)
+                    int fx = Mathf.Max(1, Mathf.FloorToInt((stall.size.x - 0.1f) / spacing));
+                    int fz = Mathf.Max(1, Mathf.FloorToInt((stall.size.y - 0.1f) / spacing));
+                    if (row >= fx * fz)
                         continue;
-                    float x = (row - (fit - 1) * 0.5f) * spacing;
-                    slots.Add((stall.top + Quaternion.Euler(0f, stall.yaw, 0f) * new Vector3(x, 0f, 0f), stall.yaw));
+                    // 先摆中间那一排，再摆别的排
+                    int ix = row % fx, iz = row / fx;
+                    float x = (ix - (fx - 1) * 0.5f) * spacing, z = (iz - (fz - 1) * 0.5f) * spacing;
+                    slots.Add((stall.top + Quaternion.Euler(0f, stall.yaw, 0f) * new Vector3(x, 0f, z), stall.yaw));
                 }
         }
         if (slots.Count < stock.Count && market.Merchant != null)
@@ -175,22 +205,25 @@ public class ShopGoods : MonoBehaviour
             Vector3 m = market.Merchant.localPosition;
             var layout = Director.track.Room;
             int need = stock.Count - slots.Count, stalls = slots.Count;
-            for (float r = 0.8f; r <= 2.3f && need > 0; r += 0.35f)
+            // 离商人至少 1.3 米、彼此至少 1 米、不压在家具上（用户 2026-11-24：不要都堆在商人旁边）
+            for (float r = 1.3f; r <= 4.5f && need > 0; r += 0.5f)
                 for (int k = 0; k < 12 && need > 0; k++)
                 {
                     Vector3 at = new Vector3(m.x, 0f, m.z) + Quaternion.Euler(0f, 30f * k + 60f + r * 40f, 0f) * new Vector3(0f, 0f, r);
                     if (!layout.InsideFloor(new Vector2(at.x, at.z)))
                         continue;
                     bool clear = true;
+                    foreach (var box in layout.boxes)
+                        if (box.kind != RoomLayout.BoxKind.Ignored && box.Contains(new Vector2(at.x, at.z), 0.3f)) { clear = false; break; }
                     foreach (var s in slots)
-                        if ((new Vector2(s.at.x, s.at.z) - new Vector2(at.x, at.z)).sqrMagnitude < 0.8f * 0.8f) { clear = false; break; }
+                        if ((new Vector2(s.at.x, s.at.z) - new Vector2(at.x, at.z)).sqrMagnitude < 1f) { clear = false; break; }
                     if (!clear)
                         continue;
                     slots.Add((at, Mathf.Atan2(m.x - at.x, m.z - at.z) * Mathf.Rad2Deg + 180f));
                     need--;
                 }
             for (int i = 0; i < need; i++)
-                slots.Add((new Vector3(m.x, 0f, m.z) + Quaternion.Euler(0f, 360f / need * i + 60f, 0f) * new Vector3(0f, 0f, 0.9f), 0f));
+                slots.Add((new Vector3(m.x, 0f, m.z) + Quaternion.Euler(0f, 360f / need * i + 60f, 0f) * new Vector3(0f, 0f, 1.3f), 0f));
             Debug.Log($"[ShopGoods] 柜台只有 {stalls} 个位置，货有 {stock.Count} 件：多出来的 {stock.Count - stalls} 件浮在商人周围");
         }
         // 商品的高度（用户 2026-11-12）：要么摆在台面上，要么浮在半空、手刚好够得着；不能陷在桌子里。
@@ -221,7 +254,7 @@ public class ShopGoods : MonoBehaviour
         for (int i = 0; i < slots.Count; i++)
         {
             bool isHammer = i >= hammerFrom && i < stock.Count;   // 锤子和弓：球大一圈
-            float radius = isHammer ? 0.36f : i < stock.Count && (stock[i].wand != null || stock[i].gun != null) ? 0.24f : 0.2f;
+            float radius = isHammer ? 0.36f : i < stock.Count && (stock[i].wand != null || stock[i].gun != null || visorAt.ContainsKey(i) || magnetAt.ContainsKey(i)) ? 0.24f : 0.2f;
             Vector2 p = new Vector2(slots[i].at.x, slots[i].at.z);
             float top = 0f;
             foreach (var box in room.boxes)
@@ -236,7 +269,9 @@ public class ShopGoods : MonoBehaviour
         {
             var hammer = i >= hammerFrom && i < hammerFrom + hammers.Count ? hammers[i - hammerFrom] : null;
             var bow = i >= bowFrom && i < bowFrom + bows.Count ? bows[i - bowFrom] : null;
-            var piece = market.AddPiece("Goods " + (bow != null ? "ThunderBow" : hammer != null ? "StoneHammer" : stock[i].gun != null ? "RepairGun" : stock[i].wand != null ? "Wand " + stock[i].wand.element : stock[i].spec.kind.ToString()), slots[i].at);
+            visorAt.TryGetValue(i, out var visor);
+            magnetAt.TryGetValue(i, out var magnet);
+            var piece = market.AddPiece("Goods " + (magnet != null ? "CoinMagnet" : visor != null ? "LaserVisor" : bow != null ? "ThunderBow" : hammer != null ? "StoneHammer" : stock[i].gun != null ? "RepairGun" : stock[i].wand != null ? "Wand " + stock[i].wand.element : stock[i].spec.kind.ToString()), slots[i].at);
             var go = new GameObject("ShopItem");
             go.transform.SetParent(piece, false);
             go.layer = piece.gameObject.layer;
@@ -250,6 +285,9 @@ public class ShopGoods : MonoBehaviour
             item.gun = stock[i].gun;
             item.hammer = hammer;
             item.bow = bow;
+            item.visor = visor;
+            item.magnet = magnet;
+            if (visor != null || magnet != null) item.radius = 0.24f;
             if (item.wand != null || item.gun != null) item.radius = 0.24f;
             if (hammer != null || bow != null) item.radius = 0.36f;
             item.Build();
@@ -352,6 +390,41 @@ public class ShopGoods : MonoBehaviour
         return go;
     }
 
+    /// <summary>摆在球里的金币磁铁样品：磁极朝上（一个立着的 U），斜对着玩家，淡红色描边。</summary>
+    public GameObject MakeMagnetDisplay(CoinMagnet magnet, Transform parent, Vector3 center)
+    {
+        var go = new GameObject("Display CoinMagnet");
+        go.transform.SetParent(parent, false);
+        if (magnet.model != null)
+        {
+            // 模型：磁极朝 +z，两条臂在 ±y，原点在弯的圆心；整块从 −0.10 到 +0.13。立起来之后往下挪一点让中间在球心
+            var m = Instantiate(magnet.model, go.transform, false);
+            m.transform.localRotation = Quaternion.Euler(0f, 25f, 0f) * Quaternion.Euler(-90f, 0f, 0f);
+            m.transform.localScale = Vector3.one * 1.15f;
+            m.transform.localPosition = new Vector3(0f, -0.02f, 0f);
+            foreach (var r in m.GetComponentsInChildren<Renderer>())
+            {
+                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                if (magnet.bodyMaterial != null) r.sharedMaterial = magnet.bodyMaterial;
+            }
+            foreach (var c in m.GetComponentsInChildren<Collider>())
+                c.enabled = false;
+        }
+        go.transform.localPosition = center;
+        foreach (var t in go.GetComponentsInChildren<Transform>(true))
+            t.gameObject.layer = parent.gameObject.layer;
+        Shader outlineShader = null;
+        foreach (var w in Wand.All)
+            if (w != null && w.outlineShader != null) { outlineShader = w.outlineShader; break; }
+        if (outlineShader != null)
+        {
+            var outline = go.AddComponent<MinionOutline>();
+            outline.outlineShader = outlineShader;
+            outline.SetColor(ShopItem.PaleRed);
+        }
+        return go;
+    }
+
     /// <summary>摆在球里的雷电弓样品：竖着，侧对着玩家，淡红色描边。</summary>
     public GameObject MakeBowDisplay(ThunderBow bow, Transform parent, Vector3 center)
     {
@@ -387,6 +460,42 @@ public class ShopGoods : MonoBehaviour
     }
 
     /// <summary>摆在球里的修复枪样品：模型立在球心，枪口朝柜台外侧偏一点，淡红色描边。</summary>
+    /// <summary>摆在球里的墨镜样品：镜片朝着柜台外面，镜框正中在球心；镜片用有色玻璃的材质。</summary>
+    public GameObject MakeVisorDisplay(LaserVisor visor, Transform parent, Vector3 center)
+    {
+        var go = new GameObject("Display LaserVisor");
+        go.transform.SetParent(parent, false);
+        if (visor.model != null)
+        {
+            // 模型的镜片朝 −z、原点在镜框正中；镜腿往后伸 13 厘米，往前挪一点让整副墨镜在球中间。放大一点，球里不显得太小
+            var m = Instantiate(visor.model, go.transform, false);
+            m.transform.localRotation = Quaternion.Euler(8f, 205f, 0f);
+            m.transform.localScale = Vector3.one * 1.25f;
+            m.transform.localPosition = m.transform.localRotation * new Vector3(0f, 0f, -0.07f);
+            foreach (var r in m.GetComponentsInChildren<Renderer>())
+            {
+                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                var mat = r.name == "Lens" ? visor.lensMaterial : visor.bodyMaterial;
+                if (mat != null) r.sharedMaterial = mat;
+            }
+            foreach (var c in m.GetComponentsInChildren<Collider>())
+                c.enabled = false;
+        }
+        go.transform.localPosition = center;
+        foreach (var t in go.GetComponentsInChildren<Transform>(true))
+            t.gameObject.layer = parent.gameObject.layer;
+        Shader outlineShader = null;
+        foreach (var w in Wand.All)
+            if (w != null && w.outlineShader != null) { outlineShader = w.outlineShader; break; }
+        if (outlineShader != null)
+        {
+            var outline = go.AddComponent<MinionOutline>();
+            outline.outlineShader = outlineShader;
+            outline.SetColor(ShopItem.PaleRed);
+        }
+        return go;
+    }
+
     public GameObject MakeGunDisplay(RepairGun gun, Transform parent, Vector3 center)
     {
         var go = new GameObject("Display RepairGun");
@@ -471,7 +580,7 @@ public class ShopGoods : MonoBehaviour
         Debug.Log($"[ShopGoods] 买不起 {Name(item)}：要 {PriceOf(item)}，只有 {Wallet}");
     }
 
-    static string Name(ShopItem item) => item.bow != null ? "雷电弓" : item.hammer != null ? "石之锤" : item.gun != null ? "墙壁修复枪" : item.wand != null ? item.wand.element + " 法杖" : item.spec.kind.ToString();
+    static string Name(ShopItem item) => item.magnet != null ? "金币磁铁" : item.visor != null ? "激光墨镜" : item.bow != null ? "雷电弓" : item.hammer != null ? "石之锤" : item.gun != null ? "墙壁修复枪" : item.wand != null ? item.wand.element + " 法杖" : item.spec.kind.ToString();
 
     /// <summary>
     /// 交货。雇佣兵：直接出现在球原来的位置（站在柜台上），自己跳下来自由行动。
@@ -479,6 +588,18 @@ public class ShopGoods : MonoBehaviour
     /// </summary>
     public void Deliver(ShopItem item)
     {
+        if (item.magnet != null)
+        {
+            // 金币磁铁：悬在球心，玩家握住弯背拿走
+            item.magnet.Grant(item.Center, item.transform.eulerAngles.y + 25f);
+            return;
+        }
+        if (item.visor != null)
+        {
+            // 激光墨镜：悬在球心，玩家抓住镜框拿走
+            item.visor.Grant(item.Center, item.transform.eulerAngles.y + 180f);
+            return;
+        }
         if (item.bow != null)
         {
             // 雷电弓：悬在球心，玩家握住弓把拿走

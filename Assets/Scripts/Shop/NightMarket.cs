@@ -590,20 +590,22 @@ public class NightMarket : MonoBehaviour
                     int style = index == merchantTable ? 1
                               : bridged ? (roll < 0.55 ? 1 : 2)
                               : roll < 0.3 ? 0 : roll < 0.65 ? 1 : 2;
-                    if (style == 2)
-                    {
-                        name = "Crates";
-                        ShopProps.Crates(b, w, h, d, rng, false);
-                        break;
-                    }
-                    name = style == 0 ? "Stall" : "Counter";
-                    Vector3 hang = ShopProps.Stall(b, w, h, d, rng, style == 0 ? 2.05f : 0f);
                     // 上面立着屏幕的柜台不摆商品（屏幕不做替身，伸手会碰到）
                     bool screen = false;
                     foreach (var o in room.boxes)
                         if (o.label == "Screen" && box.Contains(o.center, 0.15f))
                             screen = true;
                     Vector3 top = origin + Vector3.up * (h + 0.03f);
+                    if (style == 2)
+                    {
+                        name = "Crates";
+                        ShopProps.Crates(b, w, h, d, rng, false);
+                        // 木箱堆顶上也摆商品（用户 2026-11-24：货位不够，商品都挤在商人旁边）
+                        Stalls.Add((top, new Vector2(w, d), yaw, !screen));
+                        break;
+                    }
+                    name = style == 0 ? "Stall" : "Counter";
+                    Vector3 hang = ShopProps.Stall(b, w, h, d, rng, style == 0 ? 2.05f : 0f);
                     if (index == merchantTable)
                     {
                         merchantAt = top;
@@ -626,6 +628,9 @@ public class NightMarket : MonoBehaviour
                 case "Cabinet":
                     name = "CrateStack";
                     ShopProps.Crates(b, w, h, d, rng, true);
+                    // 不太高的柜子顶上也摆商品（太高的够不着）
+                    if (h <= 1.25f)
+                        Stalls.Add((origin + Vector3.up * (h + 0.03f), new Vector2(w, d), yaw, true));
                     break;
                 case "Sofa":
                     name = "BlanketPile";
@@ -638,6 +643,8 @@ public class NightMarket : MonoBehaviour
                 default:
                     name = "Crates";
                     ShopProps.Crates(b, w, h, d, rng, false);
+                    if (h <= 1.25f)
+                        Stalls.Add((origin + Vector3.up * (h + 0.03f), new Vector2(w, d), yaw, true));
                     break;
             }
             // 替身的网格挂在转好的子物体上；灯笼和光晕用的是夜市的坐标，直接挂在这件东西下面

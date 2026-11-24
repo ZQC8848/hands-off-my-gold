@@ -30,6 +30,10 @@ public class ShopItem : MonoBehaviour
     public StoneHammer hammer;
     [Tooltip("不为空时这件商品是雷电弓。")]
     public ThunderBow bow;
+    [Tooltip("不为空时这件商品是激光墨镜。")]
+    public LaserVisor visor;
+    [Tooltip("不为空时这件商品是金币磁铁。")]
+    public CoinMagnet magnet;
     [Tooltip("固定价格（测试用的商品）；小于 0 表示按货架的规则定价。")]
     public int fixedPrice = -1;
     [Tooltip("球的半径（米）。")]
@@ -74,7 +78,9 @@ public class ShopItem : MonoBehaviour
     {
         _center = new Vector3(0f, radius * 0.92f, 0f);
         _shakeSeed = Random.value * 100f;
-        _display = bow != null ? goods.MakeBowDisplay(bow, transform, _center)
+        _display = magnet != null ? goods.MakeMagnetDisplay(magnet, transform, _center)
+                 : visor != null ? goods.MakeVisorDisplay(visor, transform, _center)
+                 : bow != null ? goods.MakeBowDisplay(bow, transform, _center)
                  : hammer != null ? goods.MakeHammerDisplay(hammer, transform, _center)
                  : gun != null ? goods.MakeGunDisplay(gun, transform, _center)
                  : wand != null ? goods.MakeWandDisplay(wand, transform, _center) : goods.MakeDisplay(spec, transform);

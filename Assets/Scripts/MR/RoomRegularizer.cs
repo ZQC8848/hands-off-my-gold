@@ -104,6 +104,8 @@ public static class RoomRegularizer
         foreach (var an in raw.anchors)
             if (an.label != "Wall" && an.label != "VirtualWall" && an.label != "Floor" && an.label != "Ceiling")
                 result.anchors.Add(an);
+        // 玩家手动改过的房间（RoomEditor）：轮廓换成改过的，家具改写、删除、新增
+        RoomEdits.Apply(outline, result.anchors, floorY, ref height);
         int n = outline.Count;
         for (int i = 0; i < n; i++)
         {

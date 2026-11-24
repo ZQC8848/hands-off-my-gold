@@ -51,6 +51,8 @@ public static class RepairGunSetup
         Debug.Log($"[RepairGunSetup] 修复枪放好了：模型 {(gun.model != null ? gun.model.name : "没找到")}，归玩家 {gun.owned}，价格 {gun.price}");
         SetupHammer(beam);
         SetupBow();
+        SetupVisor();
+        SetupMagnet();
         // 描边要把同一位置的法线合并平均（不然硬边推出去会裂开），网格得能读
         foreach (var path in new[] { Dir + "RepairGunModel.fbx", "Assets/Models/Weapons/StoneHammer.fbx", "Assets/Models/Weapons/ThunderBow.fbx" })
         {
@@ -61,6 +63,113 @@ public static class RepairGunSetup
                 mi.SaveAndReimport();
             }
         }
+    }
+
+    /// <summary>
+    /// 激光墨镜（玩法还没做，这里只备好材质）：镜框和镜腿用 LaserVisor.mat（颜色贴图加发光贴图），
+    /// 镜片（模型里单独的物体 Lens）用 VisorLens.mat：红色的有色玻璃，见 VisorLens.shader。
+    /// </summary>
+    /// <summary>金币磁铁：调色板材质、吸力范围的材质（MagnetField），场景里放一个 CoinMagnet。</summary>
+    static void SetupMagnet()
+    {
+        const string dir = "Assets/Models/Weapons/";
+        var palette = AssetImporter.GetAtPath(dir + "CoinMagnetPalette.png") as TextureImporter;
+        if (palette != null && (palette.filterMode != FilterMode.Point || palette.mipmapEnabled))
+        {
+            palette.filterMode = FilterMode.Point;
+            palette.mipmapEnabled = false;
+            palette.textureCompression = TextureImporterCompression.Uncompressed;
+            palette.SaveAndReimport();
+        }
+        var mi = AssetImporter.GetAtPath(dir + "CoinMagnet.fbx") as ModelImporter;
+        if (mi != null && !mi.isReadable)
+        {
+            mi.isReadable = true;       // 描边要合并法线，网格得能读
+            mi.SaveAndReimport();
+        }
+        var body = Material(dir + "CoinMagnet.mat", "Universal Render Pipeline/Lit");
+        body.SetTexture("_BaseMap", AssetDatabase.LoadAssetAtPath<Texture2D>(dir + "CoinMagnetPalette.png"));
+        body.SetColor("_BaseColor", Color.white);
+        body.SetFloat("_Metallic", 0f);
+        body.SetFloat("_Smoothness", 0.3f);
+        var field = Material(dir + "MagnetField.mat", "CallMeMerlin/MagnetField");
+        EditorUtility.SetDirty(body);
+        EditorUtility.SetDirty(field);
+        AssetDatabase.SaveAssets();
+        var magnet = Object.FindFirstObjectByType<CoinMagnet>(FindObjectsInactive.Include);
+        if (magnet == null)
+        {
+            var go = new GameObject("CoinMagnet");
+            Undo.RegisterCreatedObjectUndo(go, "Setup Coin Magnet");
+            magnet = go.AddComponent<CoinMagnet>();
+        }
+        magnet.model = AssetDatabase.LoadAssetAtPath<GameObject>(dir + "CoinMagnet.fbx");
+        magnet.bodyMaterial = body;
+        magnet.fieldMaterial = field;
+        // 球的颜色（场景里存着数，改默认值不会跟着变，所以在这里写明）
+        magnet.fieldColor = new Color(1f, 0.78f, 0.1f, 0.025f);
+        magnet.fieldRim = new Color(1f, 0.86f, 0.35f, 0.38f);
+        magnet.coverColor = new Color(1f, 0.78f, 0.1f, 0.11f);
+        magnet.coverEdge = new Color(1f, 0.9f, 0.45f, 0.7f);
+        EditorUtility.SetDirty(magnet);
+        EditorSceneManager.MarkSceneDirty(magnet.gameObject.scene);
+        Debug.Log($"[RepairGunSetup] 金币磁铁放好了：模型 {(magnet.model != null ? magnet.model.name : "没找到")}，归玩家 {magnet.owned}，价格 {magnet.price}");
+    }
+
+    static void SetupVisor()
+    {
+        const string dir = "Assets/Models/Weapons/";
+        var body = Material(dir + "LaserVisor.mat", "Universal Render Pipeline/Lit");
+        body.SetTexture("_BaseMap", AssetDatabase.LoadAssetAtPath<Texture2D>(dir + "LaserVisor_BaseColor.png"));
+        body.SetColor("_BaseColor", Color.white);
+        body.SetFloat("_Metallic", 0f);
+        body.SetFloat("_Smoothness", 0.25f);
+        body.EnableKeyword("_EMISSION");
+        body.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
+        body.SetTexture("_EmissionMap", AssetDatabase.LoadAssetAtPath<Texture2D>(dir + "LaserVisor_Emission.png"));
+        body.SetColor("_EmissionColor", Color.white * 0.6f);
+        var lens = Material(dir + "VisorLens.mat", "CallMeMerlin/VisorLens");
+        lens.SetColor("_Color", new Color(1f, 0.08f, 0.10f, 0.55f));
+        lens.SetColor("_RimColor", new Color(1f, 0.45f, 0.40f, 0.75f));
+        EditorUtility.SetDirty(body);
+        EditorUtility.SetDirty(lens);
+        AssetDatabase.SaveAssets();
+        // 激光和指示圈：和弓的光同一个着色器，颜色由网格的顶点色定；戴上之后的全屏滤镜
+        var beam = Material(dir + "VisorBeam.mat", "CallMeMerlin/RepairBeam");
+        beam.SetColor("_Color", Color.white);
+        beam.SetFloat("_Intensity", 1.7f);
+        var filter = Material(dir + "VisorFilter.mat", "CallMeMerlin/VisorFilter");
+        filter.SetColor("_Color", new Color(1f, 0.08f, 0.10f, 0.16f));
+        var scorch = Material(dir + "VisorScorch.mat", "CallMeMerlin/Scorch");
+        EditorUtility.SetDirty(beam);
+        EditorUtility.SetDirty(filter);
+        EditorUtility.SetDirty(scorch);
+        AssetDatabase.SaveAssets();
+        var model = AssetDatabase.LoadAssetAtPath<GameObject>(dir + "LaserVisor.fbx");
+        bool hasLens = model != null && model.transform.Find("Lens") != null;
+        var mi = AssetImporter.GetAtPath(dir + "LaserVisor.fbx") as ModelImporter;
+        if (mi != null && !mi.isReadable)
+        {
+            mi.isReadable = true;       // 描边要合并法线，网格得能读
+            mi.SaveAndReimport();
+        }
+        var visor = Object.FindFirstObjectByType<LaserVisor>(FindObjectsInactive.Include);
+        if (visor == null)
+        {
+            var go = new GameObject("LaserVisor");
+            Undo.RegisterCreatedObjectUndo(go, "Setup Laser Visor");
+            visor = go.AddComponent<LaserVisor>();
+        }
+        visor.model = AssetDatabase.LoadAssetAtPath<GameObject>(dir + "LaserVisor.fbx");
+        visor.bodyMaterial = body;
+        visor.lensMaterial = lens;
+        visor.beamMaterial = beam;
+        visor.filterMaterial = filter;
+        visor.scorchMaterial = scorch;
+        visor.range = 300f;             // 射程不设上限（用户 2026-11-24）
+        EditorUtility.SetDirty(visor);
+        EditorSceneManager.MarkSceneDirty(visor.gameObject.scene);
+        Debug.Log($"[RepairGunSetup] 激光墨镜放好了：模型 {(model != null ? "有" : "没找到")}，镜片物体 {(hasLens ? "有" : "没有（要重新跑 process_tripo.py visor）")}，归玩家 {visor.owned}，价格 {visor.price}");
     }
 
     /// <summary>雷电弓：材质（带发光贴图）、弦和箭的光的材质（同一个着色器，颜色由网格的顶点色定），场景里放一个 ThunderBow。</summary>
