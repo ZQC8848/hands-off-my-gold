@@ -742,15 +742,22 @@ public class Wand : MonoBehaviour
         edge.SetFloat("_StencilComp", (float)UnityEngine.Rendering.CompareFunction.NotEqual);
         edge.SetFloat("_StencilPass", (float)UnityEngine.Rendering.StencilOp.Keep);
 
+        // 收尾：边画完之后把轮廓里的模板位清掉，不留给后面的渲染步骤（见 MinionOutline 里同一处的说明）
+        var clear = new Material(shader) { renderQueue = 4002 };
+        clear.SetFloat("_Width", 0f);
+        clear.SetFloat("_ColorMask", 0f);
+        clear.SetFloat("_StencilComp", (float)UnityEngine.Rendering.CompareFunction.Always);
+        clear.SetFloat("_StencilPass", (float)UnityEngine.Rendering.StencilOp.Zero);
+
         foreach (var mf in _visual.GetComponentsInChildren<MeshFilter>(true))
         {
             if (mf.sharedMesh == null)
                 continue;
             var mesh = SmoothNormals(mf.sharedMesh);
             int subMeshes = mesh.subMeshCount;
-            foreach (var mat in new[] { mask, edge })
+            foreach (var mat in new[] { mask, edge, clear })
             {
-                var go = new GameObject(mat == mask ? "Mask" : "Edge");
+                var go = new GameObject(mat == mask ? "Mask" : mat == edge ? "Edge" : "Clear");
                 go.transform.SetParent(mf.transform, false);
                 go.AddComponent<MeshFilter>().sharedMesh = mesh;
                 var r = go.AddComponent<MeshRenderer>();

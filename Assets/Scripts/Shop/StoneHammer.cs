@@ -86,6 +86,19 @@ public class StoneHammer : MonoBehaviour
     public int wagonDirectSpill = 4, wagonWaveSpill = 2;
     public float slamCooldown = 0.7f, waveSeconds = 0.5f;
 
+    [Header("震动（用户 2026-11-24）")]
+    [Tooltip("击中那一下：满强度，持续多少秒（最轻的一下到最重的一下）。要短，长了就成了嗡嗡声。")]
+    public Vector2 impactSeconds = new Vector2(0.08f, 0.12f);
+    [Tooltip("震动的频率（Hz，50–500）：击中那一下要脆（高），石爆的余震要闷（低），挥动的轻震居中。")]
+    public int impactHz = 300, rumbleHz = 60, swingHz = 150;
+    [Tooltip("击中之后静默多少秒（不发挥动的轻震）。")]
+    public float impactQuiet = 0.25f;
+    [Tooltip("石爆的余震：击中那一下之后隔多久开始、震多久、强度从多少降到多少。")]
+    public float rumbleDelay = 0.04f, rumbleSeconds = 0.5f;
+    public Vector2 rumbleAmp = new Vector2(0.75f, 0.15f);
+    [Tooltip("挥动时的轻震最强多少（全速时）。用户 2026-11-24：保留。比击中那一下弱得多，击中才显得出来；0 = 不震。")]
+    public float swingBuzz = 0.2f;
+
     [Header("石爆（砸得够重，用户 2026-11-24）")]
     [Tooltip("石头炸开的特效（PixPlays 的 EarthBlast）。")]
     public PixPlays.ElementalVFX.BaseVfx blastPrefab;
@@ -95,8 +108,8 @@ public class StoneHammer : MonoBehaviour
     public float blastRadiusMin = 0.6f, blastRadiusMax = 1.0f;
     [Tooltip("特效的 Radius 参数 = 范围 × 这个数。2 的时候石刺炸开的圈半径大约是范围的 0.85 倍（编辑器里量的）。")]
     public float blastVfxScale = 2f;
-    [Tooltip("范围里的敌人：伤害（不随距离衰减）、被掀开多远、倒地多久。雇佣兵不掉血，晕 allyStun 秒。")]
-    public float blastDamage = 30f, blastKnock = 1.1f, blastStun = 2.4f;
+    [Tooltip("范围里的敌人：伤害（不随距离衰减；用户 2026-11-24：刚好打死一个满血的普通小人，普通小人 20 血，大块头 60）、被掀开多远、倒地多久。雇佣兵不掉血，晕 allyStun 秒。")]
+    public float blastDamage = 20f, blastKnock = 1.1f, blastStun = 2.4f;
     public int Blasts { get; private set; }
     /// <summary>上一次砸有没有石爆、范围多大（测试用）。</summary>
     public float LastBlastRadius { get; private set; }
@@ -293,15 +306,50 @@ public class StoneHammer : MonoBehaviour
         {
             HitMinions(speed);
             CheckSlam(speed);
-            // 挥得快：手柄跟着震
-            if (speed > hitSpeed)
-                ControllerHand.Get(leftHand).Haptic(Mathf.Lerp(0.05f, 0.3f, Mathf.InverseLerp(hitSpeed, fullSpeed, speed)), 0.02f);
+            // 挥动时的轻震。击中的震动和它后面的静默期间不发
+            // （新的一次震动会把正在震的那次顶掉，用户 2026-11-24：击中的震动没有生效，就是被每帧的轻震顶掉的）
+            if (swingBuzz > 0f && speed > hitSpeed && Time.unscaledTime >= _impactUntil)
+                ControllerHand.Get(leftHand).Haptic(swingBuzz * Mathf.InverseLerp(hitSpeed, fullSpeed, speed), 0.02f, swingHz);
+        }
+        // 石爆的余震：击中的那一下之后，石头炸开的这段时间手柄跟着震，由强到弱
+        float now = Time.unscaledTime;
+        if (Time.timeScale > 0f && now >= _rumbleFrom && now < _rumbleUntil)
+        {
+            float u = Mathf.InverseLerp(_rumbleFrom, _rumbleUntil, now);
+            ControllerHand.Get(leftHand).Haptic(Mathf.Lerp(rumbleAmp.x, rumbleAmp.y, u), 0.05f, rumbleHz);
+            Rumbles++;
         }
 
         // 发光纹：冷却中暗；否则平时微亮，越快越亮
         float want = _cool > 0f ? 0.08f : Mathf.Lerp(0.5f, 2.2f, Mathf.InverseLerp(hitSpeed * 0.5f, fullSpeed, speed));
         _glow = Mathf.MoveTowards(_glow, want, dt * (want > _glow ? 12f : 3f));
         ApplyGlow();
+    }
+
+    float _impactUntil, _rumbleFrom = -1f, _rumbleUntil = -1f;
+    /// <summary>上一次击中的震动：强度、多久；石爆的余震一共发了几帧（测试用）。</summary>
+    public float LastImpactAmp { get; private set; }
+    public float LastImpactSeconds { get; private set; }
+    public int Rumbles { get; private set; }
+
+    /// <summary>
+    /// 击中的那一下：一次短促的满强度震动（用户 2026-11-24），之后静默 impactQuiet 秒，不让别的震动把它糊掉。
+    /// rumble：这一下之后接石爆的余震（石头炸开的时候震）。
+    /// </summary>
+    void Impact(float seconds, bool rumble)
+    {
+        float now = Time.unscaledTime;
+        _impactUntil = now + seconds + impactQuiet;
+        LastImpactAmp = 1f;
+        LastImpactSeconds = seconds;
+        ControllerHand.Get(leftHand).Haptic(1f, seconds, impactHz);
+        if (rumble)
+        {
+            _rumbleFrom = now + seconds + rumbleDelay;
+            _rumbleUntil = _rumbleFrom + rumbleSeconds;
+        }
+        else if (now < _rumbleUntil)
+            _rumbleFrom = Mathf.Max(_rumbleFrom, now + seconds + rumbleDelay);   // 余震中又打中一下：让这一下先震完
     }
 
     void ApplyGlow()
@@ -350,7 +398,8 @@ public class StoneHammer : MonoBehaviour
             else
                 m.Punch(v * hitThrow, Mathf.Lerp(hitDamageMin, hitDamageMax, p));
             BombFx.Puff(c, 0.12f, new Color(0.72f, 0.70f, 0.68f));
-            ControllerHand.Get(leftHand).Haptic(Mathf.Lerp(0.5f, 1f, p), 0.06f);
+            // 打中了：重重震一下（用户 2026-11-24：击中的震动要更强）
+            Impact(impactSeconds.x, false);
         }
     }
 
@@ -436,7 +485,8 @@ public class StoneHammer : MonoBehaviour
             Blasts++;
             SpawnBlast(point, normal, blastR);
         }
-        ControllerHand.Get(leftHand).Haptic(Mathf.Lerp(0.6f, 1f, power), 0.14f);
+        // 砸中了：一次短促的强震，越重稍长一点；有石爆的话后面接余震
+        Impact(blast ? impactSeconds.y : Mathf.Lerp(impactSeconds.x, impactSeconds.y, power), blast);
         SpawnWave(point, normal, radius);
         BombFx.Puff(point + normal * 0.03f, Mathf.Lerp(0.12f, 0.22f, power), new Color(0.72f, 0.70f, 0.68f));
         if (_director == null)

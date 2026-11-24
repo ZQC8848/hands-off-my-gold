@@ -157,14 +157,18 @@ public class ControllerHand
     }
 
     /// <summary>震一下：amplitude 0–1，duration 秒。</summary>
-    public void Haptic(float amplitude, float duration)
+    public void Haptic(float amplitude, float duration) => Haptic(amplitude, duration, HapticFrequency);
+
+    /// <summary>震一下，指定频率（Hz，PICO 的接口收 50–500）：低的闷，高的脆。编辑器和别的设备上频率不起作用。</summary>
+    public void Haptic(float amplitude, float duration, int frequency)
     {
         LastHaptic = Time.time;
+        LastHapticFrequency = frequency;
 #if UNITY_ANDROID && !UNITY_EDITOR
         // 真机上走 PICO SDK 自己的震动接口：Unity 通用的 SendHapticImpulse 在 Swan 上实测没有震动
         ByteDance.PICO.XR.PXR_Input.SendHapticImpulse(
             left ? ByteDance.PICO.XR.PXR_Input.VibrateType.LeftController : ByteDance.PICO.XR.PXR_Input.VibrateType.RightController,
-            Mathf.Clamp01(amplitude), Mathf.Max(1, Mathf.RoundToInt(duration * 1000f)), HapticFrequency);
+            Mathf.Clamp01(amplitude), Mathf.Max(1, Mathf.RoundToInt(duration * 1000f)), Mathf.Clamp(frequency, 50, 500));
 #else
         if (_device.isValid)
             _device.SendHapticImpulse(0, Mathf.Clamp01(amplitude), duration);
@@ -176,4 +180,5 @@ public class ControllerHand
 
     /// <summary>上一次震动的时间（测试用）。</summary>
     public float LastHaptic { get; private set; } = -1f;
+    public int LastHapticFrequency { get; private set; }
 }

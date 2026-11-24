@@ -12,7 +12,7 @@ public class ToolOutline
     public const float Width = 0.006f;
 
     readonly List<GameObject> _parts = new();
-    Material _mask, _edge;
+    Material _mask, _edge, _clear;
     bool _on;
     static readonly Dictionary<Mesh, Mesh> s_Smooth = new();
 
@@ -36,14 +36,20 @@ public class ToolOutline
         _edge.SetFloat("_ColorMask", 15f);
         _edge.SetFloat("_StencilComp", (float)UnityEngine.Rendering.CompareFunction.NotEqual);
         _edge.SetFloat("_StencilPass", (float)UnityEngine.Rendering.StencilOp.Keep);
+        // 收尾：边画完之后把轮廓里的模板位清掉，不留给后面的渲染步骤（见 MinionOutline 里同一处的说明）
+        _clear = new Material(shader) { renderQueue = 4002 };
+        _clear.SetFloat("_Width", 0f);
+        _clear.SetFloat("_ColorMask", 0f);
+        _clear.SetFloat("_StencilComp", (float)UnityEngine.Rendering.CompareFunction.Always);
+        _clear.SetFloat("_StencilPass", (float)UnityEngine.Rendering.StencilOp.Zero);
         foreach (var mf in visual.GetComponentsInChildren<MeshFilter>(true))
         {
             if (mf.sharedMesh == null || mf.GetComponent<MeshRenderer>() == null)
                 continue;
             var mesh = SmoothNormals(mf.sharedMesh);
-            foreach (var mat in new[] { _mask, _edge })
+            foreach (var mat in new[] { _mask, _edge, _clear })
             {
-                var go = new GameObject(mat == _mask ? "OutlineMask" : "OutlineEdge");
+                var go = new GameObject(mat == _mask ? "OutlineMask" : mat == _edge ? "OutlineEdge" : "OutlineClear");
                 go.transform.SetParent(mf.transform, false);
                 go.layer = mf.gameObject.layer;
                 go.AddComponent<MeshFilter>().sharedMesh = mesh;
@@ -73,6 +79,7 @@ public class ToolOutline
     {
         if (_mask != null) Object.Destroy(_mask);
         if (_edge != null) Object.Destroy(_edge);
+        if (_clear != null) Object.Destroy(_clear);
     }
 
     /// <summary>同一位置的顶点共用平均后的法线（不然低模的硬边推出去会裂开）。网格不可读时原样返回。每个网格只算一次。</summary>

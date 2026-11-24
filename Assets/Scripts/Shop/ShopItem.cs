@@ -271,7 +271,7 @@ public class ShopItem : MonoBehaviour
             return;
         bool show = inside && _display.activeSelf;
         foreach (var t in _display.GetComponentsInChildren<Transform>(true))
-            if (t.name == "OutlineMask" || t.name == "OutlineEdge")
+            if (t.name == "OutlineMask" || t.name == "OutlineEdge" || t.name == "OutlineClear")
             {
                 t.gameObject.layer = 0;
                 if (t.gameObject.activeSelf != show)

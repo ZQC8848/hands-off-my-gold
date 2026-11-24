@@ -62,7 +62,9 @@ public class ThunderBow : MonoBehaviour
 
     [Header("握持")]
     [Tooltip("弓把上能握的一段（弓自己的坐标）。握住时拳心在原点。")]
-    public Vector3 gripA = new Vector3(0f, -0.08f, 0f), gripB = new Vector3(0f, 0.08f, 0f);
+    public Vector3 gripA = new Vector3(0f, -0.08f, 0.069f), gripB = new Vector3(0f, 0.08f, 0.069f);
+    [Tooltip("弓把的中心（弓自己的坐标）：握着时拳心在这里。按模型量的 —— 弓把在原点前面 7 厘米（原点在两个弓梢连线的前面一点，不在弓把上；用户 2026-11-24：手偏离了弓把）。")]
+    public Vector3 gripCenter = new Vector3(0f, 0f, 0.069f);
     public float grabRadius = 0.11f;
     [Tooltip("握着时弓相对手柄的朝向。")]
     // 握持的朝向（用户 2026-11-24）：道具的握把要和手柄的握把重合。按 PICO 手柄的模型量，手柄的握把（拳头握成的筒）
@@ -101,8 +103,8 @@ public class ThunderBow : MonoBehaviour
     [Header("雷电光球（用户 2026-11-24）：箭不管打中什么，落点都炸开一个光球，球里的敌人受伤、麻痹")]
     [Tooltip("光球半径（米）：刚够出箭到满弓。")]
     public float orbRadiusMin = 0.5f, orbRadiusMax = 1.0f;
-    [Tooltip("球心的伤害；到球的边上剩 orbEdge 这个比例。雇佣兵不受影响。")]
-    public float orbDamage = 16f, orbEdge = 0.4f;
+    [Tooltip("球里的伤害（用户 2026-11-24：刚好打死一个满血的普通小人，普通小人 20 血，大块头 60）；到球的边上剩 orbEdge 这个比例（1 = 不衰减）。雇佣兵不受影响。")]
+    public float orbDamage = 20f, orbEdge = 1f;
     public float orbSeconds = 0.45f;
     public int Orbs { get; private set; }
     /// <summary>上一个光球的半径、伤到了几个敌人（测试用）。</summary>
@@ -380,19 +382,19 @@ public class ThunderBow : MonoBehaviour
             {
                 // 箭的轴线比弓把高一点：先按两手连线转，再把轴线对准拉弦的手修一次
                 Quaternion r0 = Quaternion.LookRotation(f.normalized, up);
-                Vector3 f1 = bowPalm + r0 * new Vector3(0f, AxisY, 0f) - pullPalm;
+                Vector3 f1 = bowPalm + r0 * (new Vector3(0f, AxisY, 0f) - gripCenter) - pullPalm;
                 _lastAim = Quaternion.LookRotation(f1.sqrMagnitude > 1e-4f ? f1.normalized : f.normalized, up);
             }
             rot = Quaternion.Slerp(handRot, _lastAim, _aim);
         }
         else if (_aim > 0f)
             rot = Quaternion.Slerp(handRot, _lastAim, _aim);
-        transform.SetPositionAndRotation(bowPalm, rot);
+        transform.SetPositionAndRotation(bowPalm - rot * gripCenter, rot);   // 拳心握在弓把的中心
 
         if (Pulling)
         {
             if (live) _charge += dt;
-            Vector3 axis = bowPalm + rot * new Vector3(0f, AxisY, 0f);
+            Vector3 axis = transform.TransformPoint(new Vector3(0f, AxisY, 0f));
             _draw = Mathf.Clamp(Vector3.Dot(axis - pullPalm, rot * Vector3.forward) - RestBack, 0f, maxDraw);
             Pull = _draw / maxDraw;
             // 拉弦的手感：把拉程分成 10 格，每过一格两只手各震一下；拉满之后持续轻震

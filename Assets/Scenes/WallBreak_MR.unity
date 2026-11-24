@@ -21005,8 +21005,9 @@ MonoBehaviour:
   boltMaterial: {fileID: 2100000, guid: 00955ff9791d34502a564a3ed6651dfa, type: 2}
   owned: 0
   price: 50
-  gripA: {x: 0, y: -0.08, z: 0}
-  gripB: {x: 0, y: 0.08, z: 0}
+  gripA: {x: 0, y: -0.08, z: 0.069}
+  gripB: {x: 0, y: 0.08, z: 0.069}
+  gripCenter: {x: 0, y: 0, z: 0.069}
   grabRadius: 0.11
   holdEuler: {x: 68, y: 0, z: 0}
   floatRange: 0.012
@@ -21033,8 +21034,8 @@ MonoBehaviour:
   arrowLife: 3
   orbRadiusMin: 0.5
   orbRadiusMax: 1
-  orbDamage: 16
-  orbEdge: 0.4
+  orbDamage: 20
+  orbEdge: 1
   orbSeconds: 0.45
   chainRadius: 1.2
   chainFalloff: 0.6
@@ -23906,12 +23907,21 @@ MonoBehaviour:
   wagonWaveSpill: 2
   slamCooldown: 0.7
   waveSeconds: 0.38
+  impactSeconds: {x: 0.08, y: 0.12}
+  impactHz: 300
+  rumbleHz: 60
+  swingHz: 150
+  impactQuiet: 0.25
+  rumbleDelay: 0.04
+  rumbleSeconds: 0.5
+  rumbleAmp: {x: 0.75, y: 0.15}
+  swingBuzz: 0.2
   blastPrefab: {fileID: 4722155738030754497, guid: e959b337f1fcf5b4d91ddcfc34a23dd9, type: 3}
   blastSpeed: 3.2
   blastRadiusMin: 0.6
   blastRadiusMax: 1
   blastVfxScale: 2
-  blastDamage: 30
+  blastDamage: 20
   blastKnock: 1.1
   blastStun: 2.4
   leftHand: 0

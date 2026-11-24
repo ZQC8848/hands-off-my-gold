@@ -167,12 +167,31 @@ public class ShopGoods : MonoBehaviour
                     slots.Add((stall.top + Quaternion.Euler(0f, stall.yaw, 0f) * new Vector3(x, 0f, 0f), stall.yaw));
                 }
         }
-        if (slots.Count == 0 && market.Merchant != null)
+        if (slots.Count < stock.Count && market.Merchant != null)
         {
-            // 没有柜台：摆在商人旁边的地上
+            // 柜台不够摆（或者一张都没有）：剩下的浮在商人周围的空地上（用户 2026-11-24：柜台只有 4 个位置时，
+            // 排在货单最后的修复枪、锤子、弓全被挤掉了）。先在商人周围一圈圈找：在房间里、离别的商品够远的位置；
+            // 找不够再不管这些，直接围着商人摆。
             Vector3 m = market.Merchant.localPosition;
-            for (int i = 0; i < stock.Count; i++)
-                slots.Add((new Vector3(m.x, 0f, m.z) + Quaternion.Euler(0f, 360f / stock.Count * i + 60f, 0f) * new Vector3(0f, 0f, 0.7f), 0f));
+            var layout = Director.track.Room;
+            int need = stock.Count - slots.Count, stalls = slots.Count;
+            for (float r = 0.8f; r <= 2.3f && need > 0; r += 0.35f)
+                for (int k = 0; k < 12 && need > 0; k++)
+                {
+                    Vector3 at = new Vector3(m.x, 0f, m.z) + Quaternion.Euler(0f, 30f * k + 60f + r * 40f, 0f) * new Vector3(0f, 0f, r);
+                    if (!layout.InsideFloor(new Vector2(at.x, at.z)))
+                        continue;
+                    bool clear = true;
+                    foreach (var s in slots)
+                        if ((new Vector2(s.at.x, s.at.z) - new Vector2(at.x, at.z)).sqrMagnitude < 0.8f * 0.8f) { clear = false; break; }
+                    if (!clear)
+                        continue;
+                    slots.Add((at, Mathf.Atan2(m.x - at.x, m.z - at.z) * Mathf.Rad2Deg + 180f));
+                    need--;
+                }
+            for (int i = 0; i < need; i++)
+                slots.Add((new Vector3(m.x, 0f, m.z) + Quaternion.Euler(0f, 360f / need * i + 60f, 0f) * new Vector3(0f, 0f, 0.9f), 0f));
+            Debug.Log($"[ShopGoods] 柜台只有 {stalls} 个位置，货有 {stock.Count} 件：多出来的 {stock.Count - stalls} 件浮在商人周围");
         }
         // 商品的高度（用户 2026-11-12）：要么摆在台面上，要么浮在半空、手刚好够得着；不能陷在桌子里。
         // 下面压着的家具里最高的那个顶面再往上一点；太矮的话（矮箱子、地上）抬到球心离地 reachHeight

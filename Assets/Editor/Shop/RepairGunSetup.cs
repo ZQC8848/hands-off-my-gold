@@ -93,6 +93,12 @@ public static class RepairGunSetup
         bow.bodyMaterial = body;
         bow.boltMaterial = bolt;
         bow.holdEuler = new Vector3(68f, 0f, 0f);       // 弓把和手柄的握把重合
+        bow.orbDamage = 20f;                            // 光球刚好打死一个满血的普通小人，球里不衰减
+        bow.orbEdge = 1f;
+        // 弓把在模型原点前面 7 厘米：能握的一段和拳心的位置都挪到弓把上
+        bow.gripCenter = new Vector3(0f, 0f, 0.069f);
+        bow.gripA = new Vector3(0f, -0.08f, 0.069f);
+        bow.gripB = new Vector3(0f, 0.08f, 0.069f);
         // 弦的两头：按模型量出来的弓梢（水晶根部）
         bow.tipTop = new Vector3(0f, 0.345f, -0.090f);
         bow.tipBottom = new Vector3(0f, -0.282f, -0.065f);
@@ -131,6 +137,17 @@ public static class RepairGunSetup
         hammer.bodyMaterial = body;
         hammer.waveMaterial = wave;
         hammer.holdEuler = new Vector3(-22f, 0f, 0f);   // 柄和手柄的握把重合
+        hammer.blastDamage = 20f;                       // 石爆刚好打死一个满血的普通小人
+        // 震动（用户 2026-11-24）：击中一下短促的强震（脆），石爆的余震（闷），挥动的轻震保留
+        hammer.impactSeconds = new Vector2(0.08f, 0.12f);
+        hammer.impactQuiet = 0.25f;
+        hammer.impactHz = 300;
+        hammer.rumbleHz = 60;
+        hammer.swingHz = 150;
+        hammer.rumbleDelay = 0.04f;
+        hammer.rumbleSeconds = 0.5f;
+        hammer.rumbleAmp = new Vector2(0.75f, 0.15f);
+        hammer.swingBuzz = 0.2f;
         // 场景里存着旧的数：冲击波的范围改成跟着速度变得更明显（用户 2026-11-24）
         hammer.waveRadiusMin = 0.4f;
         hammer.waveRadiusMax = 1.8f;

@@ -16,7 +16,7 @@ public class MinionOutline : MonoBehaviour
     public float minScreen = 0.0015f, maxScreen = 0.008f;
 
     readonly List<GameObject> _copies = new();
-    Material _mask, _edge;
+    Material _mask, _edge, _clear;
 
     void Start() => Build();
 
@@ -24,6 +24,7 @@ public class MinionOutline : MonoBehaviour
     {
         if (_mask != null) Destroy(_mask);
         if (_edge != null) Destroy(_edge);
+        if (_clear != null) Destroy(_clear);
     }
 
     /// <summary>描边的颜色（比如罢工时变灰）。</summary>
@@ -60,6 +61,13 @@ public class MinionOutline : MonoBehaviour
             _mask.SetFloat("_ColorMask", 0f);
             _mask.SetFloat("_StencilComp", (float)UnityEngine.Rendering.CompareFunction.Always);
             _mask.SetFloat("_StencilPass", (float)UnityEngine.Rendering.StencilOp.Replace);
+            // 收尾：边画完之后把轮廓里的模板位清掉。不清的话这一位一直留到后面的渲染步骤：夜市那一层要求模板正好等于 1，
+            // 轮廓范围里多了这一位就全被裁掉 —— 商品球、锁链盖不到样品身上，样品的脸（半透明）也画不出来（用户 2026-11-24）
+            _clear = new Material(shader) { renderQueue = 4002 };
+            _clear.SetFloat("_Width", 0f);
+            _clear.SetFloat("_ColorMask", 0f);
+            _clear.SetFloat("_StencilComp", (float)UnityEngine.Rendering.CompareFunction.Always);
+            _clear.SetFloat("_StencilPass", (float)UnityEngine.Rendering.StencilOp.Zero);
             _edge = new Material(shader) { renderQueue = 4001 };
             _edge.SetFloat("_ColorMask", 15f);
             _edge.SetFloat("_StencilComp", (float)UnityEngine.Rendering.CompareFunction.NotEqual);
@@ -74,9 +82,9 @@ public class MinionOutline : MonoBehaviour
         {
             if (smr.sharedMesh == null || !smr.enabled)
                 continue;
-            foreach (var mat in new[] { _mask, _edge })
+            foreach (var mat in new[] { _mask, _edge, _clear })
             {
-                var go = new GameObject(mat == _mask ? "OutlineMask" : "OutlineEdge");
+                var go = new GameObject(mat == _mask ? "OutlineMask" : mat == _edge ? "OutlineEdge" : "OutlineClear");
                 go.transform.SetParent(smr.transform.parent, false);
                 go.transform.SetLocalPositionAndRotation(smr.transform.localPosition, smr.transform.localRotation);
                 go.transform.localScale = smr.transform.localScale;
@@ -97,9 +105,9 @@ public class MinionOutline : MonoBehaviour
             if (mf.sharedMesh == null || source == null || !source.enabled || _copies.Contains(mf.gameObject))
                 continue;
             var mesh = SmoothNormals(mf.sharedMesh);
-            foreach (var mat in new[] { _mask, _edge })
+            foreach (var mat in new[] { _mask, _edge, _clear })
             {
-                var go = new GameObject(mat == _mask ? "OutlineMask" : "OutlineEdge");
+                var go = new GameObject(mat == _mask ? "OutlineMask" : mat == _edge ? "OutlineEdge" : "OutlineClear");
                 go.transform.SetParent(mf.transform, false);
                 go.layer = mf.gameObject.layer;
                 go.AddComponent<MeshFilter>().sharedMesh = mesh;
