@@ -1389,7 +1389,7 @@
 - **方向**：如果 Swan 支持眼动追踪，激光**跟随视线**，看哪里射哪里；不支持就用头的朝向。
 - **安全**：红色不透明度上限约 50–60%，保证始终看得见真实房间；颜色变化要平滑，不能闪烁。
 
-**眼动能力要先验证**：PICO SDK 6.1 有 `PXR_MotionTracking.GetEyeTrackingSupported`、`StartEyeTracking`、`GetEyeOpenness`（左右眼的睁开程度）和视线数据。但文档列出的支持设备只有 Neo3 Pro Eye、PICO 4 Pro、PICO 4 Enterprise，没有提到 Swan。即使支持，睁开程度很可能是 0–1，正常睁眼时就接近 1，"睁大"不一定有余量；"眯眼"往下降更容易检测，但要排除正常眨眼（闭眼短于约 0.3 秒的不算）。开启眼动追踪时系统会弹窗申请权限。做之前先在 Swan 上跑一个小测试，打印睁大、正常、眯眼三种状态下的数值。
+**眼动能力**（2026-11-23 更新：用户在其他项目里核实过，Swan 上眼动追踪可以用；下面的具体数值仍要在这个项目里量一次）：PICO SDK 6.1 有 `PXR_MotionTracking.GetEyeTrackingSupported`、`StartEyeTracking`、`GetEyeOpenness`（左右眼的睁开程度）和视线数据。但文档列出的支持设备只有 Neo3 Pro Eye、PICO 4 Pro、PICO 4 Enterprise，没有提到 Swan。即使支持，睁开程度很可能是 0–1，正常睁眼时就接近 1，"睁大"不一定有余量；"眯眼"往下降更容易检测，但要排除正常眨眼（闭眼短于约 0.3 秒的不算）。开启眼动追踪时系统会弹窗申请权限。做之前先在 Swan 上跑一个小测试，打印睁大、正常、眯眼三种状态下的数值。
 
 ## 13. 里程碑
 
