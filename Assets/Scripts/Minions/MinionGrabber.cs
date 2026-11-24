@@ -103,7 +103,9 @@ public class MinionGrabber : MonoBehaviour
             SetBusy(false);
             return;
         }
-        Tick(new HandSample { position = c.position, rotation = c.rotation, grip = c.gripDown });
+        // 握着修复枪的手：握键归枪用，不抓小人
+        bool gunBusy = RepairGun.HeldIn(hand == Handedness.Left) != null;
+        Tick(new HandSample { position = c.position, rotation = c.rotation, grip = c.gripDown && !gunBusy });
     }
 
     /// <summary>每帧逻辑（编辑器里没有手柄时，测试可以直接喂数据）。</summary>

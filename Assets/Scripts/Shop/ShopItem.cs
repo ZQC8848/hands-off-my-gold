@@ -24,6 +24,8 @@ public class ShopItem : MonoBehaviour
     public MinionDirector.AllySpec spec;
     [Tooltip("不为空时这件商品是一根法杖（买下后这根杖归玩家，悬在球原来的位置）；为空时是雇佣兵（spec）。")]
     public Wand wand;
+    [Tooltip("不为空时这件商品是墙壁修复枪（买下后悬在球原来的位置）。")]
+    public RepairGun gun;
     [Tooltip("固定价格（测试用的商品）；小于 0 表示按货架的规则定价。")]
     public int fixedPrice = -1;
     [Tooltip("球的半径（米）。")]
@@ -68,7 +70,8 @@ public class ShopItem : MonoBehaviour
     {
         _center = new Vector3(0f, radius * 0.92f, 0f);
         _shakeSeed = Random.value * 100f;
-        _display = wand != null ? goods.MakeWandDisplay(wand, transform, _center) : goods.MakeDisplay(spec, transform);
+        _display = gun != null ? goods.MakeGunDisplay(gun, transform, _center)
+                 : wand != null ? goods.MakeWandDisplay(wand, transform, _center) : goods.MakeDisplay(spec, transform);
 
         _seal = new GameObject("Seal").transform;
         _seal.SetParent(transform, false);
@@ -337,7 +340,7 @@ public class ShopItem : MonoBehaviour
             near = true;
             nearHand = hand;
             // 握着法杖或者捏着金币的手不算（它的握键、扳机有别的用处）
-            if (Wand.HeldIn(left) != null || CoinGrabber.IsHolding(left ? Handedness.Left : Handedness.Right))
+            if (Wand.HeldIn(left) != null || RepairGun.HeldIn(left) != null || CoinGrabber.IsHolding(left ? Handedness.Left : Handedness.Right))
                 continue;
             if (s.gripDown || s.triggerDown)
             {

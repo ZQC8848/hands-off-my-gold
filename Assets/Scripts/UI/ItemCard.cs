@@ -29,6 +29,8 @@ public class ItemCard
     /// <summary>商品的名字和一句话说明。</summary>
     public static (string title, string body) Describe(ShopItem item)
     {
+        if (item.gun != null)
+            return ("REPAIR GUN", "Hold TRIGGER at a hole to rebuild the wall. Runs out.");
         if (item.wand != null)
         {
             switch (item.wand.element)

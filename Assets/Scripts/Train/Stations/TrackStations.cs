@@ -83,11 +83,17 @@ public class TrackStations : MonoBehaviour
     {
         _popFrom = popFromS;
         _popSeconds = popSeconds;
+        _pendingPops.Clear();
         try { Build(); }
         finally { _popSeconds = 0f; }
+        foreach (var (go, delay) in _pendingPops)
+            if (go != null)
+                PopIn.Add(go, delay);
+        _pendingPops.Clear();
     }
 
     float _popFrom, _popSeconds;
+    readonly List<(GameObject go, float delay)> _pendingPops = new();
 
     public void Build()
     {
@@ -411,8 +417,9 @@ public class TrackStations : MonoBehaviour
                     mf.gameObject.AddComponent<MeshCollider>().sharedMesh = mf.sharedMesh;
         }
         AddLegs(holder, pose.position, right, f, postX, postY);
+        // 先记下来，等这一轮都摆完（车站的桶、金币都按正常大小建好）再缩到 0：缩成 0 之后再建会算出无效的网格
         if (_popSeconds > 0f && s > _popFrom)
-            PopIn.Add(holder.gameObject, _popSeconds * (s - _popFrom) / Mathf.Max(0.01f, track.Length - _popFrom));
+            _pendingPops.Add((holder.gameObject, _popSeconds * (s - _popFrom) / Mathf.Max(0.01f, track.Length - _popFrom)));
         _spawned.Add(holder.gameObject);
         return holder.gameObject;
     }

@@ -27840,6 +27840,7 @@ MonoBehaviour:
   rebuilder: {fileID: 980404202}
   director: {fileID: 980404186}
   totalLevels: 5
+  testSpeed: 10
   plans:
   - sprinters: 0
     brutes: 0
@@ -34537,6 +34538,75 @@ MeshRenderer:
   m_SortingOrder: 0
   m_MaskInteraction: 0
   m_AdditionalVertexStreams: {fileID: 0}
+--- !u!1 &2051249558
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 2051249560}
+  - component: {fileID: 2051249559}
+  m_Layer: 0
+  m_Name: RepairGun
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &2051249559
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2051249558}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3712bdfa438eb4e36804b9c34e32bd8b, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::RepairGun
+  model: {fileID: 919132149155446097, guid: db133dc0cb80c4db1b5df3f8c5bf4e94, type: 3}
+  bodyMaterial: {fileID: 2100000, guid: cfbf6823988014e0585dbd93100c1f3e, type: 2}
+  glowMaterial: {fileID: 2100000, guid: a509d03f9a0024c90b551a7010d3de4a, type: 2}
+  beamMaterial: {fileID: 2100000, guid: 64c3af06c80c04248bb285bb6661e215, type: 2}
+  owned: 0
+  price: 25
+  gripTop: {x: 0, y: -0.012, z: -0.052}
+  gripBottom: {x: 0, y: -0.092, z: -0.066}
+  grabRadius: 0.11
+  holdEuler: {x: -12, y: 0, z: 0}
+  floatRange: 0.012
+  floatSpeed: 1.1
+  floatSpin: 14
+  muzzle: {x: 0, y: 0.035, z: 0.112}
+  mouthHalf: {x: 0.04, y: 0.013}
+  halfAngleH: 20
+  halfAngleV: 14
+  range: 3.5
+  piecesPerSecond: 12
+  flySeconds: 0.35
+  enemyClearance: 0.7
+  capacity: 30
+  fullAngle: 58
+  emptyAngle: -58
+  leftHand: 0
+--- !u!4 &2051249560
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2051249558}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &2062722484
 GameObject:
   m_ObjectHideFlags: 0
@@ -35906,3 +35976,4 @@ SceneRoots:
   - {fileID: 125422798}
   - {fileID: 980404190}
   - {fileID: 1495189105}
+  - {fileID: 2051249560}

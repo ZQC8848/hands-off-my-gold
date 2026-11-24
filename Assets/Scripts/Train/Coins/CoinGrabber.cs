@@ -116,7 +116,8 @@ public class CoinGrabber : MonoBehaviour
             if (b.CanBeGrabbed && Vector3.Distance(b.GrabCenter, pinchPoint) < grabRadius * 1.5f)
                 bombNear = true;
         // 这只手握着法杖（握键和扳机都归法杖用），或者手边悬着一根按握键就能握住的法杖：不碰金币
-        bool wandBusy = Wand.HeldIn(hand == Handedness.Left) != null || Wand.AnyNear(hand == Handedness.Left);
+        bool wandBusy = Wand.HeldIn(hand == Handedness.Left) != null || Wand.AnyNear(hand == Handedness.Left)
+                        || RepairGun.HeldIn(hand == Handedness.Left) != null;
         if (MinionGrabber.IsHolding(hand) || bombNear || wandBusy)
         {
             ClearHover();

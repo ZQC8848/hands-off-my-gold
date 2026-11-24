@@ -315,7 +315,8 @@ public class Wand : MonoBehaviour
                     continue;
                 var handedness = left ? UnityEngine.XR.Hands.Handedness.Left : UnityEngine.XR.Hands.Handedness.Right;
                 Vector3 handGrip = hs.position + hs.rotation * GripOffset(left);
-                if (DistanceToShaft(handGrip) > grabRadius || MinionGrabber.IsHolding(handedness) || CoinGrabber.IsHolding(handedness) || HeldIn(left) != null)
+                if (DistanceToShaft(handGrip) > grabRadius || MinionGrabber.IsHolding(handedness) || CoinGrabber.IsHolding(handedness) || HeldIn(left) != null
+                    || RepairGun.HeldIn(left) != null || RepairGun.NearGrip(handGrip))
                     continue;
                 if (!HandNear)
                 {

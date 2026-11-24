@@ -108,6 +108,10 @@ public class BreakableWall : MonoBehaviour, ISpellDamageable
         public float stress;
         public float volume;
         public bool attached = true;
+        /// <summary>修复枪刚把它补回去，样子还在飞回来的路上：逻辑上已经在墙上了（挡路、算入口），画面上等它飞到位再并进墙里。</summary>
+        public bool arriving;
+        public Vector3 restLocal;   // 在墙里的位置（墙的局部坐标），补回去时用
+        public float area;          // 墙面上占多大（平方米）
         // 合并 mesh 用：顶点已平移到墙的局部坐标。
         public Vector3[] vertices;
         public Vector3[] normals;
@@ -258,6 +262,7 @@ public class BreakableWall : MonoBehaviour, ISpellDamageable
                 _pieces.Add(new Piece
                 {
                     go = go, mesh = mesh, collider = col, seed = SeedPosition(cx, cy), volume = area * bounds.size.z,
+                    restLocal = localPos, area = area,
                     vertices = vertices, normals = mesh.normals, uv0 = mesh.uv, uv2 = uv2.ToArray(),
                     outerTriangles = mesh.GetTriangles(0), cutTriangles = mesh.GetTriangles(1),
                 });
@@ -296,7 +301,7 @@ public class BreakableWall : MonoBehaviour, ISpellDamageable
         _combinedOuter.Clear(); _combinedCut.Clear();
         foreach (var piece in _pieces)
         {
-            if (!piece.attached) continue;
+            if (!piece.attached || piece.arriving) continue;
             int b = _combinedVertices.Count;
             _combinedVertices.AddRange(piece.vertices);
             _combinedNormals.AddRange(piece.normals);
@@ -490,6 +495,18 @@ public class BreakableWall : MonoBehaviour, ISpellDamageable
             _hitArray[i] = new Vector4(h.x, h.y, r, d);
             changed = true;
         }
+        // 修好的地方裂纹淡到 0 之后把这一处去掉
+        for (int i = _hitCount - 1; i >= 0; i--)
+        {
+            if (_hitTargetDepth[i] > 0f || _hitArray[i].w > 0f)
+                continue;
+            _hitCount--;
+            _hitArray[i] = _hitArray[_hitCount];
+            _hitTargetRadius[i] = _hitTargetRadius[_hitCount];
+            _hitTargetDepth[i] = _hitTargetDepth[_hitCount];
+            _hitArray[_hitCount] = Vector4.zero;
+            changed = true;
+        }
         if (changed)
             ApplyCrackUniforms();
         if (_shockCount > 0)
@@ -643,6 +660,162 @@ public class BreakableWall : MonoBehaviour, ISpellDamageable
         _pushOverride = null;
         Debug.Log($"[BreakableWall] {name} 被从外面撞穿：墙面 ({p.x:F2}, {p.y:F2})，半径 {radius:F2}m，脱落 {broken.Count} 块");
         return broken.Count;
+    }
+
+    // ---------------------------------------------------------------- 修复（墙壁修复枪，用户 2026-11-23）
+
+    /// <summary>墙面坐标的点在不在凸四边形 quad 里（四个角按顺序给，顺逆时针都行）。</summary>
+    static bool InQuad(Vector2 p, Vector2[] quad)
+    {
+        int sign = 0;
+        for (int i = 0; i < quad.Length; i++)
+        {
+            Vector2 a = quad[i], b = quad[(i + 1) % quad.Length];
+            float c = (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+            if (Mathf.Abs(c) < 1e-9f) continue;
+            int s = c > 0f ? 1 : -1;
+            if (sign == 0) sign = s;
+            else if (s != sign) return false;
+        }
+        return true;
+    }
+
+    /// <summary>quad 圈住的范围里还有几块是掉了的（修复枪用它决定亮不亮、耗不耗电）。</summary>
+    public int MissingIn(Vector2[] quad)
+    {
+        if (!_built) return 0;
+        int n = 0;
+        foreach (var piece in _pieces)
+            if (!piece.attached && InQuad(piece.seed, quad))
+                n++;
+        return n;
+    }
+
+    /// <summary>墙上现在掉了多少（平方米）。</summary>
+    public float MissingArea
+    {
+        get
+        {
+            float a = 0f;
+            foreach (var piece in _pieces)
+                if (!piece.attached) a += piece.area;
+            return a;
+        }
+    }
+
+    /// <summary>
+    /// 把 quad 圈住的范围里的一块补回去：挑挨着完好部分最近的那块（洞从边上往中间收），blocked 返回真的跳过
+    /// （有敌人正从那儿钻过去，用户 2026-11-23：等它过去再补）。补回去的那块立刻挡路、算进"墙是好的"，
+    /// 样子从 flyFrom（世界坐标，一般是墙脚）飞回原位，seconds 秒后并进墙里。
+    /// 返回补的那块的面积（平方米），没有能补的返回 0；at 是它在墙上的位置（世界坐标）。
+    /// </summary>
+    public float RepairOne(Vector2[] quad, System.Func<Vector3, bool> blocked, Vector3 flyFrom, float seconds, out Vector3 at)
+    {
+        at = default;
+        if (!_built)
+            return 0f;
+        Piece best = null;
+        float bestScore = float.MaxValue;
+        foreach (var piece in _pieces)
+        {
+            if (piece.attached || !InQuad(piece.seed, quad))
+                continue;
+            // 离最近的完好碎块多远：越近越先补
+            float near = float.MaxValue;
+            foreach (var other in _pieces)
+                if (other.attached)
+                    near = Mathf.Min(near, (other.seed - piece.seed).sqrMagnitude);
+            if (near >= bestScore)
+                continue;
+            if (blocked != null && blocked(transform.TransformPoint(piece.restLocal)))
+                continue;
+            bestScore = near;
+            best = piece;
+        }
+        if (best == null)
+            return 0f;
+        Reattach(best, flyFrom, seconds);
+        at = transform.TransformPoint(best.restLocal);
+        return best.area;
+    }
+
+    void Reattach(Piece piece, Vector3 flyFrom, float seconds)
+    {
+        // 整面塌过的墙：补回第一块就不再算"塌了"
+        _collapsed = false;
+        if (piece.go != null)
+        {
+            // 掉下去的那块还没消失：直接收掉
+            _detachedColliders.Remove(piece.collider);
+            Destroy(piece.go);
+        }
+        var go = new GameObject("Fragment_Repaired");
+        go.transform.SetParent(transform, false);
+        go.transform.localPosition = piece.restLocal;
+        go.layer = SpellLayers.RoomSurface >= 0 ? SpellLayers.RoomSurface : gameObject.layer;
+        go.AddComponent<MeshFilter>().sharedMesh = piece.mesh;
+        var col = go.AddComponent<MeshCollider>();
+        col.convex = true;
+        col.sharedMesh = piece.mesh;
+        if (_marketView)
+        {
+            col.enabled = false;
+            _marketDisabled.Add(col);
+        }
+        piece.go = go;
+        piece.collider = col;
+        piece.attached = true;
+        piece.stress = 0f;
+        _attachedCount++;
+        OpenVersion++;
+        HealCracks();
+        if (seconds <= 0f || !isActiveAndEnabled)
+        {
+            _intactDirty = true;
+            return;
+        }
+        piece.arriving = true;
+        StartCoroutine(FlyBack(piece, flyFrom, seconds));
+    }
+
+    IEnumerator FlyBack(Piece piece, Vector3 flyFrom, float seconds)
+    {
+        // 飞回来的样子：一块实心的碎块（和掉下去的一样），从 flyFrom 抛到原位，边飞边转正、长大
+        var visual = new GameObject("Fragment_FlyBack");
+        visual.transform.SetParent(transform, false);
+        visual.AddComponent<MeshFilter>().sharedMesh = piece.mesh;
+        var r = visual.AddComponent<MeshRenderer>();
+        r.sharedMaterials = new[] { _detachedMaterial, _insideMaterial };
+        r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        Vector3 from = transform.InverseTransformPoint(flyFrom), to = piece.restLocal;
+        Quaternion spin = Random.rotation;
+        for (float t = 0f; t < seconds; t += Time.deltaTime)
+        {
+            float k = t / seconds, e = 1f - (1f - k) * (1f - k);
+            Vector3 p = Vector3.Lerp(from, to, e);
+            visual.transform.localPosition = p + Vector3.back * (Mathf.Sin(k * Mathf.PI) * 0.25f);   // 先往房间里鼓出来一点再贴回墙上
+            visual.transform.localRotation = Quaternion.Slerp(spin, Quaternion.identity, e);
+            visual.transform.localScale = Vector3.one * Mathf.Lerp(0.25f, 1f, e);
+            yield return null;
+        }
+        Destroy(visual);
+        piece.arriving = false;
+        _intactDirty = true;
+    }
+
+    /// <summary>周围已经没有缺口的裂纹慢慢淡掉（淡到 0 之后在 Update 里去掉）。</summary>
+    void HealCracks()
+    {
+        for (int i = 0; i < _hitCount; i++)
+        {
+            Vector2 c = _hitArray[i];
+            float reach = _hitTargetRadius[i] + cellSize;
+            bool open = false;
+            foreach (var piece in _pieces)
+                if (!piece.attached && (piece.seed - c).sqrMagnitude <= reach * reach) { open = true; break; }
+            if (!open)
+                _hitTargetDepth[i] = 0f;
+        }
     }
 
     void AddShock(Vector2 p)

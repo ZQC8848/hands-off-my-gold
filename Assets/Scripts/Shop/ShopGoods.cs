@@ -71,7 +71,8 @@ public class ShopGoods : MonoBehaviour
     }
 
     public int PriceOf(ShopItem item) =>
-        item != null && item.fixedPrice >= 0 ? item.fixedPrice : item != null && item.wand != null ? wandPrice : MercenaryPrice;
+        item != null && item.fixedPrice >= 0 ? item.fixedPrice : item != null && item.gun != null ? item.gun.price
+        : item != null && item.wand != null ? wandPrice : MercenaryPrice;
 
     /// <summary>
     /// 新的一次逛商店（传送门立起来了）：记下现在雇了几个人（这一次的价格按它算），上一次买走的位置重新上货。
@@ -83,7 +84,7 @@ public class ShopGoods : MonoBehaviour
         int stocked = 0;
         foreach (var item in Items)
         {
-            if (item == null || (item.wand != null && item.wand.owned))
+            if (item == null || (item.wand != null && item.wand.owned) || (item.gun != null && item.gun.owned))
                 continue;
             item.Restock();
             stocked++;
@@ -103,17 +104,21 @@ public class ShopGoods : MonoBehaviour
             Debug.LogWarning("[ShopGoods] 没有封印球的材质（NightMarket.sealMaterial），不摆商品。先运行 CallMeMerlin/Setup Night Market");
             return;
         }
-        var stock = new List<(MinionDirector.AllySpec spec, int fixedPrice, Wand wand)>();
+        var stock = new List<(MinionDirector.AllySpec spec, int fixedPrice, Wand wand, RepairGun gun)>();
         foreach (var k in k_Stock)
-            stock.Add((k, -1, null));
+            stock.Add((k, -1, null, null));
         // 玩家还没有的法杖
         foreach (var w in FindObjectsByType<Wand>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
             if (!w.owned)
-                stock.Add((default, -1, w));
+                stock.Add((default, -1, w, null));
+        // 墙壁修复枪：手里没有（没买过，或者上一把用完了）就上货
+        foreach (var g in RepairGun.All)
+            if (g != null && !g.owned)
+                stock.Add((default, -1, null, g));
         if (testItems)
         {
-            stock.Add((new MinionDirector.AllySpec { kind = MinionDirector.AllyKind.Mage, element = MageElement.Wind }, 1, null));
-            stock.Add((new MinionDirector.AllySpec { kind = MinionDirector.AllyKind.Mage, element = MageElement.Water }, 100, null));
+            stock.Add((new MinionDirector.AllySpec { kind = MinionDirector.AllyKind.Mage, element = MageElement.Wind }, 1, null, null));
+            stock.Add((new MinionDirector.AllySpec { kind = MinionDirector.AllyKind.Mage, element = MageElement.Water }, 100, null, null));
         }
         var slots = new List<(Vector3 at, float yaw)>();
         // 先用能摆商品的柜台；一个位置都没有再用别的柜台
@@ -144,7 +149,7 @@ public class ShopGoods : MonoBehaviour
         var room = Director.track.Room;
         for (int i = 0; i < slots.Count; i++)
         {
-            float radius = i < stock.Count && stock[i].wand != null ? 0.24f : 0.2f;
+            float radius = i < stock.Count && (stock[i].wand != null || stock[i].gun != null) ? 0.24f : 0.2f;
             Vector2 p = new Vector2(slots[i].at.x, slots[i].at.z);
             float top = 0f;
             foreach (var box in room.boxes)
@@ -155,7 +160,7 @@ public class ShopGoods : MonoBehaviour
         }
         for (int i = 0; i < slots.Count && i < stock.Count; i++)
         {
-            var piece = market.AddPiece("Goods " + (stock[i].wand != null ? "Wand " + stock[i].wand.element : stock[i].spec.kind.ToString()), slots[i].at);
+            var piece = market.AddPiece("Goods " + (stock[i].gun != null ? "RepairGun" : stock[i].wand != null ? "Wand " + stock[i].wand.element : stock[i].spec.kind.ToString()), slots[i].at);
             var go = new GameObject("ShopItem");
             go.transform.SetParent(piece, false);
             go.layer = piece.gameObject.layer;
@@ -166,7 +171,8 @@ public class ShopGoods : MonoBehaviour
             item.spec = stock[i].spec;
             item.fixedPrice = stock[i].fixedPrice;
             item.wand = stock[i].wand;
-            if (item.wand != null) item.radius = 0.24f;
+            item.gun = stock[i].gun;
+            if (item.wand != null || item.gun != null) item.radius = 0.24f;
             item.Build();
             Items.Add(item);
         }
@@ -233,6 +239,41 @@ public class ShopGoods : MonoBehaviour
         return go;
     }
 
+    /// <summary>摆在球里的修复枪样品：模型立在球心，枪口朝柜台外侧偏一点，淡红色描边。</summary>
+    public GameObject MakeGunDisplay(RepairGun gun, Transform parent, Vector3 center)
+    {
+        var go = new GameObject("Display RepairGun");
+        go.transform.SetParent(parent, false);
+        if (gun.model != null)
+        {
+            var m = Instantiate(gun.model, go.transform, false);
+            // 模型的枪口朝 -z、原点在机身底面：转过来侧对着玩家，整把枪的中间放在球心
+            m.transform.localRotation = Quaternion.Euler(0f, 110f, 0f);
+            m.transform.localPosition = new Vector3(0f, 0.01f, 0f);
+            foreach (var r in m.GetComponentsInChildren<Renderer>())
+            {
+                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                var mat = r.name == "Glow" ? gun.glowMaterial : gun.bodyMaterial;
+                if (mat != null) r.sharedMaterial = mat;
+            }
+            foreach (var c in m.GetComponentsInChildren<Collider>())
+                c.enabled = false;
+        }
+        go.transform.localPosition = center;
+        foreach (var t in go.GetComponentsInChildren<Transform>(true))
+            t.gameObject.layer = parent.gameObject.layer;
+        Shader outlineShader = null;
+        foreach (var w in Wand.All)
+            if (w != null && w.outlineShader != null) { outlineShader = w.outlineShader; break; }
+        if (outlineShader != null)
+        {
+            var outline = go.AddComponent<MinionOutline>();
+            outline.outlineShader = outlineShader;
+            outline.SetColor(ShopItem.PaleRed);
+        }
+        return go;
+    }
+
     /// <summary>夜市的显示方式变了。</summary>
     public void OnViewChanged()
     {
@@ -283,7 +324,7 @@ public class ShopGoods : MonoBehaviour
         Debug.Log($"[ShopGoods] 买不起 {Name(item)}：要 {PriceOf(item)}，只有 {Wallet}");
     }
 
-    static string Name(ShopItem item) => item.wand != null ? item.wand.element + " 法杖" : item.spec.kind.ToString();
+    static string Name(ShopItem item) => item.gun != null ? "墙壁修复枪" : item.wand != null ? item.wand.element + " 法杖" : item.spec.kind.ToString();
 
     /// <summary>
     /// 交货。雇佣兵：直接出现在球原来的位置（站在柜台上），自己跳下来自由行动。
@@ -291,6 +332,12 @@ public class ShopGoods : MonoBehaviour
     /// </summary>
     public void Deliver(ShopItem item)
     {
+        if (item.gun != null)
+        {
+            // 修复枪：悬在球心，玩家握住握把拿走
+            item.gun.Grant(item.Center, item.transform.eulerAngles.y + 110f);
+            return;
+        }
         if (item.wand != null)
         {
             item.wand.Grant(item.Center, Quaternion.LookRotation(Vector3.up, -item.transform.forward));
