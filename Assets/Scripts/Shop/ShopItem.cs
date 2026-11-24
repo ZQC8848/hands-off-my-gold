@@ -26,6 +26,8 @@ public class ShopItem : MonoBehaviour
     public Wand wand;
     [Tooltip("不为空时这件商品是墙壁修复枪（买下后悬在球原来的位置）。")]
     public RepairGun gun;
+    [Tooltip("不为空时这件商品是石之锤。")]
+    public StoneHammer hammer;
     [Tooltip("固定价格（测试用的商品）；小于 0 表示按货架的规则定价。")]
     public int fixedPrice = -1;
     [Tooltip("球的半径（米）。")]
@@ -70,7 +72,8 @@ public class ShopItem : MonoBehaviour
     {
         _center = new Vector3(0f, radius * 0.92f, 0f);
         _shakeSeed = Random.value * 100f;
-        _display = gun != null ? goods.MakeGunDisplay(gun, transform, _center)
+        _display = hammer != null ? goods.MakeHammerDisplay(hammer, transform, _center)
+                 : gun != null ? goods.MakeGunDisplay(gun, transform, _center)
                  : wand != null ? goods.MakeWandDisplay(wand, transform, _center) : goods.MakeDisplay(spec, transform);
 
         _seal = new GameObject("Seal").transform;
@@ -340,7 +343,7 @@ public class ShopItem : MonoBehaviour
             near = true;
             nearHand = hand;
             // 握着法杖或者捏着金币的手不算（它的握键、扳机有别的用处）
-            if (Wand.HeldIn(left) != null || RepairGun.HeldIn(left) != null || CoinGrabber.IsHolding(left ? Handedness.Left : Handedness.Right))
+            if (Wand.HeldIn(left) != null || HandTools.Holding(left) || CoinGrabber.IsHolding(left ? Handedness.Left : Handedness.Right))
                 continue;
             if (s.gripDown || s.triggerDown)
             {

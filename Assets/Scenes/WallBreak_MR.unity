@@ -23756,6 +23756,86 @@ Transform:
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!1 &1252662291
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1252662293}
+  - component: {fileID: 1252662292}
+  m_Layer: 0
+  m_Name: StoneHammer
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &1252662292
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1252662291}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: edbb4db64a64d42519944e004874aff2, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::StoneHammer
+  model: {fileID: 919132149155446097, guid: e152acddebb054af983006edb887e8eb, type: 3}
+  bodyMaterial: {fileID: 2100000, guid: 7f62ef7da107e4d3abb0a084af55b5c1, type: 2}
+  waveMaterial: {fileID: 2100000, guid: ad453530d79254f34bce61e8db3cba4c, type: 2}
+  owned: 0
+  price: 40
+  gripA: {x: 0, y: 0, z: -0.11}
+  gripB: {x: 0, y: 0, z: 0.16}
+  grabRadius: 0.11
+  holdEuler: {x: -12, y: 0, z: 0}
+  floatRange: 0.012
+  floatSpeed: 1
+  floatSpin: 12
+  headCenter: {x: 0, y: 0, z: 0.405}
+  headHalf: {x: 0.105, y: 0.214, z: 0.105}
+  hitSpeed: 1.3
+  fullSpeed: 4.5
+  hitDamageMin: 8
+  hitDamageMax: 30
+  hitThrow: 1.25
+  minionRadius: 0.12
+  allyDownSeconds: 1.6
+  allyKnock: 0.5
+  slamSpeed: 1.5
+  waveRadiusMin: 0.7
+  waveRadiusMax: 1.6
+  waveDamage: 22
+  waveStun: 2.2
+  waveKnock: 0.9
+  allyStun: 1.6
+  wallPeak: 42
+  wallSigma: 0.32
+  wagonDirectSpill: 4
+  wagonWaveSpill: 2
+  slamCooldown: 0.7
+  waveSeconds: 0.38
+  leftHand: 0
+--- !u!4 &1252662293
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1252662291}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1001 &1257411773
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -35977,3 +36057,4 @@ SceneRoots:
   - {fileID: 980404190}
   - {fileID: 1495189105}
   - {fileID: 2051249560}
+  - {fileID: 1252662293}

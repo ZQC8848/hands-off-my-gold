@@ -48,6 +48,41 @@ public static class RepairGunSetup
         EditorUtility.SetDirty(gun);
         EditorSceneManager.MarkSceneDirty(gun.gameObject.scene);
         Debug.Log($"[RepairGunSetup] 修复枪放好了：模型 {(gun.model != null ? gun.model.name : "没找到")}，归玩家 {gun.owned}，价格 {gun.price}");
+        SetupHammer(beam);
+    }
+
+    /// <summary>石之锤：材质（带发光贴图）、冲击波的材质（和修复枪的光同一个着色器，琥珀色），场景里放一个 StoneHammer。</summary>
+    static void SetupHammer(Material beam)
+    {
+        const string dir = "Assets/Models/Weapons/";
+        var body = Material(dir + "StoneHammer.mat", "Universal Render Pipeline/Lit");
+        body.SetTexture("_BaseMap", AssetDatabase.LoadAssetAtPath<Texture2D>(dir + "StoneHammer_BaseColor.png"));
+        body.SetColor("_BaseColor", Color.white);
+        body.SetFloat("_Metallic", 0f);
+        body.SetFloat("_Smoothness", 0.2f);
+        body.EnableKeyword("_EMISSION");
+        body.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
+        body.SetTexture("_EmissionMap", AssetDatabase.LoadAssetAtPath<Texture2D>(dir + "StoneHammer_Emission.png"));
+        body.SetColor("_EmissionColor", Color.white * 0.5f);
+        var wave = Material(dir + "HammerWave.mat", "CallMeMerlin/RepairBeam");
+        wave.SetColor("_Color", new Color(1f, 0.74f, 0.18f, 1f));
+        wave.SetFloat("_Intensity", 1.8f);
+        EditorUtility.SetDirty(body);
+        EditorUtility.SetDirty(wave);
+        AssetDatabase.SaveAssets();
+        var hammer = Object.FindFirstObjectByType<StoneHammer>(FindObjectsInactive.Include);
+        if (hammer == null)
+        {
+            var go = new GameObject("StoneHammer");
+            Undo.RegisterCreatedObjectUndo(go, "Setup Stone Hammer");
+            hammer = go.AddComponent<StoneHammer>();
+        }
+        hammer.model = AssetDatabase.LoadAssetAtPath<GameObject>(dir + "StoneHammer.fbx");
+        hammer.bodyMaterial = body;
+        hammer.waveMaterial = wave;
+        EditorUtility.SetDirty(hammer);
+        EditorSceneManager.MarkSceneDirty(hammer.gameObject.scene);
+        Debug.Log($"[RepairGunSetup] 石之锤放好了：模型 {(hammer.model != null ? hammer.model.name : "没找到")}，归玩家 {hammer.owned}，价格 {hammer.price}");
     }
 
     static Material Material(string path, string shaderName)

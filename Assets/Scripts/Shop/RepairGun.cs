@@ -263,7 +263,7 @@ public class RepairGun : MonoBehaviour
                 if ((!hs.tracked && !hand.Override.HasValue) || !hs.gripDown)
                     continue;
                 var handedness = left ? UnityEngine.XR.Hands.Handedness.Left : UnityEngine.XR.Hands.Handedness.Right;
-                if (Wand.HeldIn(left) != null || HeldIn(left) != null || MinionGrabber.IsHolding(handedness) || CoinGrabber.IsHolding(handedness))
+                if (HandTools.Busy(left))
                     continue;
                 Vector3 palm = hs.position + hs.rotation * ControllerHandVisual.PalmOffset(left);
                 if (DistanceToSegment(palm, transform.TransformPoint(gripTop), transform.TransformPoint(gripBottom)) > grabRadius)

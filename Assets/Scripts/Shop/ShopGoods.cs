@@ -71,7 +71,8 @@ public class ShopGoods : MonoBehaviour
     }
 
     public int PriceOf(ShopItem item) =>
-        item != null && item.fixedPrice >= 0 ? item.fixedPrice : item != null && item.gun != null ? item.gun.price
+        item != null && item.fixedPrice >= 0 ? item.fixedPrice : item != null && item.hammer != null ? item.hammer.price
+        : item != null && item.gun != null ? item.gun.price
         : item != null && item.wand != null ? wandPrice : MercenaryPrice;
 
     /// <summary>
@@ -84,7 +85,8 @@ public class ShopGoods : MonoBehaviour
         int stocked = 0;
         foreach (var item in Items)
         {
-            if (item == null || (item.wand != null && item.wand.owned) || (item.gun != null && item.gun.owned))
+            if (item == null || (item.wand != null && item.wand.owned) || (item.gun != null && item.gun.owned)
+                || (item.hammer != null && item.hammer.owned))
                 continue;
             item.Restock();
             stocked++;
@@ -105,6 +107,7 @@ public class ShopGoods : MonoBehaviour
             return;
         }
         var stock = new List<(MinionDirector.AllySpec spec, int fixedPrice, Wand wand, RepairGun gun)>();
+        var hammers = new List<StoneHammer>();
         foreach (var k in k_Stock)
             stock.Add((k, -1, null, null));
         // 玩家还没有的法杖
@@ -115,6 +118,14 @@ public class ShopGoods : MonoBehaviour
         foreach (var g in RepairGun.All)
             if (g != null && !g.owned)
                 stock.Add((default, -1, null, g));
+        // 石之锤：还没买的上货（排在货单最后，下面按序号对上）
+        foreach (var h in StoneHammer.All)
+            if (h != null && !h.owned)
+            {
+                stock.Add((default, -1, null, null));
+                hammers.Add(h);
+            }
+        int hammerFrom = stock.Count - hammers.Count;
         if (testItems)
         {
             stock.Add((new MinionDirector.AllySpec { kind = MinionDirector.AllyKind.Mage, element = MageElement.Wind }, 1, null, null));
@@ -149,7 +160,8 @@ public class ShopGoods : MonoBehaviour
         var room = Director.track.Room;
         for (int i = 0; i < slots.Count; i++)
         {
-            float radius = i < stock.Count && (stock[i].wand != null || stock[i].gun != null) ? 0.24f : 0.2f;
+            bool isHammer = i >= hammerFrom && i < hammerFrom + hammers.Count;
+            float radius = isHammer ? 0.36f : i < stock.Count && (stock[i].wand != null || stock[i].gun != null) ? 0.24f : 0.2f;
             Vector2 p = new Vector2(slots[i].at.x, slots[i].at.z);
             float top = 0f;
             foreach (var box in room.boxes)
@@ -160,7 +172,8 @@ public class ShopGoods : MonoBehaviour
         }
         for (int i = 0; i < slots.Count && i < stock.Count; i++)
         {
-            var piece = market.AddPiece("Goods " + (stock[i].gun != null ? "RepairGun" : stock[i].wand != null ? "Wand " + stock[i].wand.element : stock[i].spec.kind.ToString()), slots[i].at);
+            var hammer = i >= hammerFrom && i < hammerFrom + hammers.Count ? hammers[i - hammerFrom] : null;
+            var piece = market.AddPiece("Goods " + (hammer != null ? "StoneHammer" : stock[i].gun != null ? "RepairGun" : stock[i].wand != null ? "Wand " + stock[i].wand.element : stock[i].spec.kind.ToString()), slots[i].at);
             var go = new GameObject("ShopItem");
             go.transform.SetParent(piece, false);
             go.layer = piece.gameObject.layer;
@@ -172,7 +185,9 @@ public class ShopGoods : MonoBehaviour
             item.fixedPrice = stock[i].fixedPrice;
             item.wand = stock[i].wand;
             item.gun = stock[i].gun;
+            item.hammer = hammer;
             if (item.wand != null || item.gun != null) item.radius = 0.24f;
+            if (hammer != null) item.radius = 0.36f;
             item.Build();
             Items.Add(item);
         }
@@ -236,6 +251,40 @@ public class ShopGoods : MonoBehaviour
         var outline = go.AddComponent<MinionOutline>();
         outline.outlineShader = wand.outlineShader;
         outline.SetColor(ShopItem.PaleRed);
+        return go;
+    }
+
+    /// <summary>摆在球里的石之锤样品：柄朝下立着，锤头在上，淡红色描边。锤子大，球也大一圈。</summary>
+    public GameObject MakeHammerDisplay(StoneHammer hammer, Transform parent, Vector3 center)
+    {
+        var go = new GameObject("Display StoneHammer");
+        go.transform.SetParent(parent, false);
+        if (hammer.model != null)
+        {
+            // 模型：+y 顺着柄朝锤头，原点在握的地方（离柄尾 14 cm）。整把锤子高 65 cm：往下挪，让中间在球心
+            var m = Instantiate(hammer.model, go.transform, false);
+            m.transform.localRotation = Quaternion.Euler(0f, 200f, 0f);
+            m.transform.localPosition = new Vector3(0f, -0.185f, 0f);
+            foreach (var r in m.GetComponentsInChildren<Renderer>())
+            {
+                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                if (hammer.bodyMaterial != null) r.sharedMaterial = hammer.bodyMaterial;
+            }
+            foreach (var c in m.GetComponentsInChildren<Collider>())
+                c.enabled = false;
+        }
+        go.transform.localPosition = center;
+        foreach (var t in go.GetComponentsInChildren<Transform>(true))
+            t.gameObject.layer = parent.gameObject.layer;
+        Shader outlineShader = null;
+        foreach (var w in Wand.All)
+            if (w != null && w.outlineShader != null) { outlineShader = w.outlineShader; break; }
+        if (outlineShader != null)
+        {
+            var outline = go.AddComponent<MinionOutline>();
+            outline.outlineShader = outlineShader;
+            outline.SetColor(ShopItem.PaleRed);
+        }
         return go;
     }
 
@@ -324,7 +373,7 @@ public class ShopGoods : MonoBehaviour
         Debug.Log($"[ShopGoods] 买不起 {Name(item)}：要 {PriceOf(item)}，只有 {Wallet}");
     }
 
-    static string Name(ShopItem item) => item.gun != null ? "墙壁修复枪" : item.wand != null ? item.wand.element + " 法杖" : item.spec.kind.ToString();
+    static string Name(ShopItem item) => item.hammer != null ? "石之锤" : item.gun != null ? "墙壁修复枪" : item.wand != null ? item.wand.element + " 法杖" : item.spec.kind.ToString();
 
     /// <summary>
     /// 交货。雇佣兵：直接出现在球原来的位置（站在柜台上），自己跳下来自由行动。
@@ -332,6 +381,12 @@ public class ShopGoods : MonoBehaviour
     /// </summary>
     public void Deliver(ShopItem item)
     {
+        if (item.hammer != null)
+        {
+            // 石之锤：悬在球原来的位置（握的地方在球心下面一点），玩家握住柄拿走
+            item.hammer.Grant(item.Center + Vector3.down * 0.12f, item.transform.eulerAngles.y);
+            return;
+        }
         if (item.gun != null)
         {
             // 修复枪：悬在球心，玩家握住握把拿走

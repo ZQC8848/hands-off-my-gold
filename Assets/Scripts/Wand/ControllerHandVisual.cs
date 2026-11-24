@@ -75,7 +75,7 @@ public class ControllerHandVisual : MonoBehaviour
         if (!s.tracked)
             return;
         _model.SetPositionAndRotation(s.position, s.rotation);
-        bool holding = Wand.HeldIn(leftHand) != null || RepairGun.HeldIn(leftHand) != null;
+        bool holding = Wand.HeldIn(leftHand) != null || HandTools.Holding(leftHand);
         foreach (var r in _controllerParts)
             if (r.enabled == holding)
                 r.enabled = !holding;
