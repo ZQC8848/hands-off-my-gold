@@ -150,6 +150,7 @@ public class Scavenger : Minion
                     _grabbed = true;
                     if (TargetValid())
                     {
+                        Sfx.Play("sack_coin_in", transform.position);
                         _target.Recycle();
                         Carried++;
                         RefreshSack();

@@ -75,8 +75,11 @@ public class ShopPortal : MonoBehaviour
             stations.Finished -= OnFinished;
     }
 
+    SfxLoop _torchSfx, _humSfx;
+
     void OnFinished()
     {
+        Sfx.Play2D("level_complete");
         if (market == null || director == null || director.track == null || director.track.Room == null)
             return;
         stations.holdRestart = true;
@@ -123,6 +126,7 @@ public class ShopPortal : MonoBehaviour
         _door.localRotation = Quaternion.Euler(0f, yaw, 0f);
         _door.gameObject.SetActive(true);
         _door.localScale = new Vector3(0.6f, 0.001f, 0.6f);
+        Sfx.Play("portal_rise", _door.position);
         _rise = 0f;
         _doorMask.sharedMaterial = _maskFromRoom;
         market.ShowThroughDoor();
@@ -232,6 +236,7 @@ public class ShopPortal : MonoBehaviour
             if (ShouldSwitch(cam, local))
             {
                 market.Enter();
+                Sfx.Play2D("portal_enter");
                 _entered = true;
                 _entrySide = local.z >= 0f ? 1 : -1;
                 _crossed = false;
@@ -242,12 +247,16 @@ public class ShopPortal : MonoBehaviour
                 return;
             }
             market.CullForDoor(_door, cam.transform.position);
+            // 门立着的时候：两边火把的火苗声和门洞的低鸣
+            Sfx.Hold(ref _torchSfx, true, "amb_torch", _door);
+            Sfx.Hold(ref _humSfx, true, "amb_portal_hum", _door);
             if (!_entered)
             {
                 _waited += Time.deltaTime;
                 if (_waited > skipSeconds)
                 {
                     Debug.Log("[ShopPortal] 玩家没进商店，重新开局");
+                    Sfx.Play("portal_close", _door.position);
                     Close(true);
                 }
             }
@@ -265,6 +274,7 @@ public class ShopPortal : MonoBehaviour
         {
             Debug.Log($"[ShopPortal] 出商店：头离门面 {Mathf.Abs(local.z):F2} m");
             market.Exit();
+            Sfx.Play2D("portal_exit");
             Close(true);    // 逛完出来：下一局开始
             return;
         }

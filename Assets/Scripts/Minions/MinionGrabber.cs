@@ -154,7 +154,10 @@ public class MinionGrabber : MonoBehaviour
             else if (!_gripping)
             {
                 if (speed > 1f)
+                {
                     Controller.Haptic(0.3f, 0.04f);
+                    Sfx.Play("hand_throw", _anchor.position, Mathf.Clamp01(speed / 4f) * 0.6f + 0.4f);
+                }
                 Drop(Velocity * throwScale);
             }
             else
@@ -209,7 +212,10 @@ public class MinionGrabber : MonoBehaviour
                         break;
                     }
                 if (_punchCooldown >= 0.35f)
+                {
                     Controller.Haptic(Mathf.Clamp01(speed / 4f), 0.08f);
+                    Sfx.Play(armed ? Sfx.Or("wand_bonk", "hand_punch") : "hand_punch", _anchor.position, Mathf.Clamp01(speed / 4f) * 0.5f + 0.5f);
+                }
             }
             // 抓：这一帧刚按下握键，而且这只手没在拿金币，也没拿法杖
             else if (!armed && !Wand.AnyNear(hand == Handedness.Left) && !CoinGrabber.IsHandBusy(hand))
@@ -244,6 +250,7 @@ public class MinionGrabber : MonoBehaviour
                     {
                         _held = best;
                         Controller.Haptic(0.5f, 0.05f);
+                        Sfx.Play("hand_grab", _anchor.position);
                     }
                 }
             }

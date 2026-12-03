@@ -285,6 +285,7 @@ public class Wand : MonoBehaviour
             // 第一次看到手柄：杖出现在手的位置，悬着，等玩家按握键拿
             Visible = true;
             Place(s.position + s.rotation * (GripOffset(leftHand) + spawnOffset), s.rotation * Quaternion.Euler(gripEuler));
+            Sfx.Play("tool_appear", s.position);
             BeginFloat();
         }
         if (Held)
@@ -296,6 +297,7 @@ public class Wand : MonoBehaviour
                 if (!s.gripDown)
                 {
                     Held = false;                   // 松开握键：杖留在原地
+                    Sfx.Play("tool_release", transform.position);
                     BeginFloat();
                 }
                 else
@@ -329,6 +331,7 @@ public class Wand : MonoBehaviour
                     Held = true;
                     HandNear = false;
                     hand.Haptic(0.4f, 0.04f);
+                    Sfx.Play("tool_grab", transform.position);
                     s = hs;
                     tracked = true;
                     Place(handGrip, hs.rotation * Quaternion.Euler(gripEuler));
@@ -376,6 +379,7 @@ public class Wand : MonoBehaviour
                 Pulse(hapticMax * 0.7f);
             }
         }
+        Sfx.Hold(ref _beamSfx, _beamLeft > 0f, "fire_beam_loop", transform);
 
         // 蓄力：按住扳机累计时间，松开时出手
         bool down = aiming && s.triggerDown && _beamLeft <= 0f;
@@ -387,6 +391,7 @@ public class Wand : MonoBehaviour
             {
                 _fullTime = 0f;
                 Hand.Haptic(1f, 0.12f);             // 蓄满的那一下
+                Sfx.Play("charge_full", Tip);
             }
             Pulse(Mathf.Lerp(hapticMin, hapticMax, Mathf.Clamp01(Charge / chargeTime)));
         }
@@ -405,6 +410,10 @@ public class Wand : MonoBehaviour
             Charge = 0f;                            // 杖脱手或手柄丢了：取消
         }
         _triggerDown = down;
+        // 蓄力声：越蓄越高、越响，蓄满后保持
+        float chargeK = Mathf.Clamp01(Charge / chargeTime);
+        Sfx.Hold(ref _chargeSfx, down, Sfx.Or(element == MagicElement.Fire ? "fire_charge_loop" : "wind_charge_loop", "fire_charge_loop"),
+            transform, Mathf.Lerp(0.35f, 1f, chargeK), Mathf.Lerp(0.8f, 1.4f, chargeK) * (element == MagicElement.Fire ? 1f : 1.25f));
         UpdateCircle();
         if (_fan != null && Visible)
         {
@@ -530,9 +539,12 @@ public class Wand : MonoBehaviour
 
     // ---------------------------------------------------------------- 光束
 
+    SfxLoop _beamSfx, _chargeSfx;
+
     void StartBeam()
     {
         BeamsFired++;
+        Sfx.Play("fire_beam_start", Tip);
         _beamLeft = beamDuration;
         _cooldown = fireInterval;
         _beamTickTimer = beamTick;
@@ -598,6 +610,8 @@ public class Wand : MonoBehaviour
         foreach (var hit in Physics.SphereCastAll(start, beamRadius, delta.normalized, delta.magnitude,
                      SpellLayers.SpellHitMask, QueryTriggerInteraction.Collide))
             CombatTargeting.TryDamageLocal(hit.collider, new SpellImpact(hit.distance > 0f ? hit.point : start, profile), _beamHit);
+        if (_beamHit.Count > 0)
+            Sfx.Play("beam_sizzle", BeamEnd);
         BeamTicks++;
     }
 
@@ -614,6 +628,7 @@ public class Wand : MonoBehaviour
         _beamLeft = 0f;
         if (_beamVfx != null)
         {
+            Sfx.Play("fire_beam_end", Tip);
             _beamVfx.Stop();
             _beamFading = _beamVfx;
         }
@@ -677,6 +692,7 @@ public class Wand : MonoBehaviour
         }
         else
             Debug.LogWarning("[Wand] 一阵风的特效预制体没有接上（blastPrefab 为空），这一下只有伤害没有画面", this);
+        Sfx.Play(Sfx.Or("wind_blast", "fire_beam_start"), Tip, 1f, 0.8f);
         Hand.Haptic(1f, 0.2f);
     }
 
@@ -878,6 +894,7 @@ public class Wand : MonoBehaviour
             SpellTrigger.CreateProjectile(Tip, AimPoint, payload.Duration, Mathf.RoundToInt(pd.Damage * projectileDamageScale),
                 null, profile, pd.TriggerRadius, delay);
         }
+        Sfx.Play(Sfx.Or(element == MagicElement.Fire ? "fire_shoot" : "wind_shoot", "fire_shoot"), Tip, 1f, element == MagicElement.Fire ? 1f : 1.25f);
         Hand.Haptic(0.6f, 0.06f);
     }
 }

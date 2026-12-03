@@ -194,6 +194,8 @@ public class MinionDirector : MonoBehaviour
 
     Minion SpawnAlly(AllySpec spec, int index, Vector2? near = null, float height = 0f)
     {
+        if (near.HasValue)
+            Sfx.Play2D("ally_spawn");
         var prefab = spec.kind == AllyKind.Mage ? magePrefab : spec.kind == AllyKind.Collector ? collectorPrefab : chargerPrefab;
         if (prefab == null || Grid == null || Wagon == null)
             return null;
@@ -335,6 +337,8 @@ public class MinionDirector : MonoBehaviour
                 n++;
             }
         ClearEnemies();
+        if (n > 0)
+            Sfx.Play2D("enemies_vanish");
         Debug.Log($"[MinionDirector] 火车到终点：{n} 个敌人原地消失");
     }
 
@@ -617,6 +621,7 @@ public class MinionDirector : MonoBehaviour
         else if (_hadCoins && Stolen > 0)
         {
             _hadCoins = false;
+            Sfx.Play2D("wagon_empty");
             Debug.Log($"[MinionDirector] 车上的金币被偷光了（不算失败，继续）：累计被带走 {Stolen} 枚，击倒 {Killed} 个");
         }
         if (coins.Count == 0)
@@ -1446,6 +1451,7 @@ public class MinionDirector : MonoBehaviour
     public void OnCoinsStolen(Minion m, int count)
     {
         Stolen += count;
+        Sfx.Play2D("coin_stolen");
         Debug.Log($"[MinionDirector] {m.name} 带走了 {count} 枚金币，累计被偷 {Stolen} 枚");
     }
 

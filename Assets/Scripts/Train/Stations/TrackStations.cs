@@ -273,6 +273,8 @@ public class TrackStations : MonoBehaviour
     void OnFinished()
     {
         Debug.Log($"[TrackStations] 到达终点：车里 {Loaded} 枚，撒出 {Lost} 枚");
+        if (runner != null && runner.cars != null && runner.cars.Length > 0)
+            Sfx.Play("train_arrive_finish", runner.cars[0].position);
         Finished?.Invoke();
         if (loop && !holdRestart)
             Invoke(nameof(RestartRun), finishHold);

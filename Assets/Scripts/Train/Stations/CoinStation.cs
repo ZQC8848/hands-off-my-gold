@@ -126,6 +126,7 @@ public class CoinStation : MonoBehaviour
     {
         _busy = true;
         // 1. 翻过去
+        Sfx.Play("bucket_tip", bucket.position);
         for (float t = 0f; t < tipTime; t += Time.deltaTime)
         {
             SetTip(Ease(t / tipTime), 0f);
@@ -136,6 +137,7 @@ public class CoinStation : MonoBehaviour
         // 2. 倒：均匀地一枚枚抛出，桶轻轻晃
         float interval = pourTime / coinsPerPour, next = 0f;
         int thrown = 0;
+        Sfx.Play("coin_pour", bucket.position);
         for (float t = 0f; t < pourTime; t += Time.deltaTime)
         {
             SetTip(1f, Mathf.Sin(t * 18f) * 3f);
@@ -156,6 +158,7 @@ public class CoinStation : MonoBehaviour
         SetFill(0f);
 
         // 3. 翻回来
+        Sfx.Play("bucket_return", bucket.position);
         for (float t = 0f; t < returnTime; t += Time.deltaTime)
         {
             SetTip(1f - Ease(t / returnTime), 0f);

@@ -219,6 +219,7 @@ public class CoinMagnet : MonoBehaviour
                 if (!s.gripDown)
                 {
                     Held = false;
+                    Sfx.Play("tool_release", transform.position);
                     Vector3 mid = transform.TransformPoint(new Vector3(0f, 0f, bendRadius + 0.03f));
                     BeginFloat(mid, transform.eulerAngles.y);
                 }
@@ -244,6 +245,7 @@ public class CoinMagnet : MonoBehaviour
                 leftHand = left;
                 Held = true;
                 hand.Haptic(0.5f, 0.05f);
+                Sfx.Play("tool_grab", transform.position);
                 PlaceInHand(hs, left);
                 _hasLast = false;
             }
@@ -264,7 +266,9 @@ public class CoinMagnet : MonoBehaviour
             int n = _stuck.Count;
             ReleaseAll(_velocity);
             if (n > 0) ControllerHand.Get(leftHand).Haptic(0.5f, 0.06f, 120);
+            if (n > 0) Sfx.Play("magnet_drop", FocusWorld, Mathf.Lerp(0.5f, 1f, n / 10f));
         }
+        Sfx.Hold(ref _fieldSfx, on, "magnet_loop", transform);
         SetField(on, dt);
         if (!Held)
         {
@@ -306,6 +310,8 @@ public class CoinMagnet : MonoBehaviour
             Pulled++;
             got++;
         }
+        if (got > 0 && _stuck.Count >= capacity)
+            Sfx.Play("magnet_full", FocusWorld);
         if (got > 0)
             ControllerHand.Get(leftHand).Haptic(_stuck.Count >= capacity ? 0.7f : 0.35f, _stuck.Count >= capacity ? 0.06f : 0.02f, 220);
     }
@@ -350,6 +356,8 @@ public class CoinMagnet : MonoBehaviour
             if (s.t >= 1f)
                 continue;
             s.t = Mathf.Min(1f, s.t + dt / Mathf.Max(0.01f, pullSeconds));
+            if (s.t >= 1f)
+                Sfx.Play("magnet_coin_snap", s.coin.transform.position, 1f, 1f + Mathf.Min(_stuck.Count, 30) * 0.015f);
             float u = s.t * s.t * (3f - 2f * s.t);
             s.coin.transform.localPosition = Vector3.Lerp(s.fromPos, s.toPos, u);
             s.coin.transform.localRotation = Quaternion.Slerp(s.fromRot, s.toRot, u);
@@ -371,10 +379,17 @@ public class CoinMagnet : MonoBehaviour
 
     // ---------------------------------------------------------------- 球
 
+    SfxLoop _fieldSfx;
+
     void SetField(bool on, float dt)
     {
+        if (!on && FieldOn)
+            Sfx.Play("magnet_off", FocusWorld);
         if (on && !FieldOn)
+        {
             BuildProxy();
+            Sfx.Play("magnet_on", FocusWorld);
+        }
         FieldOn = on;
         Radius = on ? Mathf.MoveTowards(Radius, maxRadius, maxRadius / Mathf.Max(0.01f, growSeconds) * dt)
                     : Mathf.MoveTowards(Radius, 0f, maxRadius / Mathf.Max(0.01f, shrinkSeconds) * Time.unscaledDeltaTime);

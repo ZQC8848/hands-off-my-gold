@@ -1,0 +1,37 @@
+{
+  "plan_version": 1,
+  "created": "2026-11-23 17:46:01",
+  "mode": "multiview",
+  "endpoint": "/generation/multiview-to-model",
+  "inputs": {
+    "front": "/Users/qinchuanzhang/Dev/sandbox/CallMeMerlin-pico/Docs/art-pipeline/weapons/laser-visor/tripo-input/front.png",
+    "left": "/Users/qinchuanzhang/Dev/sandbox/CallMeMerlin-pico/Docs/art-pipeline/weapons/laser-visor/tripo-input/side.png"
+  },
+  "hashes": {
+    "front": "95f28d6debdffbc9c31b04855c665df450d39e270c2b394d6ec51283bea60787",
+    "left": "580fd90d7e786004cd1b5a042c7e211e8d4a45b3b8564670217fe45ca2ec58dc"
+  },
+  "params": {
+    "model": "v3.1-20260211",
+    "texture": true,
+    "pbr": true,
+    "texture_quality": "detailed",
+    "geometry_quality": "detailed",
+    "texture_alignment": "original_image",
+    "face_limit": null,
+    "smart_low_poly": false,
+    "quad": false,
+    "generate_parts": false,
+    "auto_size": false,
+    "mode": "multiview"
+  },
+  "name": "laser-visor-hq",
+  "out_dir": "/Users/qinchuanzhang/Dev/sandbox/CallMeMerlin-pico/Docs/art-pipeline/weapons/laser-visor/tripo-output",
+  "estimated_credits": 60,
+  "checks": {
+    "front": "ok",
+    "left": "ok"
+  },
+  "task_id": "b7b66498-b549-4265-98ea-81ceac8b4a98",
+  "submitted": "2026-11-23 17:46:29"
+}

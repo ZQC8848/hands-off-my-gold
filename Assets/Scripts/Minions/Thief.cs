@@ -134,6 +134,7 @@ public class Thief : Minion
                 _wandering = false;
                 speed = approachSpeed;
                 _repath = 0f;
+                Sfx.Play("vox_sneaky", transform.position);
                 if (Face != null) Face.SetBase(_approach);
                 break;
             case State.JumpOn:
@@ -141,6 +142,7 @@ public class Thief : Minion
                 OffGrid = true;
                 _arc = 0f;
                 _arcFrom = transform.position;
+                Sfx.Play(landShakeSpill > 0 ? Sfx.Or("vox_brute_grunt", "minion_leap") : "minion_leap", transform.position);
                 Play("Jump", 0.05f, 1f / Mathf.Max(jumpTime, 0.1f));
                 break;
             case State.OnCart:
@@ -154,7 +156,10 @@ public class Thief : Minion
                     _reservedIds.Add(uid);
                 }
                 if (landShakeSpill > 0)
+                {
                     Director.ShakeWagon(landShakeSpill);
+                    Sfx.Play("brute_slam", transform.position);
+                }
                 if (Face != null) Face.SetBase(MinionExpression.EvilGrin);
                 break;
             case State.JumpOff:
@@ -181,6 +186,7 @@ public class Thief : Minion
                 speed = fleeSpeed;
                 _repath = 0.5f;
                 if (s == State.Leave && Face != null) Face.SetBase(MinionExpression.Sad);
+                if (s == State.Leave) Sfx.Play("vox_sad", transform.position);
                 if (!StartFlee(out _exit))
                     Director.Despawn(this);
                 break;
@@ -325,6 +331,8 @@ public class Thief : Minion
                     if (_coins.Count > 0)
                     {
                         SetCarry(true);
+                        Sfx.Play("thief_take_coin", coinAnchor.position);
+                        Sfx.Play("vox_gloat", transform.position);
                         if (Face != null) Face.SetBase(GloatFaces[Random.Range(0, GloatFaces.Length)]);
                     }
                 }
@@ -452,6 +460,7 @@ public class Thief : Minion
     {
         if (!HasShoes)
             return;
+        Sfx.Play("shoes_off", transform.position);
         HasShoes = false;
         if (_sprintFx != null)
             _sprintFx.Set(false);

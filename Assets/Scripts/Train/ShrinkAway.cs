@@ -10,6 +10,7 @@ public class ShrinkAway : MonoBehaviour
     void Start()
     {
         _scale = transform.localScale;
+        Sfx.Play("station_shrink", transform.position);
         foreach (var c in GetComponentsInChildren<Collider>())
             c.enabled = false;
     }

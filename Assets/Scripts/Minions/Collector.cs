@@ -189,6 +189,7 @@ public class Collector : Minion
                     _grabbed = true;
                     if (TargetValid())
                     {
+                        Sfx.Play("sack_coin_in", transform.position);
                         _target.Recycle();
                         Carried++;
                         RefreshSack();
@@ -235,6 +236,7 @@ public class Collector : Minion
                 if (_tossWait <= 0f && Carried > 0)
                 {
                     _tossWait = tossInterval;
+                    Sfx.Play("collector_toss", transform.position);
                     var coin = Coin.Get(Director.coinMaterial);
                     Vector3 from = transform.position + Vector3.up * (1.7f * transform.localScale.y);
                     coin.transform.SetPositionAndRotation(from, Quaternion.identity);

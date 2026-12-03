@@ -253,6 +253,7 @@ public class StoneHammer : MonoBehaviour
                 if (!s.gripDown)
                 {
                     Held = false;
+                    Sfx.Play("tool_release", transform.position);
                     // 松手：悬在原地，柄竖起来
                     BeginFloat(transform.position, transform.eulerAngles.y);
                 }
@@ -276,6 +277,7 @@ public class StoneHammer : MonoBehaviour
                 Held = true;
                 tracked = true;
                 hand.Haptic(0.5f, 0.05f);
+                Sfx.Play("tool_grab", transform.position);
                 PlaceInHand(hs, left);
                 _hasLast = false;
                 _touching = true;   // 刚拿到手：先别把"本来就挨着"当成一砸
@@ -300,7 +302,13 @@ public class StoneHammer : MonoBehaviour
         if (VelocityOverride.HasValue)
             _velocity = VelocityOverride.Value;
         float speed = _velocity.magnitude;
+        if (_cool > 0f && _cool - dt <= 0f)
+            Sfx.Play("hammer_ready", transform.position);
         _cool = Mathf.Max(0f, _cool - dt);
+        // 挥起来的那一下"呜"：速度从慢到快越过门槛时响一次
+        if (Held && speed > hitSpeed * 1.4f && _lastSpeed <= hitSpeed * 1.4f)
+            Sfx.Play("hammer_swing", transform.position, Mathf.InverseLerp(hitSpeed, fullSpeed, speed) * 0.6f + 0.4f);
+        _lastSpeed = speed;
 
         if (tracked && Time.timeScale > 0f)
         {
@@ -398,6 +406,7 @@ public class StoneHammer : MonoBehaviour
             else
                 m.Punch(v * hitThrow, Mathf.Lerp(hitDamageMin, hitDamageMax, p));
             BombFx.Puff(c, 0.12f, new Color(0.72f, 0.70f, 0.68f));
+            Sfx.Play("hammer_hit", c);
             // 打中了：重重震一下（用户 2026-11-24：击中的震动要更强）
             Impact(impactSeconds.x, false);
         }
@@ -468,6 +477,8 @@ public class StoneHammer : MonoBehaviour
         Slam(point, normal, Power(into, slamSpeed), what, wagon);
     }
 
+    float _lastSpeed;
+
     /// <summary>在 point 砸了一下（测试也直接调）：冲击波，圈里的敌人、雇佣兵、墙、矿车都受影响。</summary>
     public void Slam(Vector3 point, Vector3 normal, float power, string what, bool directOnWagon)
     {
@@ -484,9 +495,12 @@ public class StoneHammer : MonoBehaviour
         {
             Blasts++;
             SpawnBlast(point, normal, blastR);
+            Sfx.Play("stone_blast", point);
         }
         // 砸中了：一次短促的强震，越重稍长一点；有石爆的话后面接余震
         Impact(blast ? impactSeconds.y : Mathf.Lerp(impactSeconds.x, impactSeconds.y, power), blast);
+        Sfx.Play("hammer_slam", point, Mathf.Lerp(0.5f, 1f, power));
+        Sfx.Play("hammer_shockwave", point, Mathf.Lerp(0.4f, 1f, power));
         SpawnWave(point, normal, radius);
         BombFx.Puff(point + normal * 0.03f, Mathf.Lerp(0.12f, 0.22f, power), new Color(0.72f, 0.70f, 0.68f));
         if (_director == null)

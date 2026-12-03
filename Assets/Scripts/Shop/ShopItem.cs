@@ -366,9 +366,17 @@ public class ShopItem : MonoBehaviour
             pressing = false;
         }
         if (near && !_hover && nearHand != null)
+        {
             nearHand.Haptic(0.15f, 0.02f);
+            Sfx.Play("item_hover", transform.position);
+        }
         _hover = near;
 
+        if (pressing && !_wasPressing)
+            Sfx.Play("chain_tighten", transform.position);
+        else if (!pressing && _wasPressing && Progress > 0.15f && Current == Phase.Sealed)
+            Sfx.Play("chain_slack", transform.position);
+        _wasPressing = pressing;
         if (pressing)
         {
             Progress += dt / Mathf.Max(0.05f, holdSeconds);
@@ -393,6 +401,8 @@ public class ShopItem : MonoBehaviour
     }
 
     /// <summary>握满了：付得起就买下，付不起就失败。测试也直接调。</summary>
+    bool _wasPressing;
+
     public void Attempt(ControllerHand hand)
     {
         if (Current != Phase.Sealed)
@@ -404,6 +414,7 @@ public class ShopItem : MonoBehaviour
         {
             Current = Phase.Bought;
             hand?.Haptic(1f, 0.12f);
+            Sfx.Play("purchase_ok", transform.position);
             _digits.enabled = false;
             for (int i = 0; i < _chunks.Count; i++)
             {
@@ -420,6 +431,7 @@ public class ShopItem : MonoBehaviour
             Current = Phase.Failed;
             _mustRelease = true;
             hand?.Haptic(0.8f, 0.06f);
+            Sfx.Play("purchase_refused", transform.position);
             SetNumber(price - goods.Wallet, true);
             goods.OnRefused(this);
         }
@@ -449,6 +461,7 @@ public class ShopItem : MonoBehaviour
         if (!_delivered && _time >= 0.25f)
         {
             _delivered = true;
+            Sfx.Play("tool_appear", transform.position);
             if (_display != null) _display.SetActive(false);
             SyncOutline(true);
             goods.Deliver(this);

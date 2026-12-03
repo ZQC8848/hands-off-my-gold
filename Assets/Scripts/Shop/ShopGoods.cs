@@ -570,6 +570,8 @@ public class ShopGoods : MonoBehaviour
     {
         Bought++;
         MerchantPlay("Win");
+        if (market != null && market.Merchant != null)
+            Sfx.Play("merchant_happy", market.Merchant.position);
         Debug.Log($"[ShopGoods] 买下 {Name(item)}，花了 {PriceOf(item)}，矿车里还剩 {Wallet}");
     }
 
@@ -577,6 +579,8 @@ public class ShopGoods : MonoBehaviour
     {
         Refused++;
         MerchantPlay("Lose");
+        if (market != null && market.Merchant != null)
+            Sfx.Play("merchant_sad", market.Merchant.position);
         Debug.Log($"[ShopGoods] 买不起 {Name(item)}：要 {PriceOf(item)}，只有 {Wallet}");
     }
 
@@ -707,6 +711,7 @@ public class ShopGoods : MonoBehaviour
             f.coin.rotation = Quaternion.Euler(k * 720f, k * 300f, 0f);
             if (k >= 1f)
             {
+                Sfx.Play("pay_coin_land", f.to);
                 Destroy(f.coin.gameObject);
                 _flights.RemoveAt(i);
                 continue;

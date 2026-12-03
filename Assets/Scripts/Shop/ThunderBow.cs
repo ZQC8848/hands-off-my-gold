@@ -317,6 +317,8 @@ public class ThunderBow : MonoBehaviour
                 // 松开弓把：弦上的箭散掉，弓悬在原地
                 if (Pulling) Fizzle();
                 Held = false;
+                Sfx.Play("tool_release", transform.position);
+
                 BeginFloat(transform.position, transform.eulerAngles.y);
             }
         }
@@ -336,6 +338,7 @@ public class ThunderBow : MonoBehaviour
                 s = hs;
                 _aim = 0f;
                 hand.Haptic(0.5f, 0.05f);
+                Sfx.Play("tool_grab", transform.position);
             }
         }
         if (!Held)
@@ -365,6 +368,7 @@ public class ThunderBow : MonoBehaviour
                 _charge = 0f;
                 _lastClick = 0;
                 pullHand.Haptic(0.4f, 0.04f);
+                Sfx.Play("bow_string_grab", transform.position);
             }
         }
         else if (pullTracked && !ps.gripDown)
@@ -390,6 +394,11 @@ public class ThunderBow : MonoBehaviour
         else if (_aim > 0f)
             rot = Quaternion.Slerp(handRot, _lastAim, _aim);
         transform.SetPositionAndRotation(bowPalm - rot * gripCenter, rot);   // 拳心握在弓把的中心
+        // 拉着弦：电流声，拉得越开越高
+        if (Ready && !_wasReady)
+            Sfx.Play("bow_arrow_ready", transform.position);
+        _wasReady = Ready;
+        Sfx.Hold(ref _chargeSfx, Pulling, "bow_charge_loop", transform, Mathf.Lerp(0.35f, 1f, Pull), Mathf.Lerp(0.8f, 1.4f, Pull));
 
         if (Pulling)
         {
@@ -404,6 +413,7 @@ public class ThunderBow : MonoBehaviour
                 float amp = Mathf.Lerp(0.12f, 0.4f, Pull);
                 pullHand.Haptic(amp, 0.012f);
                 ControllerHand.Get(leftHand).Haptic(amp * 0.6f, 0.012f);
+                Sfx.Play("bow_draw_click", transform.position, 1f, Mathf.Lerp(0.8f, 1.5f, Pull));
                 _lastClick = click;
             }
             else if (Ready && Pull > 0.97f)
@@ -451,14 +461,19 @@ public class ThunderBow : MonoBehaviour
             return;
         }
         Fire(LaunchPoint, transform.forward, Mathf.InverseLerp(minPull, 1f, pull));
+        Sfx.Play("bow_release", transform.position, Mathf.Lerp(0.6f, 1f, pull));
         ControllerHand.Get(leftHand).Haptic(Mathf.Lerp(0.6f, 1f, pull), 0.09f);
         ControllerHand.Get(!leftHand).Haptic(0.45f, 0.05f);
     }
+
+    SfxLoop _chargeSfx;
+    bool _wasReady;
 
     void Fizzle()
     {
         Pulling = false;
         Fizzles++;
+        Sfx.Play("bow_fizzle", transform.position);
         BombFx.Puff(transform.TransformPoint(NockLocal), 0.05f, Violet);
     }
 
@@ -566,6 +581,7 @@ public class ThunderBow : MonoBehaviour
                 LastHitPoint = p;
                 BombFx.Puff(p, 0.07f, Violet);
                 SparkAt(p, 0.18f);
+                Sfx.Play("arrow_hit", p);
                 _tmp.Clear();
                 Burst(p, a.power);
                 _arrows.RemoveAt(i);
@@ -618,6 +634,7 @@ public class ThunderBow : MonoBehaviour
     {
         Hits++;
         LastHitPoint = point;
+        Sfx.Play("arrow_hit", point);
         BombFx.Puff(point, 0.09f, Violet);
         SparkAt(point, 0.22f);
         Vector2 away = AwayInRoom(a.vel);
@@ -658,6 +675,7 @@ public class ThunderBow : MonoBehaviour
             next.ApplyHit(damage, AwayInRoom(to - from));
             next.Stun(paralyze);
             BombFx.Puff(to, 0.06f, Violet);
+            Sfx.Play("chain_zap", to);
             _tmp.Add(next);
             Chained++;
             from = to;
@@ -674,6 +692,7 @@ public class ThunderBow : MonoBehaviour
     void Burst(Vector3 point, float power)
     {
         Orbs++;
+        Sfx.Play("thunder_orb", point, Mathf.Lerp(0.6f, 1f, power));
         float radius = LastOrbRadius = Mathf.Lerp(orbRadiusMin, orbRadiusMax, power);
         _orbs.Add(new Orb { pos = point, radius = radius, seed = Random.Range(0, 100000) });
         LastOrbHits = 0;

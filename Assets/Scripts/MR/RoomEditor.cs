@@ -106,6 +106,7 @@ public class RoomEditor : MonoBehaviour
 
     void SetMode(Mode mode)
     {
+        Sfx.Play2D("ui_panel_open");
         _mode = mode;
         if (_panel == null) BuildPanel();
         if (_reviewPanel == null) BuildFlowPanels();
@@ -197,6 +198,7 @@ public class RoomEditor : MonoBehaviour
 
     void GotIt()
     {
+        Sfx.Play2D("game_start");
         s_TipShown = true;
         Debug.Log("[RoomEditor] 开场：菜单键提示看过了，游戏开始");
         FinishFlow();
@@ -236,7 +238,10 @@ public class RoomEditor : MonoBehaviour
     float _dragParam0, _dragValue0, _dragScale = 1f;
     bool _dragGrip;
     readonly bool[] _triggerWas = { true, true }, _aWas = new bool[2];
-    string _readout = "";
+    string _readout = "", _lastReadout = "";
+    static bool s_Snapped;
+    bool _wasSnapped;
+    object _lastHovered;
 
     UiPanel _panel;
     TMPro.TextMeshPro _info, _hint;
@@ -385,6 +390,7 @@ public class RoomEditor : MonoBehaviour
 
     void Undo()
     {
+        Sfx.Play2D("edit_undo");
         if (_undo.Count == 0)
             return;
         _room = _undo[_undo.Count - 1];
@@ -413,6 +419,7 @@ public class RoomEditor : MonoBehaviour
 
     void DeleteSelected()
     {
+        Sfx.Play2D("edit_box_delete");
         if (_selBox < 0)
             return;
         Push();
@@ -436,6 +443,7 @@ public class RoomEditor : MonoBehaviour
 
     void Done()
     {
+        Sfx.Play2D("edit_done");
         s_Confirmed = true;   // 自己调过了，重新载入之后不用再核对
         RoomEdits.Save(_room);
         Debug.Log("[RoomEditor] 完成：保存修正，重新载入场景");
@@ -525,7 +533,11 @@ public class RoomEditor : MonoBehaviour
         bool a = BestLine(prev, from[i] - prev, prev - pp, target, out Vector2 da);
         bool b = BestLine(next, from[i] - next, next - nn, target, out Vector2 db);
         if (a && b && Mathf.Abs(da.x * db.y - da.y * db.x) > 0.3f && Intersect(prev, da, next, db, out Vector2 x))
+        {
+            s_Snapped = true;
             return x;
+        }
+        s_Snapped = a || b;
         if (a) return prev + da * Vector2.Dot(target - prev, da);
         if (b) return next + db * Vector2.Dot(target - next, db);
         return new Vector2(Round(target.x), Round(target.y));
@@ -666,6 +678,13 @@ public class RoomEditor : MonoBehaviour
         _readout = "";
         for (int i = 0; i < 2; i++)
             TickHand(i == 0, ref hovered);
+        // 拖动时读数每变一次响一声刻度；射线移到新按钮上响一声
+        if (_readout != _lastReadout && _readout.Length > 0 && _lastReadout.Length > 0)
+            Sfx.Play2D("edit_tick");
+        _lastReadout = _readout;
+        if (hovered != null && hovered != _lastHovered)
+            Sfx.Play2D("ui_hover");
+        _lastHovered = hovered;
         Active.SetHovered(hovered);
         Draw();
         if (_mode == Mode.Edit)
@@ -741,6 +760,7 @@ public class RoomEditor : MonoBehaviour
             {
                 _dragKind = -1;
                 hand.Haptic(0.3f, 0.02f);
+                Sfx.Play2D("edit_drag_end");
             }
             else
                 Drag(ray, s.gripDown);
@@ -751,6 +771,7 @@ public class RoomEditor : MonoBehaviour
         // 碰一下对齐：离手柄最近的那个面移到手柄的位置
         if (_mode == Mode.Edit && aPressed && TouchSnap(s.position + s.rotation * new Vector3(0f, 0f, 0.04f)))
             hand.Haptic(0.6f, 0.05f);
+            Sfx.Play2D("edit_touch_snap");
 
         // 面板
         if (Active.Raycast(ray, out float pd, out var button))
@@ -762,6 +783,7 @@ public class RoomEditor : MonoBehaviour
                 if (pressed && button.enabled)
                 {
                     hand.Haptic(0.5f, 0.03f);
+                    Sfx.Play2D("ui_click");
                     button.onClick?.Invoke();
                 }
             }
@@ -822,6 +844,7 @@ public class RoomEditor : MonoBehaviour
                     _selWall = -1;
                     _placing = false;
                     hand.Haptic(0.5f, 0.03f);
+                    Sfx.Play2D("edit_box_add");
                 }
             }
             Line(ray.origin, ray.GetPoint(reach), 0.003f, Gold);
@@ -844,6 +867,7 @@ public class RoomEditor : MonoBehaviour
                 _selBox = hitBox;
                 _selWall = hitBox >= 0 ? -1 : hitWall;
                 hand.Haptic(0.3f, 0.02f);
+                Sfx.Play2D("edit_select");
                 if (same)
                     BeginDrag(hi, 7, ray, s.gripDown);    // 已经选中的盒子再按住：平移
             }
@@ -911,6 +935,7 @@ public class RoomEditor : MonoBehaviour
         _dragValue0 = _dragParam0;
         _startOffsetValue = _dragParam0;
         ControllerHand.Get(hand == 0).Haptic(0.4f, 0.02f);
+        Sfx.Play2D("edit_drag_begin");
     }
 
     /// <summary>这一帧射线指到的"拖动量"：沿面的法线多远（面、墙），或者平面上的点（平移、转向，写进 at）。</summary>
@@ -955,7 +980,9 @@ public class RoomEditor : MonoBehaviour
         {
             // value 是从墙原来的位置沿法线算的，拖动开始时抓的地方是 _dragValue0 的初值
             float d = Round(value - _startOffset());
-            if (MoveWall(_dragStart.outline, _selWall, d))
+            if (!MoveWall(_dragStart.outline, _selWall, d))
+                Sfx.Play2D("edit_invalid");
+            else
                 _readout = $"WALL  {(d >= 0f ? "+" : "")}{d * 100f:F0} cm";
             return;
         }
@@ -964,8 +991,13 @@ public class RoomEditor : MonoBehaviour
             var o0 = _dragStart.outline;
             int n = o0.Count, i = _dragIndex;
             Vector2 target = o0[i] + (at - _dragGrab) * _dragScale;
+            s_Snapped = false;
             target = grip ? new Vector2(Round(target.x), Round(target.y)) : SnapCorner(o0, i, target);
-            MoveCorner(o0, i, target);
+            if (s_Snapped && !_wasSnapped)
+                Sfx.Play2D("edit_snap");
+            _wasSnapped = s_Snapped;
+            if (!MoveCorner(o0, i, target))
+                Sfx.Play2D("edit_invalid");
             var o = _room.outline;
             float angle = Vector2.Angle(o[(i - 1 + n) % n] - o[i], o[(i + 1) % n] - o[i]);
             _readout = $"CORNER  {angle:F0} deg   {(o[i] - o[(i - 1 + n) % n]).magnitude * 100f:F0} / {(o[(i + 1) % n] - o[i]).magnitude * 100f:F0} cm";

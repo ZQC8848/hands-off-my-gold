@@ -75,6 +75,7 @@ public class Charger : Minion
                 break;
             case State.Charge:
                 speed = chargeSpeed;
+                Sfx.Play("charger_charge", transform.position);
                 if (Face != null) Face.SetBase(MinionExpression.AngryShout);
                 break;
             case State.Dazed:
@@ -204,6 +205,7 @@ public class Charger : Minion
                 float dist = Vector2.Distance(Pos, _target.Pos);
                 if (dist <= hitRange && !Hopping && Mathf.Abs(Height - _target.Height) < 0.2f)
                 {
+                    Sfx.Play("charger_headbutt", transform.position);
                     Vector2 away = _target.Pos - Pos;
                     if (away.sqrMagnitude < 1e-6f)
                     {

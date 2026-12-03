@@ -50,6 +50,7 @@ public class LevelBanner
                 _text.text = run.IsFinalLevel ? $"<color={UiPanel.GoldHex}>FINAL LEVEL</color>" : $"LEVEL <color={UiPanel.GoldHex}>{run.Level}</color> / {run.totalLevels}";
                 _at = Want(cam);
                 Panel.Show();
+                Sfx.Play2D(run.IsFinalLevel ? Sfx.Or("final_level", "level_banner") : "level_banner");
                 _hideAt = Time.unscaledTime + holdSeconds;
             }
         }

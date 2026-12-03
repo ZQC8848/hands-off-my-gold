@@ -4,7 +4,7 @@ Hi Yagiz, Matt, George, and Deanna,
 
 Here is my V4 submission. The project has a new name, **Hands Off My Gold!** (it was Call Me Merlin up to V3): the game is no longer about gesture spell casting, and the new name says what the player is doing.
 
-**Materials (Google Drive):** [LINK]
+**Materials (Google Drive):** https://drive.google.com/drive/folders/1Sz37mk3ibb6FdERG8Fvz39JFJuFhzEhk?usp=sharing
 
 - `HandsOffMyGold-V4.apk`
 - `HandsOffMyGold-V4-demo.mp4` – one full loop recorded on Swan
@@ -26,6 +26,7 @@ One change from V3 to be aware of: spell casting moved from hand gestures to con
 
 **How to try it**
 
+- The package name changed with the rename (`com.SAO.HandsOffMyGold`), so it installs next to the V3 app instead of replacing it. Please allow the spatial data permission on first launch; without it the room does not load.
 - Scan the room first (walls and furniture) in the system room setup; the game reads that scan.
 - Hold a wand with grip, fire with trigger, hold trigger to charge the beam.
 - At the end of a level, walk through the portal; inside, hold a hand in a red sphere to buy.

@@ -168,6 +168,8 @@ public class ArenaPortal : MonoBehaviour
 
     void OnFirstBreach(BreakableWall wall)
     {
+        if (wall != null)
+            Sfx.Play2D("town_reveal");
         if (!_placed && !Application.isEditor)
             Debug.LogWarning("[ArenaPortal] 房间还没就绪就破洞了，竞技场保持场景里的位置");
         float t0 = Time.realtimeSinceStartup;

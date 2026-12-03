@@ -104,6 +104,7 @@ public class PauseMenu
         if (cam != null)
             Place(cam);
         Panel.Show();
+        Sfx.Play2D("ui_panel_open");
         Debug.Log("[PauseMenu] 暂停" + (fromSystem ? "（应用被切到后台）" : ""));
     }
 
@@ -114,6 +115,7 @@ public class PauseMenu
         Paused = false;
         Time.timeScale = _savedScale;
         Panel.Hide();
+        Sfx.Play2D("ui_panel_close");
         Debug.Log("[PauseMenu] 继续");
     }
 
@@ -200,6 +202,7 @@ public class PauseMenu
         b.label.text = ask;
         b.color = UiPanel.Danger;
         Panel.Repaint(b);
+        Sfx.Play2D("ui_confirm_arm");
         return false;
     }
 
@@ -225,6 +228,7 @@ public class PauseMenu
         if (!ok && Panel != null)
         {
             _rescan.label.text = RescanLabel;
+            Sfx.Play2D("ui_error");
             Replace();
         }
     }

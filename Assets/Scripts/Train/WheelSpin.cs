@@ -62,12 +62,31 @@ public class WheelSpin : MonoBehaviour
         _hasLast = true;
     }
 
+    float _chuff, _clack;
+
     /// <summary>手动推进一段距离（局部单位）。编辑器里预览、测试时用。</summary>
     public void Advance(float distance)
     {
         if (_angles.Length != wheelsets.Count)
             _angles = new float[wheelsets.Count];
         Distance += distance;
+        // 音效（方向 B，用户 2026-11-24）：不用循环声，按车轮转动出声。带连杆的是车头：每半圈一口蒸汽；每节车每转一圈一声"咔嗒"。
+        if (Application.isPlaying && wheelsets.Count > 0 && wheelsets[0].radius > 0f)
+        {
+            float turn = Mathf.Abs(distance) / wheelsets[0].radius;
+            _chuff += turn;
+            _clack += turn;
+            if (rods.Count > 0 && _chuff >= Mathf.PI)
+            {
+                _chuff = Mathf.Repeat(_chuff, Mathf.PI);
+                Sfx.Play("train_chuff", transform.position);
+            }
+            if (_clack >= Mathf.PI * 2f)
+            {
+                _clack = Mathf.Repeat(_clack, Mathf.PI * 2f);
+                Sfx.Play("train_wheel_clack", transform.position);
+            }
+        }
         for (int i = 0; i < wheelsets.Count; i++)
         {
             var w = wheelsets[i];

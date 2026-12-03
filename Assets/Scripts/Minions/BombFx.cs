@@ -22,6 +22,7 @@ public class BombFx : MonoBehaviour
     /// <param name="size">火球最大直径（米）。</param>
     public static void Spawn(Vector3 position, float size)
     {
+        Sfx.Play("explosion", position);
         if (s_Core == null) s_Core = Unlit(new Color(1f, 0.95f, 0.6f));
         if (s_Fire == null) s_Fire = Unlit(new Color(1f, 0.5f, 0.1f));
         if (s_Smoke == null) s_Smoke = Unlit(new Color(0.3f, 0.29f, 0.3f));

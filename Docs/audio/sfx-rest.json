@@ -1,0 +1,456 @@
+{
+ "out": "../../Assets/Resources/Sfx",
+ "defaults": {
+  "style": "Stylized cartoon game sound effect, playful toy-like, dry and close, no reverb, no music, no background noise.",
+  "influence": 0.4
+ },
+ "items": [
+  {
+   "name": "amb_torch",
+   "prompt": "A small wooden torch flame burning, soft gentle fire crackle, quiet",
+   "duration": 6,
+   "loop": true,
+   "no_style": true
+  },
+  {
+   "name": "amb_portal_hum",
+   "prompt": "A soft low magical hum, smooth warm tone with a slow shimmer, no hiss",
+   "duration": 6,
+   "loop": true,
+   "no_style": true
+  },
+  {
+   "name": "wagon_rattle",
+   "prompt": "A wooden mine cart with metal fittings rattling from one hard shake, short wood and metal clatter",
+   "duration": 0.5,
+   "variants": 2
+  },
+  {
+   "name": "track_piece_remove",
+   "prompt": "One short wooden toy block being flicked away, a light hollow 'tok' with a tiny whoosh",
+   "duration": 0.5,
+   "variants": 4
+  },
+  {
+   "name": "station_pop_in",
+   "prompt": "A wooden toy structure popping up into place, short 'boing-thunk' with a springy bounce",
+   "duration": 0.5
+  },
+  {
+   "name": "station_shrink",
+   "prompt": "A quick cartoon shrink 'zip', something small sucking away to nothing",
+   "duration": 0.5
+  },
+  {
+   "name": "driver_cheer",
+   "prompt": "Tiny cartoon gremlin creature, high-pitched squeaky gibberish voice, no real words: a short happy cheer, 'yay!'",
+   "duration": 0.6,
+   "variants": 3
+  },
+  {
+   "name": "driver_gasp",
+   "prompt": "Tiny cartoon gremlin creature, high-pitched squeaky gibberish voice, no real words: a quick surprised gasp, 'ah!'",
+   "duration": 0.5,
+   "variants": 2
+  },
+  {
+   "name": "driver_sad",
+   "prompt": "Tiny cartoon gremlin creature, high-pitched squeaky gibberish voice, no real words: a short sad whimper, 'aww'",
+   "duration": 0.6,
+   "variants": 2
+  },
+  {
+   "name": "bucket_return",
+   "prompt": "A wooden tipping bucket swinging back upright, wood creak ending in a solid wooden clunk",
+   "duration": 0.9
+  },
+  {
+   "name": "coin_hit_rim",
+   "prompt": "A single gold coin striking the metal rim of a cart and bouncing off, sharp metallic 'ting'",
+   "duration": 0.5,
+   "variants": 3
+  },
+  {
+   "name": "coin_throw",
+   "prompt": "A very light quick toss whoosh of a small object, soft and short",
+   "duration": 0.5,
+   "variants": 2
+  },
+  {
+   "name": "coin_vanish",
+   "prompt": "A tiny soft magical poof, a small object disappearing",
+   "duration": 0.5
+  },
+  {
+   "name": "ceiling_breach",
+   "prompt": "A plaster ceiling bursting open from above, chunks and dust falling down onto the floor, short and punchy",
+   "duration": 1.2
+  },
+  {
+   "name": "rubble_land",
+   "prompt": "A small chunk of plaster and stone landing on a wooden floor, short dull clunk with a little crumble",
+   "duration": 0.5,
+   "variants": 4
+  },
+  {
+   "name": "minion_leap",
+   "prompt": "A short light cartoon jump whoosh, a small creature hopping",
+   "duration": 0.5,
+   "variants": 3
+  },
+  {
+   "name": "minion_land",
+   "prompt": "Tiny soft feet landing on a wooden floor, light 'pat'",
+   "duration": 0.5,
+   "variants": 3
+  },
+  {
+   "name": "minion_poof",
+   "prompt": "A small soft cartoon 'pop' poof, a little creature vanishing",
+   "duration": 0.5,
+   "variants": 2
+  },
+  {
+   "name": "minion_knockdown",
+   "prompt": "A small rubbery cartoon creature tumbling over and sliding on the floor, short scuff and soft thump",
+   "duration": 0.5,
+   "variants": 2
+  },
+  {
+   "name": "minion_dizzy",
+   "prompt": "Cartoon dizzy stars, a light twinkling warble circling around a dazed head",
+   "duration": 1.5,
+   "loop": true
+  },
+  {
+   "name": "minion_patter",
+   "prompt": "Many tiny cartoon feet scurrying quickly on a wooden floor, light rapid pitter-patter footsteps",
+   "duration": 3,
+   "loop": true
+  },
+  {
+   "name": "minion_bounce",
+   "prompt": "A small rubbery cartoon creature bouncing off a wall, short springy 'boink'",
+   "duration": 0.5,
+   "variants": 2
+  },
+  {
+   "name": "minion_train_bump",
+   "prompt": "A soft toy bumper bump, a small creature nudged aside, light 'bonk'",
+   "duration": 0.5
+  },
+  {
+   "name": "minion_burn",
+   "prompt": "A tiny quick sizzle, something small getting singed",
+   "duration": 0.5,
+   "variants": 2
+  },
+  {
+   "name": "vox_sneaky",
+   "prompt": "Tiny cartoon gremlin creature, high-pitched squeaky gibberish voice, no real words: a low sneaky mischievous snicker, 'hee hee hee'",
+   "duration": 0.6,
+   "variants": 4
+  },
+  {
+   "name": "vox_struggle",
+   "prompt": "Tiny cartoon gremlin creature, high-pitched squeaky gibberish voice, no real words: continuous panicked whining and squirming while being held, 'eh eh eeh eh'",
+   "duration": 2,
+   "loop": true
+  },
+  {
+   "name": "vox_sad",
+   "prompt": "Tiny cartoon gremlin creature, high-pitched squeaky gibberish voice, no real words: a short disappointed sigh, 'ohh'",
+   "duration": 0.5,
+   "variants": 2
+  },
+  {
+   "name": "vox_cheer",
+   "prompt": "A small group of tiny cartoon gremlin creatures with high-pitched squeaky gibberish voices cheering happily together, 'yaaay!'",
+   "duration": 1.0,
+   "variants": 3
+  },
+  {
+   "name": "vox_brute_grunt",
+   "prompt": "A big chubby cartoon creature with a deep dopey voice, no real words: one short heavy grunt, 'hurgh'",
+   "duration": 0.5,
+   "variants": 3
+  },
+  {
+   "name": "sprint_loop",
+   "prompt": "Very fast tiny cartoon feet sprinting on a wooden floor, rapid light tapping footsteps",
+   "duration": 1.5,
+   "loop": true
+  },
+  {
+   "name": "shoes_off",
+   "prompt": "Two little shoes popping off, two quick cartoon 'pop pop' sounds",
+   "duration": 0.5
+  },
+  {
+   "name": "bomb_throw",
+   "prompt": "A short arm throw whoosh, an object being lobbed through the air",
+   "duration": 0.5
+  },
+  {
+   "name": "bomb_knocked",
+   "prompt": "A small metal can being smacked away, short hollow 'clank'",
+   "duration": 0.5
+  },
+  {
+   "name": "sack_coin_in",
+   "prompt": "A single gold coin dropping into a cloth sack, muffled soft clink",
+   "duration": 0.5,
+   "variants": 2
+  },
+  {
+   "name": "goose_flap",
+   "prompt": "A goose flapping its wings steadily, soft rhythmic feathery wing beats, no honking",
+   "duration": 1,
+   "loop": true
+  },
+  {
+   "name": "goose_ground",
+   "prompt": "A goose flopping onto the floor, soft feathery thud with a puff of feathers",
+   "duration": 0.5
+  },
+  {
+   "name": "goose_panic",
+   "prompt": "A goose honking frantically and repeatedly in panic, goofy and comical",
+   "duration": 1.5,
+   "loop": true
+  },
+  {
+   "name": "ally_spawn",
+   "prompt": "A bright cheerful magical 'ta-da' pop, a friendly helper appearing",
+   "duration": 0.5
+  },
+  {
+   "name": "mage_cast",
+   "prompt": "A small magic spell being cast, short light sparkly 'swish'",
+   "duration": 0.5,
+   "variants": 2
+  },
+  {
+   "name": "mage_hit_fire",
+   "prompt": "A tiny magic fire bolt hitting, short small flame puff",
+   "duration": 0.5
+  },
+  {
+   "name": "mage_hit_wind",
+   "prompt": "A tiny magic wind bolt hitting, short puff of air",
+   "duration": 0.5
+  },
+  {
+   "name": "mage_hit_water",
+   "prompt": "A tiny magic water bolt hitting, short small splash",
+   "duration": 0.5
+  },
+  {
+   "name": "mage_hit_earth",
+   "prompt": "A tiny magic rock bolt hitting, short pebble clack and crumble",
+   "duration": 0.5
+  },
+  {
+   "name": "charger_charge",
+   "prompt": "Tiny cartoon gremlin creature, high-pitched squeaky gibberish voice, no real words: a short fierce battle cry while charging, 'raaah!'",
+   "duration": 0.5,
+   "variants": 2
+  },
+  {
+   "name": "charger_headbutt",
+   "prompt": "A cartoon headbutt, a helmet ramming into something soft, solid 'bonk' with a metal ring",
+   "duration": 0.5,
+   "variants": 2
+  },
+  {
+   "name": "collector_toss",
+   "prompt": "A very light small toss whoosh, flicking a coin upward",
+   "duration": 0.5
+  },
+  {
+   "name": "wand_bonk",
+   "prompt": "A wooden stick bonking a small cartoon creature on the head, hollow wooden 'tock'",
+   "duration": 0.5,
+   "variants": 2
+  },
+  {
+   "name": "tool_release",
+   "prompt": "A soft short magical 'whup', an object left floating in the air",
+   "duration": 0.5
+  },
+  {
+   "name": "tool_appear",
+   "prompt": "A bright short magical sparkle shimmer, an item appearing out of thin air",
+   "duration": 0.6
+  },
+  {
+   "name": "fire_beam_end",
+   "prompt": "A fire jet shutting off, a short fading 'fwooph' of dying flame",
+   "duration": 0.5
+  },
+  {
+   "name": "beam_sizzle",
+   "prompt": "A short hot sizzle, flame scorching a surface",
+   "duration": 0.5,
+   "variants": 2
+  },
+  {
+   "name": "fire_fly_loop",
+   "prompt": "A small fireball flying through the air, soft steady burning flutter",
+   "duration": 1,
+   "loop": true
+  },
+  {
+   "name": "charge_cancel",
+   "prompt": "A magic spell fizzling out, short deflating 'pfft' with a tiny sparkle",
+   "duration": 0.5
+  },
+  {
+   "name": "wind_charge_loop",
+   "prompt": "Magical wind gathering and swirling in a tight spiral, airy whirling whistle, tonal not hissy",
+   "duration": 2,
+   "loop": true
+  },
+  {
+   "name": "wind_shoot",
+   "prompt": "A small burst of magic wind being fired, quick airy 'fwip'",
+   "duration": 0.5,
+   "variants": 3
+  },
+  {
+   "name": "wind_impact",
+   "prompt": "A gust of wind slapping into something, short airy thump",
+   "duration": 0.5,
+   "variants": 2
+  },
+  {
+   "name": "wind_blast",
+   "prompt": "A big cone of magic wind bursting forward, strong whooshing gust that sweeps away",
+   "duration": 1.2
+  },
+  {
+   "name": "wind_fan_loop",
+   "prompt": "A tiny hand fan spinning, light steady whirring",
+   "duration": 1,
+   "loop": true
+  },
+  {
+   "name": "hammer_swing",
+   "prompt": "A big heavy stone hammer swinging through the air, deep heavy whoosh",
+   "duration": 0.5,
+   "variants": 3
+  },
+  {
+   "name": "hammer_shockwave",
+   "prompt": "A low ground shockwave spreading outward, deep short rolling thump",
+   "duration": 0.6
+  },
+  {
+   "name": "hammer_ready",
+   "prompt": "A short soft stone-like chime, a tool recharged and ready",
+   "duration": 0.5
+  },
+  {
+   "name": "bow_string_grab",
+   "prompt": "Fingers catching a taut bowstring, short tight string pluck",
+   "duration": 0.5
+  },
+  {
+   "name": "bow_arrow_ready",
+   "prompt": "A bright short electric 'ting', energy locked in and ready",
+   "duration": 0.5
+  },
+  {
+   "name": "bow_fizzle",
+   "prompt": "A weak electric spark popping and fizzling out, short 'pzzt'",
+   "duration": 0.5
+  },
+  {
+   "name": "arrow_fly_loop",
+   "prompt": "An electric bolt flying through the air, steady buzzing crackle",
+   "duration": 1,
+   "loop": true
+  },
+  {
+   "name": "visor_off",
+   "prompt": "Sci-fi goggles powering down, a short descending electronic hum",
+   "duration": 0.5
+  },
+  {
+   "name": "laser_stop",
+   "prompt": "A laser beam switching off, short falling electronic zip",
+   "duration": 0.5
+  },
+  {
+   "name": "laser_burn_loop",
+   "prompt": "A laser scorching a surface, steady hot sizzling crackle",
+   "duration": 1,
+   "loop": true
+  },
+  {
+   "name": "laser_ready",
+   "prompt": "A short clean electronic double beep, device cooled down and ready",
+   "duration": 0.5
+  },
+  {
+   "name": "repair_beam_on",
+   "prompt": "A friendly sci-fi tool beam switching on, short rising energy 'vwoop'",
+   "duration": 0.5
+  },
+  {
+   "name": "repair_scan_loop",
+   "prompt": "A sci-fi scanner idling, soft steady low electronic hum with a slow pulse",
+   "duration": 2,
+   "loop": true
+  },
+  {
+   "name": "brick_fly",
+   "prompt": "A small stone brick flying quickly through the air, short light whoosh",
+   "duration": 0.5,
+   "variants": 3
+  },
+  {
+   "name": "magnet_full",
+   "prompt": "A low solid magnetic 'clunk' with a short falling tone, a magnet that is full",
+   "duration": 0.5
+  },
+  {
+   "name": "magnet_off",
+   "prompt": "A magnetic field switching off, short falling electric hum",
+   "duration": 0.5
+  },
+  {
+   "name": "portal_close",
+   "prompt": "A stone doorway sinking back into the ground, short stone grinding with a fading magical shimmer",
+   "duration": 0.6
+  },
+  {
+   "name": "item_hover",
+   "prompt": "A soft tiny magical chime, a hand touching an enchanted bubble",
+   "duration": 0.5
+  },
+  {
+   "name": "chain_slack",
+   "prompt": "Metal chains going slack and settling, short loose rattle",
+   "duration": 0.5
+  },
+  {
+   "name": "pay_coin_land",
+   "prompt": "A single gold coin dropping into a wooden treasure chest full of coins, warm clink",
+   "duration": 0.5,
+   "variants": 3
+  },
+  {
+   "name": "merchant_happy",
+   "prompt": "A jolly cartoon merchant with a warm mid-pitched gibberish voice, no real words: a short pleased chuckle, 'oh ho!'",
+   "duration": 0.6,
+   "variants": 2
+  },
+  {
+   "name": "merchant_sad",
+   "prompt": "A jolly cartoon merchant with a warm mid-pitched gibberish voice, no real words: a short disapproving 'nuh-uh'",
+   "duration": 0.6,
+   "variants": 2
+  }
+ ]
+}

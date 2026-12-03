@@ -335,6 +335,7 @@ public class BreachDirector : MonoBehaviour
     void Feedback(Hole h, int hit)
     {
         Vector3 world = h.wall.WorldPoint(h.wallPoint, 0f);
+        Sfx.Play(hit == 2 ? (h.ceiling ? Sfx.Or("ceiling_breach", "wall_breach") : "wall_breach") : "wall_pound", world, hit == 0 ? 0.75f : 1f, hit == 1 ? 1.06f : 1f);
         var clip = hit == 2 && breachClip != null ? breachClip : poundClip;
         if (clip != null)
         {

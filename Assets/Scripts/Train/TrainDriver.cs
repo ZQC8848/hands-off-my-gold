@@ -79,6 +79,7 @@ public class TrainDriver : MonoBehaviour
         if (_ended)
             return;
         SetMood(MinionExpression.Happy, happySeconds);
+        Sfx.Play("driver_cheer", transform.position);
         PlayOnce("Win", happySeconds);
     }
 
@@ -86,6 +87,7 @@ public class TrainDriver : MonoBehaviour
     {
         _ended = true;
         SetMood(MinionExpression.Happy, float.MaxValue);
+        Sfx.Play("driver_cheer", transform.position);
         PlayOnce("Win", float.MaxValue);
     }
 
@@ -162,6 +164,7 @@ public class TrainDriver : MonoBehaviour
                 {
                     if (_face != null)
                         _face.Flash(MinionExpression.Surprised, 0.9f);
+                    Sfx.Play("driver_gasp", transform.position);
                     Look(0.6f);
                 }
                 _cartRecent = 2f;
@@ -173,12 +176,16 @@ public class TrainDriver : MonoBehaviour
             if (_director.Stolen > _stolen)
             {
                 SetMood(MinionExpression.Sad, sadSeconds);
+                Sfx.Play("driver_sad", transform.position);
                 Look(0.7f);
             }
             _stolen = _director.Stolen;
             // 车上（或者刚从车上下来）的小偷被打倒了
             if (_director.Killed > _killed && _cartRecent > 0f && _face != null)
+            {
                 _face.Flash(MinionExpression.Wink, 0.9f);
+                Sfx.Play("driver_cheer", transform.position, 0.7f);
+            }
             _killed = _director.Killed;
 
             // 平时隔一阵回头看一眼金币

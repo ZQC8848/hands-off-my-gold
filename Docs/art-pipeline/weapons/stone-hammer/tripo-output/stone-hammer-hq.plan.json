@@ -1,0 +1,37 @@
+{
+  "plan_version": 1,
+  "created": "2026-11-23 17:46:00",
+  "mode": "multiview",
+  "endpoint": "/generation/multiview-to-model",
+  "inputs": {
+    "front": "/Users/qinchuanzhang/Dev/sandbox/CallMeMerlin-pico/Docs/art-pipeline/weapons/stone-hammer/tripo-input/profile.png",
+    "left": "/Users/qinchuanzhang/Dev/sandbox/CallMeMerlin-pico/Docs/art-pipeline/weapons/stone-hammer/tripo-input/end-on.png"
+  },
+  "hashes": {
+    "front": "98ec7d686d2028dd41abba49c0d67a9b5b25a546f5e1b6b6dec7e7ddd7b522fa",
+    "left": "f2a45581bc80f8c673383e7d131fe281742bb3989291c21c1cf4ceed8a53f6e1"
+  },
+  "params": {
+    "model": "v3.1-20260211",
+    "texture": true,
+    "pbr": true,
+    "texture_quality": "detailed",
+    "geometry_quality": "detailed",
+    "texture_alignment": "original_image",
+    "face_limit": null,
+    "smart_low_poly": false,
+    "quad": false,
+    "generate_parts": false,
+    "auto_size": false,
+    "mode": "multiview"
+  },
+  "name": "stone-hammer-hq",
+  "out_dir": "/Users/qinchuanzhang/Dev/sandbox/CallMeMerlin-pico/Docs/art-pipeline/weapons/stone-hammer/tripo-output",
+  "estimated_credits": 60,
+  "checks": {
+    "front": "ok",
+    "left": "ok"
+  },
+  "task_id": "c2a40700-80ff-4fd1-9246-434bfe423204",
+  "submitted": "2026-11-23 17:46:29"
+}

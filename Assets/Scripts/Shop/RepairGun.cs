@@ -260,6 +260,8 @@ public class RepairGun : MonoBehaviour
                 {
                     // 松开握键：枪留在原地悬着
                     Held = false;
+                    Sfx.Play("tool_release", transform.position);
+
                     BeginFloat(transform.position, transform.eulerAngles.y);
                 }
                 else
@@ -285,6 +287,7 @@ public class RepairGun : MonoBehaviour
                 leftHand = left;
                 Held = true;
                 hand.Haptic(0.4f, 0.04f);
+                Sfx.Play("tool_grab", transform.position);
                 s = hs;
                 tracked = true;
                 PlaceInHand(s, left);
@@ -309,6 +312,21 @@ public class RepairGun : MonoBehaviour
             _repairTimer = 0f;
         }
         _beamLevel = Mathf.MoveTowards(_beamLevel, firing ? (Repairing ? 1f : 0.4f) : 0f, dt * 6f);
+        Sfx.Hold(ref _workSfx, firing && Repairing, "repair_work_loop", transform);
+        Sfx.Hold(ref _scanSfx, firing && !Repairing, "repair_scan_loop", transform);
+        if (firing && !_wasFiring)
+            Sfx.Play("repair_beam_on", transform.position);
+        if (_wasRepairing && !Repairing && firing && Target != null && !_blocked)
+            Sfx.Play("repair_done", transform.position);
+        _wasFiring = firing;
+        _wasRepairing = Repairing;
+        _blocked = false;
+        // 能量快没了：隔一会儿"嘀"一声
+        if (Held && Energy > 0f && Energy < 0.15f && (_lowBeep -= dt) <= 0f)
+        {
+            _lowBeep = 0.8f;
+            Sfx.Play("repair_low_energy", transform.position);
+        }
         DrawBeam(firing);
 
         // 表盘、枪口的光、天线
@@ -415,6 +433,8 @@ public class RepairGun : MonoBehaviour
                 // 剩下的都被敌人挡着：等一等
                 _repairTimer = 0f;
                 Repairing = false;
+                _blocked = true;
+                Sfx.Play("repair_blocked", transform.position);
                 break;
             }
             PiecesRepaired++;
@@ -443,10 +463,15 @@ public class RepairGun : MonoBehaviour
     }
 
     /// <summary>能量用完：枪变成一团烟消失，不再归玩家（商店里重新上货）。</summary>
+    SfxLoop _workSfx, _scanSfx;
+    bool _wasFiring, _wasRepairing, _blocked;
+    float _lowBeep;
+
     void Deplete()
     {
         Debug.Log($"[RepairGun] 能量用完：一共补了 {PiecesRepaired} 块，枪消失");
         BombFx.Smoke(transform.TransformPoint(new Vector3(0f, 0.02f, 0f)), 0.3f);
+        Sfx.Play("repair_depleted", transform.position);
         if (Held)
             ControllerHand.Get(leftHand).Haptic(0.8f, 0.15f);
         owned = false;

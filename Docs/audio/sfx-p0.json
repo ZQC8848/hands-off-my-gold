@@ -1,0 +1,410 @@
+{
+ "out": "../../Assets/Resources/Sfx",
+ "defaults": {
+  "style": "Stylized cartoon game sound effect, playful toy-like, dry and close, no reverb, no music, no background noise.",
+  "influence": 0.4
+ },
+ "items": [
+  {
+   "name": "train_chuff",
+   "prompt": "One single short soft puff from a tiny toy steam engine, a gentle rounded 'chuff', muffled and warm, not hissy",
+   "duration": 0.5,
+   "variants": 4
+  },
+  {
+   "name": "train_wheel_clack",
+   "prompt": "One single small metal toy train wheel clacking over a rail joint, light 'clack'",
+   "duration": 0.5,
+   "variants": 3
+  },
+  {
+   "name": "night_cricket",
+   "prompt": "A single cricket chirping three or four times, clear individual chirps, close, completely silent background, no hiss, no wind",
+   "duration": 1.0,
+   "variants": 4,
+   "no_style": true
+  },
+  {
+   "name": "night_owl",
+   "prompt": "A single distant owl hooting twice, soft, completely silent background, no hiss, no wind",
+   "duration": 1.5,
+   "variants": 2,
+   "no_style": true
+  },
+  {
+   "name": "night_wind_chime",
+   "prompt": "A small wooden bamboo wind chime knocking gently a few times, soft hollow notes, completely silent background, no wind noise",
+   "duration": 1.5,
+   "variants": 3,
+   "no_style": true
+  },
+  {
+   "name": "night_lantern_creak",
+   "prompt": "A paper lantern swaying on a rope, one soft slow rope creak, completely silent background",
+   "duration": 1.0,
+   "variants": 2,
+   "no_style": true
+  },
+  {
+   "name": "train_depart",
+   "prompt": "Small toy steam train whistle, two short cheerful toots followed by a puff of steam",
+   "duration": 1.2
+  },
+  {
+   "name": "train_brake",
+   "prompt": "Small toy train braking to a stop: short metallic squeak, then a soft hiss of released steam",
+   "duration": 1.0
+  },
+  {
+   "name": "train_arrive_finish",
+   "prompt": "Small toy steam train arriving: one long happy whistle and a small brass bell ringing twice",
+   "duration": 1.5
+  },
+  {
+   "name": "track_piece_pop",
+   "prompt": "One short bright wooden block tap, like a xylophone-like wooden toy piece popping into place",
+   "duration": 0.5,
+   "variants": 4
+  },
+  {
+   "name": "bucket_tip",
+   "prompt": "Wooden tipping bucket swinging over: wood creak, then a metal lever clunk",
+   "duration": 0.7
+  },
+  {
+   "name": "coin_pour",
+   "prompt": "A bucket of gold coins pouring out in a stream and landing on a pile of coins, bright metallic cascade",
+   "duration": 1.6
+  },
+  {
+   "name": "coin_into_wagon",
+   "prompt": "A single gold coin lands on a pile of gold coins, one bright clean metallic clink",
+   "duration": 0.5,
+   "variants": 6
+  },
+  {
+   "name": "coin_hit_floor",
+   "prompt": "A single gold coin drops on a hard wooden floor and bounces twice, small metallic ringing",
+   "duration": 0.6,
+   "variants": 5
+  },
+  {
+   "name": "coin_pickup",
+   "prompt": "Fingers pick up a single gold coin from a pile of coins, tiny metallic scrape and clink",
+   "duration": 0.5,
+   "variants": 3
+  },
+  {
+   "name": "coin_spill",
+   "prompt": "A handful of gold coins scattering and flying out of a metal cart, quick metallic jingle burst",
+   "duration": 0.6,
+   "variants": 2
+  },
+  {
+   "name": "wall_pound",
+   "prompt": "One heavy muffled thud of something ramming a plaster wall from the other side, dull impact with a little falling dust and grit",
+   "duration": 0.6,
+   "variants": 3
+  },
+  {
+   "name": "wall_breach",
+   "prompt": "A plaster and brick wall bursting open from one hit, crumbling chunks flying and falling, short and punchy",
+   "duration": 1.2,
+   "variants": 2
+  },
+  {
+   "name": "wall_crack",
+   "prompt": "Plaster wall cracking under a hit, short sharp crack with a few crumbs falling",
+   "duration": 0.5,
+   "variants": 4
+  },
+  {
+   "name": "wall_chunk_break",
+   "prompt": "A few stone and plaster chunks breaking off a wall and tumbling away",
+   "duration": 0.6,
+   "variants": 3
+  },
+  {
+   "name": "minion_hit",
+   "prompt": "Soft cartoon bonk on a small rubbery creature, a squishy pop with a tiny squeaky 'oof'",
+   "duration": 0.5,
+   "variants": 5
+  },
+  {
+   "name": "minion_death",
+   "prompt": "Tiny cartoon gremlin creature, high-pitched squeaky gibberish voice, no real words: a comical defeated 'aaoow' as it falls over, then a small soft thud",
+   "duration": 0.7,
+   "variants": 4
+  },
+  {
+   "name": "minion_land_hard",
+   "prompt": "A small rubbery cartoon creature slamming onto a wooden floor after being thrown, heavy comical thump with a squeaky grunt",
+   "duration": 0.5,
+   "variants": 2
+  },
+  {
+   "name": "enemies_vanish",
+   "prompt": "A big soft cartoon smoke poof, many small creatures vanishing at once in a puff of smoke",
+   "duration": 0.8
+  },
+  {
+   "name": "vox_gloat",
+   "prompt": "Tiny cartoon gremlin creature, high-pitched squeaky gibberish voice, no real words: a short smug mischievous giggle, 'heh heh heh'",
+   "duration": 0.7,
+   "variants": 4
+  },
+  {
+   "name": "vox_yelp",
+   "prompt": "Tiny cartoon gremlin creature, high-pitched squeaky gibberish voice, no real words: a short startled frightened yelp",
+   "duration": 0.5,
+   "variants": 4
+  },
+  {
+   "name": "thief_take_coin",
+   "prompt": "A small hand snatching one gold coin off a pile of coins, quick sneaky metallic swipe and clink",
+   "duration": 0.5,
+   "variants": 2
+  },
+  {
+   "name": "brute_slam",
+   "prompt": "A heavy chubby cartoon creature landing hard on a wooden mine cart, deep wooden thud with a metal rattle",
+   "duration": 0.6
+  },
+  {
+   "name": "fuse_loop",
+   "prompt": "A dynamite fuse burning, steady crackling hiss with sparks",
+   "duration": 2,
+   "loop": true
+  },
+  {
+   "name": "bomb_warning",
+   "prompt": "A fuse being lit with a match strike, then a rising cartoon warning whistle that climbs in pitch",
+   "duration": 1.0
+  },
+  {
+   "name": "bomb_land",
+   "prompt": "A bundle of dynamite sticks dropping onto a pile of gold coins, dull thunk with coins shifting",
+   "duration": 0.5
+  },
+  {
+   "name": "explosion",
+   "prompt": "Cartoon dynamite explosion, punchy comical 'boom' with a short crackle, not scary, little low rumble",
+   "duration": 1.0,
+   "variants": 3
+  },
+  {
+   "name": "goose_honk",
+   "prompt": "A single silly loud goose honk, goofy and comical",
+   "duration": 0.6,
+   "variants": 4
+  },
+  {
+   "name": "goose_hit",
+   "prompt": "A goose getting bonked: one strangled comical honk squawk and a soft burst of feathers",
+   "duration": 0.7,
+   "variants": 2
+  },
+  {
+   "name": "hand_grab",
+   "prompt": "A hand grabbing a small squishy rubber toy, short soft squeak",
+   "duration": 0.5,
+   "variants": 2
+  },
+  {
+   "name": "hand_throw",
+   "prompt": "A quick arm throw whoosh through the air, short and light",
+   "duration": 0.5,
+   "variants": 3
+  },
+  {
+   "name": "hand_punch",
+   "prompt": "Cartoon punch impact, a single snappy comical 'bonk'",
+   "duration": 0.5,
+   "variants": 3
+  },
+  {
+   "name": "tool_grab",
+   "prompt": "A hand gripping a wooden handle firmly, short leather and wood grip sound",
+   "duration": 0.5,
+   "variants": 2
+  },
+  {
+   "name": "fire_charge_loop",
+   "prompt": "Magical fire energy gathering and swirling, steady roaring flame hum that keeps building",
+   "duration": 2,
+   "loop": true
+  },
+  {
+   "name": "charge_full",
+   "prompt": "A bright magical power-up chime, sharp shining 'shing' when a spell is fully charged",
+   "duration": 0.5
+  },
+  {
+   "name": "fire_shoot",
+   "prompt": "A small magic fireball being launched from a wand, quick fiery 'fwoosh'",
+   "duration": 0.5,
+   "variants": 3
+  },
+  {
+   "name": "fire_impact",
+   "prompt": "A small magic fireball bursting on impact, short fiery puff and crackle",
+   "duration": 0.6,
+   "variants": 3
+  },
+  {
+   "name": "fire_beam_start",
+   "prompt": "A magic fire beam erupting from a wand, strong fiery burst onset",
+   "duration": 0.5
+  },
+  {
+   "name": "fire_beam_loop",
+   "prompt": "A continuous magic fire beam, steady roaring jet of flame like a flamethrower",
+   "duration": 2,
+   "loop": true
+  },
+  {
+   "name": "hammer_hit",
+   "prompt": "A big stone hammer whacking a small rubbery cartoon creature, heavy comical thwack",
+   "duration": 0.5,
+   "variants": 3
+  },
+  {
+   "name": "hammer_slam",
+   "prompt": "A heavy stone hammer slamming down on a wooden floor, deep solid thud with small debris",
+   "duration": 0.6,
+   "variants": 3
+  },
+  {
+   "name": "stone_blast",
+   "prompt": "Rock spikes bursting up out of the ground, cracking stone eruption followed by small rubble tumbling",
+   "duration": 1.2,
+   "variants": 2
+  },
+  {
+   "name": "bow_draw_click",
+   "prompt": "One single wooden ratchet click, like a bowstring being drawn one notch",
+   "duration": 0.5
+  },
+  {
+   "name": "bow_charge_loop",
+   "prompt": "Electric energy gathering, steady crackling electrical buzz with small sparks",
+   "duration": 2,
+   "loop": true
+  },
+  {
+   "name": "bow_release",
+   "prompt": "A bowstring twang immediately followed by a sharp crack of lightning, a lightning arrow being fired",
+   "duration": 0.7,
+   "variants": 3
+  },
+  {
+   "name": "arrow_hit",
+   "prompt": "An electric bolt hitting a target, short sharp zap and snap",
+   "duration": 0.5,
+   "variants": 3
+  },
+  {
+   "name": "chain_zap",
+   "prompt": "A very short quick electric arc jumping between two points, tiny zap",
+   "duration": 0.5,
+   "variants": 3
+  },
+  {
+   "name": "thunder_orb",
+   "prompt": "A small ball of lightning bursting, a compact thunder clap with electric crackle, not too deep",
+   "duration": 0.7,
+   "variants": 2
+  },
+  {
+   "name": "visor_on",
+   "prompt": "Sci-fi goggles powering on, a short rising electronic hum ending in a confirming beep",
+   "duration": 0.6
+  },
+  {
+   "name": "laser_start",
+   "prompt": "A laser beam switching on, quick sharp electronic zap onset",
+   "duration": 0.5
+  },
+  {
+   "name": "laser_loop",
+   "prompt": "A continuous laser beam, steady bright electronic buzzing hum",
+   "duration": 2,
+   "loop": true
+  },
+  {
+   "name": "laser_overheat",
+   "prompt": "A device overheating: two quick alarm beeps and a burst of hissing steam",
+   "duration": 0.9
+  },
+  {
+   "name": "repair_work_loop",
+   "prompt": "A friendly sci-fi repair tool working, steady shimmering energy beam with a busy mechanical whir",
+   "duration": 2,
+   "loop": true
+  },
+  {
+   "name": "brick_seat",
+   "prompt": "A single stone brick clicking snugly into place in a wall, short solid clack",
+   "duration": 0.5,
+   "variants": 4
+  },
+  {
+   "name": "repair_depleted",
+   "prompt": "A gadget running out of power, descending electronic power-down followed by a soft smoke poof",
+   "duration": 0.7
+  },
+  {
+   "name": "magnet_on",
+   "prompt": "A magnetic field switching on, short rising electric hum swelling up",
+   "duration": 0.5
+  },
+  {
+   "name": "magnet_loop",
+   "prompt": "A steady magnetic field hum, warm low electric drone with a gentle wobble",
+   "duration": 2,
+   "loop": true
+  },
+  {
+   "name": "magnet_coin_snap",
+   "prompt": "A single gold coin snapping onto a metal magnet, one sharp metallic click-clink",
+   "duration": 0.5,
+   "variants": 4
+  },
+  {
+   "name": "magnet_drop",
+   "prompt": "A cluster of gold coins released all at once and starting to fall, short loose metallic jingle",
+   "duration": 0.5,
+   "variants": 2
+  },
+  {
+   "name": "portal_rise",
+   "prompt": "A stone doorway rising out of the ground, short stone grinding rumble finishing with a magical sparkle",
+   "duration": 0.8
+  },
+  {
+   "name": "portal_enter",
+   "prompt": "Stepping through a magic portal, a smooth airy whoosh that settles into calm",
+   "duration": 0.8
+  },
+  {
+   "name": "portal_exit",
+   "prompt": "Stepping back out of a magic portal, a reversed airy whoosh sucking inward and ending abruptly",
+   "duration": 0.8
+  },
+  {
+   "name": "chain_tighten",
+   "prompt": "Metal chains being pulled tight and rattling under growing tension, rising strain",
+   "duration": 0.6
+  },
+  {
+   "name": "purchase_ok",
+   "prompt": "Metal chains snapping and bursting apart, a bubble pop, then a bright cash register 'cha-ching' bell",
+   "duration": 0.9
+  },
+  {
+   "name": "purchase_refused",
+   "prompt": "Metal chains clanking back tight, followed by a low short 'denied' buzzer tone",
+   "duration": 0.6
+  }
+ ]
+}

@@ -126,6 +126,7 @@ public class NightMarket : MonoBehaviour
             return;
         ShowThroughDoor();
         SetNight(true);
+        NightAmbience.Set(true);
         Inside = true;
         float t0 = Time.realtimeSinceStartup;
         // 整个画面都算"洞"：小镇到处都画。房间的墙不关掉，改成只在传送门的门洞里画、不挡东西
@@ -147,6 +148,7 @@ public class NightMarket : MonoBehaviour
         if (!Inside)
             return;
         Inside = false;
+        NightAmbience.Set(false);
         foreach (var w in _marketWalls)
             if (w != null) w.SetMarketView(false);
         _marketWalls.Clear();

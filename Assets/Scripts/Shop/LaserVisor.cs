@@ -305,6 +305,7 @@ public class LaserVisor : MonoBehaviour
             leftHand = left;
             Held = true;
             hand.Haptic(0.5f, 0.05f);
+            Sfx.Play("tool_grab", transform.position);
             PlaceInHand(s, left);
             return;
         }
@@ -322,7 +323,11 @@ public class LaserVisor : MonoBehaviour
         if (AtFace != _wasAtFace)
         {
             _wasAtFace = AtFace;
-            if (AtFace) hand.Haptic(0.35f, 0.04f);   // 到脸前了：轻轻震一下，告诉玩家可以松手
+            if (AtFace)
+            {
+                hand.Haptic(0.35f, 0.04f);   // 到脸前了：轻轻震一下，告诉玩家可以松手
+                Sfx.Play2D("visor_near_face");
+            }
         }
         if (tracked && !s.gripDown)
         {
@@ -335,6 +340,7 @@ public class LaserVisor : MonoBehaviour
                 _hasAim = false;
                 EyeGaze.EnsureStarted();
                 hand.Haptic(0.6f, 0.08f);
+                Sfx.Play2D("visor_on");
                 Debug.Log("[LaserVisor] 戴上了");
             }
             else
@@ -363,6 +369,7 @@ public class LaserVisor : MonoBehaviour
             leftHand = left;
             _wasAtFace = true;    // 刚摘下来还在脸前：不再震一次
             hand.Haptic(0.5f, 0.05f);
+            Sfx.Play2D("visor_off");
             PlaceInHand(s, left);
             Debug.Log("[LaserVisor] 摘下了");
             return;
@@ -389,7 +396,10 @@ public class LaserVisor : MonoBehaviour
         var b = ControllerHand.Get(false).Read();
         bool press = live && (a.primaryButton || b.primaryButton);
         if (Overheated && Heat <= resumeAt)
+        {
             Overheated = false;
+            Sfx.Play2D("laser_ready");
+        }
         if (press && !Overheated)
         {
             Firing = true;
@@ -400,9 +410,16 @@ public class LaserVisor : MonoBehaviour
                 Firing = false;
                 if (a.primaryButton) ControllerHand.Get(true).Haptic(1f, 0.15f, 60);
                 if (b.primaryButton) ControllerHand.Get(false).Haptic(1f, 0.15f, 60);
+                Sfx.Play2D("laser_overheat");
                 Debug.Log("[LaserVisor] 过热，停下");
             }
         }
+        // 激光声：越热越高，听得出快过热了
+        if (Firing && (_laserSfx == null || !_laserSfx.Playing))
+            Sfx.Play("laser_start", head.position);
+        else if (!Firing && _laserSfx != null && _laserSfx.Playing && !Overheated)
+            Sfx.Play("laser_stop", head.position);
+        Sfx.Hold(ref _laserSfx, Firing, "laser_loop", head, 1f, Mathf.Lerp(0.9f, 1.35f, Heat));
         if (Firing)
         {
             // 打在地板、家具顶面上：沿着落点留一串焦痕
@@ -438,6 +455,8 @@ public class LaserVisor : MonoBehaviour
         else
             _tickLeft = 0f;
     }
+
+    SfxLoop _laserSfx;
 
     void Cool(float dt)
     {
@@ -514,6 +533,9 @@ public class LaserVisor : MonoBehaviour
                 best = Mathf.Max(0.2f, Vector3.Dot(_aimMinion.BodyCenter - from, dir));
                 AimWhat = "enemy";
                 _aimWall = null;
+                if (_aimMinion != _lockedOn)
+                    Sfx.Play2D("laser_lock");
+                _lockedOn = _aimMinion;
             }
         }
         AimPoint = _aimMinion != null ? _aimMinion.BodyCenter : from + dir * best;
@@ -522,9 +544,12 @@ public class LaserVisor : MonoBehaviour
     float Above(Vector3 p) => _director.Room.InverseTransformPoint(p).y - _director.FloorY - _director.FurnitureTopUnder(_director.ToRoom(p), 0.01f);
 
     /// <summary>激光这一下烧到的敌人：光束（眼睛到落点）旁边 beamRadius 以内的都算。雇佣兵不受影响。</summary>
+    Minion _lockedOn;
+
     void Burn(Vector3 from, float seconds)
     {
         Ticks++;
+        Sfx.Play("beam_sizzle", AimPoint, 0.6f);
         if (_director == null)
             return;
         Vector3 ab = AimPoint - from;

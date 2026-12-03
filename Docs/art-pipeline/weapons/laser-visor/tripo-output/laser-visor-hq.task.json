@@ -1,0 +1,12 @@
+{
+  "task_id": "b7b66498-b549-4265-98ea-81ceac8b4a98",
+  "type": "multiview_to_model",
+  "status": "success",
+  "credits_consumed": 60.0,
+  "created_at": "2026-11-24T01:46:29.084057Z",
+  "completed_at": "2026-11-24T01:48:54.123471Z",
+  "output_keys": [
+    "model_url",
+    "rendered_image_url"
+  ]
+}

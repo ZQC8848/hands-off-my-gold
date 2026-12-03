@@ -90,11 +90,16 @@ public class SprintFx : MonoBehaviour
         }
     }
 
+    SfxLoop _sfx;
+
     public void Set(bool on)
     {
         if (_on == on)
             return;
         _on = on;
+        // 冲刺的脚步声：跟着小人，小人被回收（物体隐藏）时自己停
+        if (on) _sfx = Sfx.Loop("sprint_loop", transform);
+        else _sfx?.Stop();
         if (on) _dust.Play();
         else _dust.Stop(true, ParticleSystemStopBehavior.StopEmitting);
         foreach (var l in _lines)

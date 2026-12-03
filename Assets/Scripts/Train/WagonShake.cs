@@ -13,7 +13,11 @@ public class WagonShake : MonoBehaviour
     float _t = -1f;
     Quaternion _applied = Quaternion.identity, _lastSet = Quaternion.identity;
 
-    public void Kick() => _t = 0f;
+    public void Kick()
+    {
+        _t = 0f;
+        Sfx.Play("wagon_rattle", transform.position);
+    }
 
     void LateUpdate()
     {

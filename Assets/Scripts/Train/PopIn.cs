@@ -19,11 +19,18 @@ public class PopIn : MonoBehaviour
         go.transform.localScale = Vector3.zero;
     }
 
+    bool _sounded;
+
     void Update()
     {
         float tau = Time.time - _start;
         if (tau < 0f)
             return;
+        if (!_sounded)
+        {
+            _sounded = true;
+            Sfx.Play("station_pop_in", transform.position);
+        }
         float k = Mathf.Clamp01(tau / Mathf.Max(0.01f, seconds));
         float e = 1f - (1f - k) * (1f - k);
         transform.localScale = _scale * (e + Mathf.Sin(k * Mathf.PI) * 0.18f);

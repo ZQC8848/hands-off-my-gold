@@ -114,6 +114,7 @@ public class ItemCard
                 if (Target != null)
                     Panel.Hide(true);   // 换了一件：重新弹出来
                 Target = best;
+                Sfx.Play("item_card", best.transform.position);
                 var (title, body) = Describe(best);
                 _title.text = title;
                 _body.text = body;

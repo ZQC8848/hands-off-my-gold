@@ -81,7 +81,14 @@ public class ResultPanel
             {
                 ShownScore = shown;
                 _score.text = shown.ToString();
+                Sfx.Play2D("count_tick");
             }
+        }
+        else if (!_counted)
+        {
+            // 分数滚到头：一声"叮"；破纪录再加一段
+            _counted = true;
+            Sfx.Play2D(_run.NewBest ? Sfx.Or("new_best", "count_done") : "count_done");
         }
         if (_quitArmedAt >= 0f && Time.unscaledTime - _quitArmedAt > 3f)
             DisarmQuit();
@@ -111,7 +118,11 @@ public class ResultPanel
         DisarmQuit();
         Place(cam);
         Panel.Show();
+        Sfx.Play2D("ui_panel_open");
+        _counted = false;
     }
+
+    bool _counted;
 
     /// <summary>按最终得分的宽度把"金币 + 数字"这一行摆到正中（滚动时不再挪，免得左右晃）。</summary>
     void CenterScore(int final)
@@ -145,6 +156,7 @@ public class ResultPanel
             _quit.label.text = "QUIT?";
             _quit.color = UiPanel.Danger;
             Panel.Repaint(_quit);
+            Sfx.Play2D("ui_confirm_arm");
             return;
         }
         Debug.Log("[ResultPanel] 退出游戏");

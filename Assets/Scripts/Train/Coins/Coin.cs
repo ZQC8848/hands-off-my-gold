@@ -240,6 +240,18 @@ public class Coin : MonoBehaviour
     public void Release(Vector3 velocity, Vector3 angularVelocity) =>
         Launch(transform.position, transform.rotation, velocity, angularVelocity);
 
+    /// <summary>落地、磕到车沿的叮当声。撞得越重越响；很轻的蹭和滚不出声。</summary>
+    void OnCollisionEnter(Collision c)
+    {
+        float v = c.relativeVelocity.magnitude;
+        if (v > 0.5f && State != CoinState.Held)
+        {
+            // 磕在矿车上是铁皮声，别的地方是地板声
+            bool cart = c.collider.GetComponentInParent<MineWagonGenerator>() != null;
+            Sfx.Play(cart ? Sfx.Or("coin_hit_rim", "coin_hit_floor") : "coin_hit_floor", transform.position, Mathf.InverseLerp(0.5f, 3f, v) * 0.7f + 0.3f);
+        }
+    }
+
     // ---------------------------------------------------------------- 每帧
 
     void Update()
@@ -288,7 +300,10 @@ public class Coin : MonoBehaviour
         // Loose：最后 2 秒闪烁，然后消失
         float left = LooseLifetime - _stateTime;
         if (left <= 0f)
+        {
+            Sfx.Play("coin_vanish", transform.position);
             Recycle();
+        }
         else if (left < 2f)
             _mr.enabled = Mathf.Repeat(_stateTime * 8f, 1f) < 0.6f;
         // 被碰了又动起来就回到飞行状态

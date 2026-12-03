@@ -246,6 +246,7 @@ public class GameUi : MonoBehaviour
                     if (down && !_triggerWas[i] && button != null && button.enabled && panel.Alpha > 0.9f)
                     {
                         hand.Haptic(0.5f, 0.03f);
+                        Sfx.Play2D("ui_click");
                         _triggerWas[i] = true;
                         button.onClick?.Invoke();
                         // 点了之后面板可能关了、换了：这一帧到此为止
@@ -266,6 +267,13 @@ public class GameUi : MonoBehaviour
             }
         }
         if (panel != null)
+        {
+            if (hovered != null && hovered != _lastHovered)
+                Sfx.Play2D("ui_hover");
             panel.SetHovered(hovered);
+        }
+        _lastHovered = hovered;
     }
+
+    object _lastHovered;
 }

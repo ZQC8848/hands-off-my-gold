@@ -261,6 +261,7 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
             if (_burnTick >= 0.5f)
             {
                 _burnTick -= 0.5f;
+                Sfx.Play("minion_burn", transform.position);
                 float damage = _burnDps * 0.5f;
                 if (Health - damage <= 0f)
                     ApplyHit(damage, lastHitDir);   // 最后一下按正常受击倒地
@@ -626,6 +627,7 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
     /// <summary>欢呼一阵（这一关赢了）：随机放一个胜利动作。之后站着就接着放，一动就停。</summary>
     public void Cheer(float seconds)
     {
+        Sfx.Play("vox_cheer", transform.position);
         if (Anim == null || Dead)
             return;
         string win = MinionAnims.Pick(Anim, MinionAnims.WinStates, null);
@@ -724,7 +726,10 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
                 float s = Mathf.Clamp01(1f - (_deadTime - 0.9f) / 0.35f);
                 transform.localScale = Vector3.one * (_baseScale * s);
                 if (s <= 0f)
+                {
+                    Sfx.Play("minion_poof", transform.position);
                     Director.Despawn(this);
+                }
             }
             return;
         }
@@ -1020,6 +1025,8 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
             // 从现在站的地方起跳（可能被别人挤开了一点）
             _passFrom = new Vector3(transform.localPosition.x, Director.OutsideY, transform.localPosition.z);
             _passTo = _passLand;
+            if (!_passWalk)
+                Sfx.Play("minion_leap", transform.position);
             _passT = 0f;
             _passTime = _passWalk ? Mathf.Max(0.15f, Vector3.Distance(_passFrom, _passTo) / _passSpeed) : LeapSeconds(_passFrom, _passVia, _passTo);
             FacePassage(_passTo - _passFrom);
@@ -1105,7 +1112,10 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
             Pos = new Vector2(_passTo.x, _passTo.z);
             EntryHole = null;
             if (!_passWalk)
+            {
                 _squash = 1f;
+                Sfx.Play("minion_land", transform.position);
+            }
         }
         else
             FinishLeaving();
@@ -1195,6 +1205,7 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
             if (Face != null)
                 Face.SetBase(MinionExpression.KnockedOut);
             Play("Fall", 0.05f);
+            Sfx.Play("minion_death", transform.position);
             OnDied();
             Director.OnMinionDied(this);
         }
@@ -1202,6 +1213,7 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
         {
             if (Face != null)
                 Face.Flash(MinionExpression.Hit, 0.45f);
+            Sfx.Play("minion_hit", transform.position);
             OnHit(damage);
         }
     }
@@ -1212,6 +1224,7 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
     /// </summary>
     public void Knockdown(float damage, Vector2 away, float distance, float downTime)
     {
+        Sfx.Play("minion_knockdown", transform.position);
         if (Dead || Director == null || _held || _thrown)
             return;
         if (_passage != Passage.None)
@@ -1260,6 +1273,7 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
     {
         if (!CanBeGrabbed)
             return;
+        Sfx.Play("vox_yelp", transform.position);
         FinishHop();
         Stop();
         OnGrabbed();
@@ -1286,6 +1300,7 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
             return;
         }
         _heldTime += dt;
+        Sfx.Hold(ref _struggleSfx, !_carried && !Dead, "vox_struggle", transform);
         if (_carried)
         {
             // 挂在鹅脚下：手举过头抓着鹅脚，身体垂在下面，轻轻前后左右晃
@@ -1477,6 +1492,7 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
                 _bumped.Add(other);
                 Vector3 away = Director.Room.InverseTransformVector(_velocity);
                 other.ApplyHit(rel * 3f, new Vector2(away.x, away.z));
+                Sfx.Play("minion_bounce", transform.position);
                 Health -= rel * 1.5f;
                 _velocity *= 0.5f;
                 break;
@@ -1503,6 +1519,8 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
         if (transform.position.y < floorWorld - 0.5f || _flightTime > 6f)
             Land(new Vector3(transform.position.x, floorWorld, transform.position.z), _velocity.magnitude);
     }
+
+    SfxLoop _struggleSfx;
 
     void Land(Vector3 point, float impactSpeed)
     {
@@ -1551,6 +1569,7 @@ public class Minion : MonoBehaviour, ISpellDamageable, IHandGrabbable
             return;
         }
         Vector3 away = Director.Room.InverseTransformVector(_velocity);
+        Sfx.Play("minion_land_hard", transform.position);
         ApplyHit(Mathf.Max(damage, Health <= 0.02f ? 1f : 0f), new Vector2(away.x, away.z));
         if (!Dead)
         {

@@ -201,7 +201,15 @@ public class Goose : MonoBehaviour, ISpellDamageable, IHandGrabbable
             return;
         Place(dt);
         Flap(dt, Passenger != null ? 1.5f : 1f);
+        // 鹅叫：进房间时叫一声，之后隔几秒叫一声
+        if (!_approach && (_honk -= dt) <= 0f)
+        {
+            _honk = Random.Range(3.5f, 7f);
+            Sfx.Play("goose_honk", transform.position);
+        }
     }
+
+    float _honk;
 
     void FlyToDrop(float dt)
     {
@@ -325,8 +333,13 @@ public class Goose : MonoBehaviour, ISpellDamageable, IHandGrabbable
             model.localRotation = Quaternion.Euler(flightPitch, 0f, 0f);
     }
 
+    SfxLoop _flapSfx, _panicSfx;
+
     void Flap(float dt, float rate)
     {
+        // 扑翅声：扇得越快音越高。被抓在手里时还一直急叫
+        Sfx.Hold(ref _flapSfx, Current != State.Falling, "goose_flap", transform, 1f, Mathf.Lerp(0.85f, 1.5f, Mathf.InverseLerp(0.4f, 2.2f, rate)));
+        Sfx.Hold(ref _panicSfx, Current == State.Held, "goose_panic", transform);
         if (wingLeft == null || wingRight == null)
             return;
         float a = Mathf.Sin(_time * flapRate * rate * Mathf.PI * 2f) * flapAngle;
@@ -369,6 +382,7 @@ public class Goose : MonoBehaviour, ISpellDamageable, IHandGrabbable
     {
         if (Current == State.Falling)
             return;
+        Sfx.Play("goose_hit", transform.position);
         ReleasePassenger(new Vector3(_velocity.x, 0f, _velocity.z) * 0.5f);
         _handAnchor = null;
         Current = State.Falling;
@@ -395,6 +409,7 @@ public class Goose : MonoBehaviour, ISpellDamageable, IHandGrabbable
             if (hit.normal.y > 0.5f)
             {
                 BombFx.Puff(hit.point + Vector3.up * 0.05f, 0.18f, new Color(0.97f, 0.97f, 0.95f));
+                Sfx.Play("goose_ground", hit.point);
                 Remove();
                 return;
             }

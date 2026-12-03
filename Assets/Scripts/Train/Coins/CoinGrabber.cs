@@ -206,6 +206,7 @@ public class CoinGrabber : MonoBehaviour
         {
             _hoverLoose = bestLoose;
             _hoverLoose.transform.localScale = Vector3.one * hoverScale;
+            Sfx.Play("coin_hover", bestLoose.transform.position);
         }
         else if (bestW != null)
         {
@@ -214,6 +215,7 @@ public class CoinGrabber : MonoBehaviour
             _proxy = bestW.ShowProxy(bestUid, this, hoverLift, hoverScale);
             _hoverBase = bestW.CoinPose(bestUid);
             _hoverTime = 0f;
+            Sfx.Play("coin_hover", _hoverBase.position);
             AnimateProxy();
         }
     }
@@ -269,6 +271,7 @@ public class CoinGrabber : MonoBehaviour
         c.transform.position = _anchor.position;
         _held = c;
         ControllerHand.Get(hand == Handedness.Left).Haptic(0.35f, 0.04f);
+        Sfx.Play("coin_pickup", _anchor.position);
         Debug.Log($"[CoinGrabber] {hand} 手拿起一枚金币");
     }
 
@@ -285,6 +288,7 @@ public class CoinGrabber : MonoBehaviour
             if (arr[^1].t > arr[0].t)
                 v = (arr[^1].p - arr[0].p) / (arr[^1].t - arr[0].t);
         }
+        Sfx.Play("coin_throw", c.transform.position, Mathf.Clamp01(v.magnitude / 3f) * 0.7f + 0.3f);
         c.Release(v * throwScale, _angVel);
     }
 

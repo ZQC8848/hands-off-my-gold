@@ -73,6 +73,7 @@ public class StartupCurtain : MonoBehaviour
         }
         Debug.Log($"[StartupCurtain] {why}，黑幕挡了 {Time.realtimeSinceStartup - t0:F1} 秒，开始淡入");
         Holding = false;
+        Sfx.Play2D("startup");
         yield return fader.Fade(fadeInSeconds, 1f, 0f);
     }
 

@@ -116,6 +116,7 @@ public class SpellTrigger : MonoBehaviour
             // 飞到终点（瞄准射线打到的地板、火车、门架，或者最远射程）没有直接命中任何目标：
             // 在落点炸开，范围内的可受击物体（站在旁边的小人、附近的墙）按距离受伤。
             Explode(_target);
+            Sfx.Play("fire_impact", _target);
             _hasHit = true;
             Destroy(gameObject);
         }
@@ -172,6 +173,7 @@ public class SpellTrigger : MonoBehaviour
         // 可受击的场景物体（破墙、小人等）算命中，弹体就此消失。玩家没有血量，不结算对玩家的伤害。
         // 冲击中心取弹体在墙面上的最近点（弹体此时贴着或刚碰到墙）。
         if (!CombatTargeting.TryDamageLocal(other, new SpellImpact(other.ClosestPoint(transform.position), _wallDamage))) return false;
+        Sfx.Play("fire_impact", transform.position);
         _hasHit = true;
         Destroy(gameObject);
         return true;

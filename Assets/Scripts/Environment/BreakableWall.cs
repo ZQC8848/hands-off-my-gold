@@ -743,6 +743,7 @@ public class BreakableWall : MonoBehaviour, ISpellDamageable
     {
         // 整面塌过的墙：补回第一块就不再算"塌了"
         _collapsed = false;
+        Sfx.Play("brick_fly", flyFrom);
         if (piece.go != null)
         {
             // 掉下去的那块还没消失：直接收掉
@@ -798,6 +799,7 @@ public class BreakableWall : MonoBehaviour, ISpellDamageable
             visual.transform.localScale = Vector3.one * Mathf.Lerp(0.25f, 1f, e);
             yield return null;
         }
+        Sfx.Play("brick_seat", visual.transform.position);
         Destroy(visual);
         piece.arriving = false;
         _intactDirty = true;
@@ -865,6 +867,7 @@ public class BreakableWall : MonoBehaviour, ISpellDamageable
 
         foreach (var piece in broken)
             Detach(piece, impact.Center);
+        Sfx.Play(broken.Count > 0 ? "wall_chunk_break" : "wall_crack", impact.Center, Mathf.Clamp01(planeDamage / 20f) * 0.6f + 0.4f);
 
         Debug.Log($"[BreakableWall] {name} 冲击：峰值 {impact.PeakDamage:F0}，σ {impact.Sigma:F2}m，离墙 {h:F2}m → 墙面峰值 {planeDamage:F1}，" +
                   $"作用半径 {planeRadius:F2}m，受力 {touched} 块，脱落 {broken.Count} 块，剩余 {_attachedCount}/{_pieces.Count}，裂纹 {_hitCount} 处");
@@ -1147,6 +1150,17 @@ public class BreakableWall : MonoBehaviour, ISpellDamageable
     {
         public void Begin(Rigidbody rb, float rest, float maxLifetime, float shrink) =>
             StartCoroutine(Run(rb, rest, maxLifetime, shrink));
+
+        bool _landed;
+
+        /// <summary>第一次重重落地时响一声。</summary>
+        void OnCollisionEnter(Collision c)
+        {
+            if (_landed || c.relativeVelocity.magnitude < 1.2f)
+                return;
+            _landed = true;
+            Sfx.Play("rubble_land", transform.position);
+        }
 
         IEnumerator Run(Rigidbody rb, float rest, float maxLifetime, float shrink)
         {

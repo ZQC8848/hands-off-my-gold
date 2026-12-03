@@ -251,6 +251,7 @@ public class Bomb : MonoBehaviour, ISpellDamageable, IHandGrabbable
 
     void BeginFree(Vector3 velocity)
     {
+        Sfx.Play("bomb_knocked", transform.position);
         _follow = null;
         _velocity = velocity;
         _spinAxis = Vector3.Cross(Vector3.up, velocity).sqrMagnitude > 1e-4f ? Vector3.Cross(Vector3.up, velocity).normalized : Random.onUnitSphere;
@@ -262,13 +263,21 @@ public class Bomb : MonoBehaviour, ISpellDamageable, IHandGrabbable
 
     // ---------------------------------------------------------------- 每帧
 
+    SfxLoop _fuseSfx;
+
     void LateUpdate()
     {
         float dt = Time.deltaTime;
+        // 引信的嘶嘶声：点着了就响，越接近爆炸越急；炸了、回收了（物体隐藏）自动停
+        if (Lit && (_fuseSfx == null || !_fuseSfx.Playing))
+            _fuseSfx = Sfx.Loop("fuse_loop", transform);
+        else if (!Lit && _fuseSfx != null && _fuseSfx.Playing)
+            _fuseSfx.Stop();
         if (Lit)
         {
             // 快炸的时候抖得越来越快、越来越大
             float urgency = Mathf.Clamp01(1f - Fuse / 1.5f);
+            _fuseSfx.Pitch = Mathf.Lerp(1f, 1.5f, urgency);
             float pulse = 1f + Mathf.Sin(Time.time * Mathf.Lerp(18f, 46f, urgency)) * Mathf.Lerp(0.04f, 0.16f, urgency);
             transform.localScale = Vector3.one * (_scale * _grow * pulse) / LossyParentScale();
             if (spark != null)
@@ -303,6 +312,7 @@ public class Bomb : MonoBehaviour, ISpellDamageable, IHandGrabbable
                     transform.position += wagon.transform.up * (0.2f * _scale * _grow);   // 底朝下立在金币堆上
                     Fuse = _wagonFuse;
                     Current = State.InWagon;
+                    Sfx.Play("bomb_land", transform.position);
                 }
                 break;
             }

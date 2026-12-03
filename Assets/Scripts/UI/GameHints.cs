@@ -77,12 +77,14 @@ public class GameHints
 
     public bool IsDone(string key) => _hints[key].done;
 
-    void Done(string key)
+    void Done(string key, bool chime = true)
     {
         var h = _hints[key];
         if (h.done)
             return;
         h.done = true;
+        if (chime)
+            Sfx.Play2D("hint_done");
         if (h.persist)
             s_Done.Add(key);
     }
@@ -187,6 +189,8 @@ public class GameHints
             }
             if (h.panel == null)
                 h.panel = Build(h);
+            if (!h.panel.Shown)
+                Sfx.Play2D("hint_show");
             h.panel.Show();
             h.shownFor += dt;
             float dist = Vector3.Distance(head, at);
@@ -195,6 +199,6 @@ public class GameHints
         }
         // 蓄力的提示看够了也算看过（不是每个人都会去蓄力）
         if (show == "charge" && _hints["charge"].shownFor >= chargeSeconds)
-            Done("charge");
+            Done("charge", false);
     }
 }

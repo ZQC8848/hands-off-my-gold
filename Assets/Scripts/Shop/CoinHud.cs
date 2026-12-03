@@ -111,6 +111,7 @@ public class CoinHud : MonoBehaviour
         if (shown != Shown)
         {
             Shown = shown;
+            Sfx.Play2D("count_tick");
             var b = new MeshBuilder();
             ShopDigits.Number(b, shown, true, false, TrainColor.White, 0.13f);
             b.WriteTo(_digits);

@@ -145,6 +145,7 @@ public class GameRun : MonoBehaviour
         if (Over)
             return;
         Over = true;
+        Sfx.Play2D("run_complete");
         Score = stations != null ? stations.Loaded : 0;
         int old = PlayerPrefs.GetInt(BestKey, 0);
         Best = old;

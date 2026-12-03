@@ -192,11 +192,22 @@ public class TrackRunner : MonoBehaviour
         Travel(next, dt);
     }
 
+    Stop _brakeFor;
+
     void Travel(Stop next, float dt)
     {
         float dist = next.leadS - _s;
         // 刹车曲线：v² = 2·a·剩余距离；起步按 accel 加速
         float target = Mathf.Min(speed, Mathf.Sqrt(2f * accel * Mathf.Max(dist, 0f)));
+        // 音效：从静止起步是汽笛；开始为进站减速是刹车（终点那一站不刹车，到了由 TrackStations 鸣长笛）
+        if (_v <= 0f && dist > 0.05f)
+            Sfx.Play("train_depart", cars[0].position);
+        if (target < speed - 0.001f && target < _v && _brakeFor != next && dist > 0.02f)
+        {
+            _brakeFor = next;
+            if (next != _stops[_stops.Count - 1])
+                Sfx.Play("train_brake", cars[0].position);
+        }
         _v = Mathf.MoveTowards(_v, target, accel * dt);
         _v = Mathf.Max(_v, 0.01f); // 最后几毫米不要卡住
         if (dist <= _v * dt || dist <= 0.001f)

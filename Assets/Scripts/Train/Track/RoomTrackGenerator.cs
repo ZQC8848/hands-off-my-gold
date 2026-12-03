@@ -404,6 +404,9 @@ public class RoomTrackGenerator : ProceduralMesh, ITrackPath
     /// <summary>这一帧有几节刚开始动（给手柄震动用）。</summary>
     public int SectionsStartedThisFrame { get; private set; }
 
+    int _popCount;
+    float _popAt = -10f;
+
     protected override void Update()
     {
         base.Update();
@@ -422,7 +425,15 @@ public class RoomTrackGenerator : ProceduralMesh, ITrackPath
                 continue;
             }
             if (now - dt < sec.start)
+            {
                 SectionsStartedThisFrame++;
+                // 一节一节的"哒"：长出来时越往后越高，拆的时候越往后越低
+                _popCount = Time.unscaledTime - _popAt > 1f ? 0 : _popCount + 1;
+                _popAt = Time.unscaledTime;
+                float step = Mathf.Min(_popCount, 40) * 0.012f;
+                Sfx.Play(_motion == Motion.Dismantle ? Sfx.Or("track_piece_remove", "track_piece_pop") : "track_piece_pop", sec.t.position, 1f,
+                    _motion == Motion.Dismantle ? 1.4f - step : 0.9f + step);
+            }
             float tau = now - sec.start;
             if (_motion == Motion.Dismantle)
             {
@@ -458,7 +469,10 @@ public class RoomTrackGenerator : ProceduralMesh, ITrackPath
         var finished = _motion;
         _motion = Motion.None;
         if (finished == Motion.Grow)
+        {
             ShowSections(false);    // 长完了：换回整条的网格
+            Sfx.Play2D("track_complete");
+        }
         var done = _motionDone;
         _motionDone = null;
         done?.Invoke();

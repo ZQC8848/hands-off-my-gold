@@ -1,0 +1,37 @@
+{
+  "plan_version": 1,
+  "created": "2026-11-23 17:46:00",
+  "mode": "multiview",
+  "endpoint": "/generation/multiview-to-model",
+  "inputs": {
+    "front": "/Users/qinchuanzhang/Dev/sandbox/CallMeMerlin-pico/Docs/art-pipeline/weapons/thunder-bow/tripo-input/profile.png",
+    "left": "/Users/qinchuanzhang/Dev/sandbox/CallMeMerlin-pico/Docs/art-pipeline/weapons/thunder-bow/tripo-input/end-on.png"
+  },
+  "hashes": {
+    "front": "51f584dfbcaddd4e34783f94ba6b22016981b3272159b1eb4cde622d0047429e",
+    "left": "6ff53f983024719d960b48ab378cdfa44dfc67b50503ae1afe0295ae39bad40a"
+  },
+  "params": {
+    "model": "v3.1-20260211",
+    "texture": true,
+    "pbr": true,
+    "texture_quality": "detailed",
+    "geometry_quality": "detailed",
+    "texture_alignment": "original_image",
+    "face_limit": null,
+    "smart_low_poly": false,
+    "quad": false,
+    "generate_parts": false,
+    "auto_size": false,
+    "mode": "multiview"
+  },
+  "name": "thunder-bow-hq",
+  "out_dir": "/Users/qinchuanzhang/Dev/sandbox/CallMeMerlin-pico/Docs/art-pipeline/weapons/thunder-bow/tripo-output",
+  "estimated_credits": 60,
+  "checks": {
+    "front": "ok",
+    "left": "ok"
+  },
+  "task_id": "8462c39a-2419-46ef-997a-725f3084d175",
+  "submitted": "2026-11-23 17:46:28"
+}

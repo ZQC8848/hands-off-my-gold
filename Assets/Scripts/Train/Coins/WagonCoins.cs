@@ -60,10 +60,17 @@ public class WagonCoins : MonoBehaviour
 
     // ---------------------------------------------------------------- 装车
 
+    int _streak;
+    float _lastAbsorb = -10f;
+
     /// <summary>真金币落进车斗停稳：按落点堆进金币堆，真金币回收。</summary>
     public void Absorb(Coin c)
     {
         Heap.Deposit(c.transform.position);
+        // 连着进车的金币一枚比一枚高一点（1 秒内没有新的就回到原来的音高）
+        _streak = Time.time - _lastAbsorb < 1f ? Mathf.Min(_streak + 1, 12) : 0;
+        _lastAbsorb = Time.time;
+        Sfx.Play("coin_into_wagon", c.transform.position, 1f, 1f + _streak * 0.035f);
         c.Recycle();
         Changed();
     }
@@ -218,6 +225,8 @@ public class WagonCoins : MonoBehaviour
             c.Launch(pose.position + Vector3.up * 0.01f, pose.rotation, v, Random.insideUnitSphere * 10f);
         }
         if (done > 0)
+            Sfx.Play("coin_spill", transform.position);
+        if (done > 0)
             Changed();
     }
 
@@ -241,6 +250,8 @@ public class WagonCoins : MonoBehaviour
             Vector3 v = (targets[done] - from) / t - 0.5f * t * Physics.gravity;
             c.Launch(from, pose.rotation, v, Random.insideUnitSphere * 12f);
         }
+        if (done > 0)
+            Sfx.Play("coin_spill", transform.position);
         if (done > 0)
             Changed();
         return done;

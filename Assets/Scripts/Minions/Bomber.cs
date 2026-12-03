@@ -133,6 +133,7 @@ public class Bomber : Minion
                 _uv = new Vector2(Random.Range(-0.5f, 0.5f), Random.Range(-0.6f, 0.6f));
                 if (Carried != null)
                     Carried.Light(lightTime + flightTime + wagonFuse);
+                Sfx.Play("bomb_warning", transform.position);
                 if (Face != null) Face.SetBase(MinionExpression.EvilGrin);
                 break;
             case State.Throw:
@@ -227,6 +228,7 @@ public class Bomber : Minion
                     if (Carried != null)
                     {
                         Carried.ThrowAtWagon(flightTime, flightApex, wagonFuse, _uv);
+                        Sfx.Play("bomb_throw", transform.position);
                         _last = Carried;
                         Carried = null;
                         _throws++;

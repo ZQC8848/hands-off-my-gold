@@ -98,6 +98,7 @@ public class RoomNotice
             DisarmQuit();
             Place(cam);
             Panel.Show();
+            Sfx.Play2D("ui_error");
         }
         if (_quitArmedAt >= 0f && Time.unscaledTime - _quitArmedAt > 3f)
             DisarmQuit();
@@ -134,6 +135,7 @@ public class RoomNotice
         if (!ok && Panel != null)
         {
             _rescan.label.text = "RESCAN ROOM";
+            Sfx.Play2D("ui_error");
             _awayFor = 3f;   // 从系统界面回来：下一帧重新摆到面前
         }
     }
@@ -146,6 +148,7 @@ public class RoomNotice
             _quit.label.text = "QUIT?";
             _quit.color = UiPanel.Danger;
             Panel.Repaint(_quit);
+            Sfx.Play2D("ui_confirm_arm");
             return;
         }
         GameUi.QuitGame();

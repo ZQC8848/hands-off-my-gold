@@ -233,6 +233,7 @@ public class Mage : Minion
     {
         Vector3 from = orb != null ? orb.transform.position : transform.position + Vector3.up * (1.6f * transform.localScale.y);
         Pop();
+        Sfx.Play("mage_cast", from);
         MageBolt.Fire(from, target, Material, boltSpeed, OnBoltHit);
     }
 
@@ -242,6 +243,8 @@ public class Mage : Minion
             return;
         Vector3 local = Director.Room.InverseTransformDirection(direction);
         Vector2 away = new Vector2(local.x, local.z);
+        Sfx.Play(element == MageElement.Fire ? "mage_hit_fire" : element == MageElement.Wind ? "mage_hit_wind"
+            : element == MageElement.Water ? "mage_hit_water" : "mage_hit_earth", target.BodyCenter);
         switch (element)
         {
             case MageElement.Wind:
