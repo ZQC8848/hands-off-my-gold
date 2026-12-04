@@ -11,9 +11,19 @@ using UnityEngine;
 static class PicoBuild
 {
     const string k_DevApk = "Builds/CallMeMerlin-pico-dev.apk";
+    const string k_ReleaseApk = "Builds/CallMeMerlin-pico-release.apk";
 
+    // Development build: Debug.isDebugBuild is true, so every shop item costs 1, levels are short
+    // and the debug diagnostics run.
     [MenuItem("Tools/PicoSwan/Build Dev APK")]
-    public static void BuildDev()
+    public static void BuildDev() => Build(k_DevApk, BuildOptions.Development, "dev");
+
+    // Release build: real prices, real level length, no debug diagnostics.
+    // Signed with the same machine-local keystore as the dev build, so it installs over it.
+    [MenuItem("Tools/PicoSwan/Build Release APK")]
+    public static void BuildRelease() => Build(k_ReleaseApk, BuildOptions.None, "release");
+
+    static void Build(string apk, BuildOptions buildOptions, string label)
     {
         DevKeystoreLoader.Apply();
 
@@ -36,13 +46,13 @@ static class PicoBuild
             var options = new BuildPlayerOptions
             {
                 scenes = scenes,
-                locationPathName = k_DevApk,
+                locationPathName = apk,
                 target = BuildTarget.Android,
-                options = BuildOptions.Development,
+                options = buildOptions,
             };
             var report = BuildPipeline.BuildPlayer(options);
             var summary = report.summary;
-            Debug.Log($"[PicoBuild] {summary.result} scenes={string.Join(",", scenes)} strict={strict} size={summary.totalSize} time={summary.totalTime} errors={summary.totalErrors}");
+            Debug.Log($"[PicoBuild] {label} {summary.result} scenes={string.Join(",", scenes)} strict={strict} size={summary.totalSize} time={summary.totalTime} errors={summary.totalErrors}");
             if (Application.isBatchMode && summary.result != BuildResult.Succeeded)
                 EditorApplication.Exit(1);
         }

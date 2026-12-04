@@ -41,6 +41,12 @@ public class TrackStations : MonoBehaviour
     [Header("行程")]
     [Tooltip("一局从发车到抵达终点的总时长（秒）。车速按轨道长度反算：轨道长就开得快，短就开得慢。0 表示不改车速。")]
     public float runDuration = 300f;   // 场景里暂时是 60（用户 2026-11-11：测试商店用），测完改回 300
+    [Tooltip("开发版（Development Build，编辑器里运行也算）里一关多长（秒），方便快速测流程（用户 2026-12-04：30 秒）。正式打包用上面的 runDuration。\n只是火车开得更快；敌人和撞墙的间隔不跟着缩，所以短关卡里出现的敌人和洞比正式的少。设成 0 或者关掉 devShortLevels 就和正式版一样。")]
+    public float devRunDuration = 30f;
+    public bool devShortLevels = true;
+
+    /// <summary>现在一关实际多长（秒）：开发版用 devRunDuration，正式版用 runDuration。</summary>
+    public float RunDuration => devShortLevels && devRunDuration > 0f && Debug.isDebugBuild ? devRunDuration : runDuration;
     [Tooltip("倒完金币后再多停几秒（设计文档里车站总共停约 25 秒，测试时短一点）。")]
     public float stationExtraDwell = 2.5f;
     public float finishHold = 5f;
@@ -198,10 +204,11 @@ public class TrackStations : MonoBehaviour
 
         log.Insert(0, $"轨道 {L:F1} m：发车时车头在 s={s0:F1}（没有起点门架），终点门架 s={sf:F1}，装金币站 [{string.Join(", ", _stations.ConvertAll(x => x.s.ToString("F1")))}]。");
 
-        if (runDuration > 0f)
+        float duration = RunDuration;
+        if (duration > 0f)
         {
-            float v = SpeedForDuration(_startLead, stops, runner.accel, runDuration);
-            log.Append($" 车速 {v * 100f:F1} cm/s（一局 {runDuration:F0} 秒）。");
+            float v = SpeedForDuration(_startLead, stops, runner.accel, duration);
+            log.Append($" 车速 {v * 100f:F1} cm/s（一关 {duration:F0} 秒{(duration != runDuration ? "，开发版的短关卡" : "")}）。");
             runner.speed = v;
         }
         Debug.Log("[TrackStations] " + log);

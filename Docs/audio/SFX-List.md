@@ -370,6 +370,12 @@ Kenney 的包，全部 CC0（https://kenney.nl）。用户 2026-11-24 从候选�
 | `coin_stolen.wav` | COIN-12 | Music Jingles / Pizzicato / `jingles_PIZZI05.ogg` |
 | `run_complete.wav` | UI-15 | 不是包：ElevenLabs 音乐接口生成（5 秒，拨弦、钟琴、小号） |
 
+**关卡背景音乐**（2026-12-03，用户选定；先试过 ElevenLabs 生成的 7 条，都没用）：
+
+| 工程里的文件 | 出处 |
+|---|---|
+| `Resources/Music/music_level.wav` | *Gone Fishin'*，Memoraphile @ You're Perfect Studio，https://opengameart.org/content/gone-fishin 。页面列的授权是 CC-BY 4.0 / OGA-BY 3.0 / CC0（任选其一），按 CC0 使用；原文件名 `gone_fishin_by_memoraphile_CC0_0.mp3`（107.7 秒，作者标了可循环）。处理：整体降 11.7 dB（-14.3 → -26 LUFS，和夜市音乐一样响），转成 48 kHz WAV，没有裁剪。原文件在 `~/Assets/CallMeMerlin/Audio/downloads/gone-fishin/`。播放见 `LevelMusic.cs`。 |
+
 ## 22. 实现情况（2026-11-24）
 
 - 播放器：`Assets/Scripts/Audio/Sfx.cs`（`Sfx.Play` / `Sfx.Play2D` / `Sfx.Loop` / `Sfx.Hold`），夜市环境 `NightAmbience.cs`，导入设置 `Assets/Editor/Audio/SfxImport.cs`。

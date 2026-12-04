@@ -32,7 +32,7 @@ public class ItemCard
         if (item.magnet != null)
             return ("COIN MAGNET", "Hold TRIGGER to pull in nearby coins. Let go to drop them.");
         if (item.visor != null)
-            return ("LASER VISOR", "Put it on. Look at a thief and hold A or X. It overheats.");
+            return ("LASER VISOR", "Put it on. Look at a thief and it fires. A or X fires anywhere.");
         if (item.bow != null)
             return ("THUNDER BOW", "GRIP the string, pull back, let go. Lightning chains between thieves.");
         if (item.hammer != null)

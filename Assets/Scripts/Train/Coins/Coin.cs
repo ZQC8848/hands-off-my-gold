@@ -34,6 +34,8 @@ public class Coin : MonoBehaviour
     public Rigidbody Body { get; private set; }
     /// <summary>被谁预约了（小人准备偷时先预约，别人就拿不到）。</summary>
     public object ReservedBy { get; internal set; }
+    /// <summary>拾荒者走到旁边却捡不到这一枚（卡在够不着的地方）：到这个时刻（Time.time）之前别的拾荒者不再选它，也不为它派新的拾荒者。</summary>
+    [System.NonSerialized] public float skipUntil;
     /// <summary>拿着它的是谁（Held 时有值）。</summary>
     public object Holder { get; private set; }
     /// <summary>扔出时故意瞄向车沿（统计用）。</summary>

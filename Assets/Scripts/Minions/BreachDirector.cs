@@ -3,7 +3,15 @@ using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
-/// 小人破墙进场的总管。每一关开始时在墙和天花板上预选一批洞位，再按时间表把它们撞开：
+/// 小人破墙进场的总管。
+/// 2026-12-03 起（用户定）：不再每关预选一批洞位、按固定时间表撞，改成一个一直在转的"压力"：
+///   - 每隔一阵撞开一个洞，间隔按难度定（<see cref="easyInterval"/> 等），再乘以墙的完整度系数 ——
+///     墙越完整撞得越勤（玩家一直修墙就会招来更多撞击），墙越破越慢；不设下限。
+///   - 洞位在要撞的那一刻现选：完好面积大的墙、离已有的洞远的地方优先；找不到隔得够远的位置时，
+///     挨着已有的洞撞（把洞扩大），实在没有位置才跳过这一次。
+///   - 火车进装金币站时额外同时撞几处（大波，数量按难度）。
+/// 下面是原来就有的说明（三击、入口等没变；"洞位每关重新选"那一条已经被上面取代）：
+/// 每个洞撞三下：
 /// 每个洞撞三下，前两下只裂、墙面上扩出冲击波，第三下才破。小人在墙外出现，跑到洞外面再跳进来；
 /// 逃跑时从最近的洞跳出去。只有鹅走天花板上的洞。
 ///
@@ -43,30 +51,16 @@ public class BreachDirector : MonoBehaviour
         public MinionNavGrid insideGrid;
     }
 
-    [System.Serializable]
-    public class Event
-    {
-        [Tooltip("true：火车停进第 station 个装金币站时触发；false：开局后 seconds 秒（或一局时长的 fraction）触发。")]
-        public bool atStation;
-        public int station;
-        public float seconds;
-        [Tooltip("大于 0 时用一局时长的这个比例代替 seconds。")]
-        public float fraction;
-        [Tooltip("同时撞开几个洞。")]
-        public int count = 1;
-        [Tooltip("其中一个是天花板。")]
-        public bool ceiling;
-        [System.NonSerialized] public bool fired;
-    }
-
     [Header("洞位")]
     [Tooltip("侧墙的洞：半径（米）、洞心离地板的高度范围（米）。")]
     public float sideRadius = 0.5f;
     public Vector2 sideHeight = new Vector2(0.9f, 1.3f);
+    [Tooltip("平时那一带（sideHeight）已经没有能撞的位置时，改在这个高度范围里撞（米）：把已有的洞往上扩大。")]
+    public Vector2 tallHeight = new Vector2(1.3f, 2.1f);
     [Tooltip("天花板的洞：半径（米）。")]
     public float ceilingRadius = 0.7f;
-    [Tooltip("洞和洞之间至少隔这么远（米）。")]
-    public float minSpacing = 1.5f;
+    [Tooltip("洞和洞之间尽量隔这么远（米）。找不到这么远的位置时不管它，挨着已有的洞撞。原来是 1.5。")]
+    public float minSpacing = 1.0f;
     [Tooltip("落脚点离墙多远（米）；洞外面的起跳点离墙多远（米）；小人在墙外从多远的地方跑过来（米）。")]
     public float landDistance = 0.45f, footDistance = 0.5f, runUp = 3f;
     [Tooltip("落脚点离贴地的铁轨至少这么远（米），免得落在车底下。")]
@@ -96,15 +90,24 @@ public class BreachDirector : MonoBehaviour
     [Tooltip("每次撞击崩出几块小碎屑。")]
     public int chipsPerHit = 5;
 
-    [Header("时间表（一关）")]
-    public List<Event> events = new()
-    {
-        new Event { seconds = 10f, count = 1 },
-        new Event { fraction = 0.23f, count = 1 },
-        new Event { atStation = true, station = 0, count = 2, ceiling = true },
-        new Event { fraction = 0.6f, count = 1 },
-        new Event { atStation = true, station = 1, count = 3 },
-    };
+    [Header("撞墙的压力（2026-12-03）")]
+    [Tooltip("墙基本完好时两次撞墙隔多久（秒），三档难度。原来的时间表一关计划 8 个洞（约 15 秒一个，实际常常只撞开两三个）；\n简单约 1.3 倍、普通约 2 倍、困难约 3.5 倍。")]
+    // 2026-12-03 编辑器里各跑一关实测：11 / — / 4.2 秒时简单 16 处、困难 42 处（含车站大波），比目标（约 10 / 16 / 28）多一半，
+    // 所以按比例放慢到下面的值。放慢后的数量是按比例算的，没有再实测。
+    public float easyInterval = 18f, normalInterval = 12f, hardInterval = 7.5f;
+    [Tooltip("墙的完整度（侧墙还在的面积占比）对间隔的倍数：横轴完整度，纵轴倍数。完整度 0.9 以上是 1，越破越慢。")]
+    public AnimationCurve integrityFactor = new AnimationCurve(
+        new Keyframe(0f, 4.7f), new Keyframe(0.3f, 4.7f), new Keyframe(0.5f, 2.7f), new Keyframe(0.7f, 1.6f), new Keyframe(0.9f, 1f), new Keyframe(1f, 1f));
+    [Tooltip("每关开始后过多久撞第一个（秒）。")]
+    public float firstDelay = 6f;
+    [Tooltip("火车进装金币站时额外同时撞几处，三档难度。")]
+    public int easySurge = 2, normalSurge = 3, hardSurge = 5;
+    [Tooltip("困难时一次撞两处的机会。")]
+    [Range(0f, 1f)] public float hardDoubleChance = 0.3f;
+    [Tooltip("同时最多有几处正在撞（三击还没打完的）。")]
+    public int maxPounding = 6;
+    [Tooltip("平时选洞位时轮到天花板的机会（这一关还没有天花板洞时，第二个洞一定是天花板）。")]
+    [Range(0f, 1f)] public float ceilingChance = 0.12f;
     [Tooltip("一个洞破开后，立刻从这个洞进来几个普通小偷（车上有金币时）。")]
     public int squadSize = 2;
 
@@ -114,9 +117,16 @@ public class BreachDirector : MonoBehaviour
     readonly List<Hole> _holes = new();       // 已经打开的（跨关保留）
     readonly List<Hole> _sideSites = new();   // 这一关还没用的洞位
     readonly List<Hole> _ceilingSites = new();
-    float _time;
-    int _stationsPoured, _openedThisLevel;
-    bool _ready, _ceilingOwed;
+    float _time, _nextIn, _integrity = 1f, _integrityWait;
+    int _openedThisLevel, _ceilingThisLevel, _skipped, _enlarged;
+    bool _ready;
+
+    /// <summary>侧墙现在的完整度（0–1）。</summary>
+    public float Integrity => _integrity;
+    /// <summary>这一关已经开始撞的洞数、其中挨着旧洞扩大的、因为没有位置跳过的（测试和日志用）。</summary>
+    public int OpenedThisLevel => _openedThisLevel;
+    public int EnlargedThisLevel => _enlarged;
+    public int SkippedThisLevel => _skipped;
     readonly Dictionary<BreakableWall, int> _scanned = new();
     float _scanWait;
     readonly List<Vector3> _tmpPath = new();
@@ -156,12 +166,10 @@ public class BreachDirector : MonoBehaviour
     {
         StopAllCoroutines();
         foreach (var h in _sideSites) h.pounding = false;
+        if (_time > 0f)
+            Debug.Log($"[BreachDirector] 上一关：撞了 {_openedThisLevel} 处（其中挨着旧洞的 {_enlarged} 处，天花板 {_ceilingThisLevel} 处），没有位置跳过 {_skipped} 次，结束时墙的完整度 {_integrity:P0}");
         _time = 0f;
-        _stationsPoured = 0;
-        _openedThisLevel = 0;
-        _ceilingOwed = false;
-        foreach (var e in events)
-            e.fired = false;
+        _openedThisLevel = _ceilingThisLevel = _skipped = _enlarged = 0;
         _ready = false;
         _sideSites.Clear();
         _ceilingSites.Clear();
@@ -171,12 +179,34 @@ public class BreachDirector : MonoBehaviour
             return;
         RefreshOpenHoles();
         ScanWalls(true);
-        PickSites();
-        _ready = _sideSites.Count > 0 || _holes.Count > 0;
-        int need = 0;
-        foreach (var e in events) need += e.count;
-        Debug.Log($"[BreachDirector] 洞位：侧墙 {_sideSites.Count} 个，天花板 {_ceilingSites.Count} 个（这一关要用 {need} 个），已有的洞 {_holes.Count} 个" +
-                  (_ready ? "" : "。没有能用的洞位，小人改从墙边进出"));
+        var side = new List<Hole>();
+        var ceil = new List<Hole>();
+        Candidates(side, ceil, true);
+        _ready = side.Count > 0 || _holes.Count > 0;
+        _integrity = MeasureIntegrity();
+        _nextIn = Mathf.Max(1f, firstDelay - (_director != null ? _director.TownLead : 0f));
+        Debug.Log($"[BreachDirector] 新的一关：能撞的位置侧墙 {side.Count} 个、天花板 {ceil.Count} 个，已有的入口 {_holes.Count} 个，墙的完整度 {_integrity:P0}，" +
+                  $"难度 {GameRun.Current}（完好时每 {BaseInterval:F1} 秒撞一处）" + (_ready ? "" : "。没有能用的洞位，小人改从墙边进出"));
+    }
+
+    float BaseInterval => GameRun.Current == GameRun.Difficulty.Easy ? easyInterval : GameRun.Current == GameRun.Difficulty.Hard ? hardInterval : normalInterval;
+    int Surge => GameRun.Current == GameRun.Difficulty.Easy ? easySurge : GameRun.Current == GameRun.Difficulty.Hard ? hardSurge : normalSurge;
+
+    /// <summary>侧墙还在的面积占比。天花板不算（它大，又只有鹅用）。</summary>
+    float MeasureIntegrity()
+    {
+        if (_walls == null || !_walls.IsReady || _walls.Info.Walls == null)
+            return 1f;
+        float total = 0f, missing = 0f;
+        foreach (var wall in _walls.Info.Walls)
+        {
+            if (wall == null || wall.Horizontal)
+                continue;
+            float t = wall.TotalArea;
+            total += t;
+            missing += wall.IsCollapsed ? t : wall.MissingArea;
+        }
+        return total > 0.01f ? Mathf.Clamp01(1f - missing / total) : 1f;
     }
 
     /// <summary>入口表的版本：侧墙的出入口有增减或者挪了位置就加一（逃跑的小人据此重新选出口）。</summary>
@@ -214,52 +244,70 @@ public class BreachDirector : MonoBehaviour
         if (!_ready)
             return;
         _time += Time.deltaTime;
-        float duration = _stations != null && _stations.runDuration > 0f ? _stations.runDuration : 300f;
-        foreach (var e in events)
+        _integrityWait -= Time.deltaTime;
+        if (_integrityWait <= 0f)
         {
-            if (e.fired)
-                continue;
-            // 按时间触发的：小队要先从镇上跑过来，提前这么多秒开始
-            float lead = _director != null ? _director.TownLead : 0f;
-            bool due = e.atStation ? _stationsPoured > e.station : _time >= Mathf.Max(1f, (e.fraction > 0f ? e.fraction * duration : e.seconds) - lead);
-            if (!due)
-                continue;
-            e.fired = true;
-            Fire(e);
+            _integrityWait = 0.5f;
+            _integrity = MeasureIntegrity();
         }
+        // 火车到终点之后不再撞新的洞（敌人也不再来了）
+        if (_director != null && _director.SpawnsStopped)
+            return;
+        _nextIn -= Time.deltaTime;
+        if (_nextIn > 0f)
+            return;
+        float factor = Mathf.Max(0.2f, integrityFactor.Evaluate(_integrity));
+        _nextIn = BaseInterval * factor * Random.Range(0.8f, 1.2f);
+        int count = GameRun.Current == GameRun.Difficulty.Hard && Random.value < hardDoubleChance ? 2 : 1;
+        StartBreaches(count, false);
     }
 
-    void OnStationPoured() => _stationsPoured++;
-
-    void Fire(Event e)
+    void OnStationPoured()
     {
-        int started = 0;
-        if (e.ceiling)
-            _ceilingOwed = true;
-        for (int i = 0; i < e.count; i++)
+        if (_ready && (_director == null || !_director.SpawnsStopped))
+            StartBreaches(Surge, true);
+    }
+
+
+    /// <summary>现在开始撞 count 处。洞位现选；正在撞的太多、或者一个位置都找不到时少撞或者不撞。</summary>
+    void StartBreaches(int count, bool surge)
+    {
+        int pounding = _sideSites.Count + _ceilingSites.Count, started = 0, enlarged = 0;
+        var side = new List<Hole>();
+        var ceil = new List<Hole>();
+        Candidates(side, ceil, false);
+        List<Hole> tall = null;
+        for (int i = 0; i < count && pounding + started < maxPounding; i++)
         {
-            // 天花板不能是这一关的第一个洞；这次没轮上就记着，下一次补
-            bool wantCeiling = _ceilingOwed && _ceilingSites.Count > 0 && _openedThisLevel + started > 0;
-            Hole site = Take(wantCeiling ? _ceilingSites : _sideSites);
-            if (site == null && !wantCeiling && _openedThisLevel + started > 0)
-                site = Take(_ceilingSites);
+            // 天花板不能是这一关的第一个洞；这一关还没有天花板洞（鹅要用）时第二个就撞天花板，之后偶尔轮到
+            bool wantCeiling = ceil.Count > 0 && _openedThisLevel > 0
+                && ((_ceilingThisLevel == 0 && !HasCeilingHole) || Random.value < ceilingChance);
+            Hole site = PickOne(wantCeiling ? ceil : side, out bool near);
+            if (site == null && wantCeiling)
+                site = PickOne(side, out near);
+            if (site == null)
+            {
+                // 平时那一带都撞开了：往高处找，把已有的洞往上扩
+                if (tall == null)
+                {
+                    tall = new List<Hole>();
+                    Candidates(tall, new List<Hole>(), false, tallHeight);
+                }
+                site = PickOne(tall, out near);
+                near = site != null;
+            }
             if (site == null)
                 break;
-            if (site.ceiling)
-                _ceilingOwed = false;
-            StartCoroutine(Pound(site, started * stagger, e.atStation || _director == null ? 0f : _director.TownLead));
+            if (near) { enlarged++; _enlarged++; }
+            if (site.ceiling) { _ceilingThisLevel++; _ceilingSites.Add(site); }
+            else _sideSites.Add(site);
+            StartCoroutine(Pound(site, started * stagger, surge || _director == null ? 0f : _director.TownLead));
             started++;
         }
-        Debug.Log($"[BreachDirector] {_time:F0} 秒：{(e.atStation ? $"车站 {e.station + 1} 的大波" : "零星")}，同时撞 {started} 处（计划 {e.count} 处）");
-    }
-
-    static Hole Take(List<Hole> list)
-    {
-        if (list.Count == 0)
-            return null;
-        var h = list[0];
-        list.RemoveAt(0);
-        return h;
+        if (started < count)
+            _skipped += count - started;
+        Debug.Log($"[BreachDirector] {_time:F0} 秒：{(surge ? "车站的大波" : "撞墙")}，开始撞 {started} 处（想撞 {count} 处" +
+                  (enlarged > 0 ? $"，其中 {enlarged} 处挨着旧洞" : "") + $"），墙的完整度 {_integrity:P0}，下一次 {_nextIn:F1} 秒后；这一关累计 {_openedThisLevel + started} 处");
     }
 
     /// <param name="lead">这次撞墙比计划提前了多少秒触发（给小队从镇上跑过来留的时间）。</param>
@@ -267,6 +315,17 @@ public class BreachDirector : MonoBehaviour
     {
         h.pounding = true;
         _openedThisLevel++;
+        try { yield return PoundBody(h, delay, lead); }
+        finally
+        {
+            // 撞完了（或者这一关结束被打断）：不再占"正在撞"的名额
+            _sideSites.Remove(h);
+            _ceilingSites.Remove(h);
+        }
+    }
+
+    IEnumerator PoundBody(Hole h, float delay, float lead)
+    {
         if (delay > 0f)
             yield return new WaitForSeconds(delay);
         // 有小镇时小队先从镇上出发，撞墙晚一点开始，让洞撞开的时候它们正好跑到洞外
@@ -740,11 +799,13 @@ public class BreachDirector : MonoBehaviour
         return true;
     }
 
-    void PickSites()
+    /// <summary>现在墙和天花板上所有能撞的位置（已经破了的、被挡住的、没有落脚点的都不算）。</summary>
+    void Candidates(List<Hole> side, List<Hole> ceil, bool log) => Candidates(side, ceil, log, sideHeight);
+
+    /// <param name="band">侧墙洞心离地的高度范围。平时是 sideHeight；那一带都撞开了之后用更高的 tallHeight，把已有的洞往上扩。</param>
+    void Candidates(List<Hole> side, List<Hole> ceil, bool log, Vector2 band)
     {
         var room = _director.track.Room;
-        var side = new List<Hole>();
-        var ceil = new List<Hole>();
         var rejects = new Dictionary<string, int>();
         void Reject(string why) { rejects.TryGetValue(why, out int n); rejects[why] = n + 1; }
 
@@ -790,10 +851,12 @@ public class BreachDirector : MonoBehaviour
                 float bottom = ToRoom3(wall.WorldPoint(Vector2.zero)).y;   // 墙底离地板多高
                 for (float x = r + 0.2f; x <= size.x - r - 0.2f; x += 0.25f)
                 {
-                    float height = Random.Range(sideHeight.x, sideHeight.y);
+                    float height = Random.Range(band.x, band.y);
                     var wp = new Vector2(x, height - bottom);
                     if (wp.y - r < 0.05f || wp.y + r > size.y - 0.15f) { Reject("墙不够高"); continue; }
                     if (wall.IsOpenAt(wp, r * 0.5f)) { Reject("已经破了"); continue; }
+                    // 往高处撞只用来把已有的洞往上扩：正下方平时那一带必须已经是通的（不在高处凭空开一个够不着的洞）
+                    if (band.x > sideHeight.x + 0.01f && !wall.IsOpenAt(new Vector2(x, (sideHeight.x + sideHeight.y) * 0.5f - bottom), r * 0.5f)) { Reject("下面没有洞"); continue; }
                     Vector3 via = ToRoom3(wall.WorldPoint(wp));
                     Vector2 c = new Vector2(via.x, via.z);
                     // 墙的另一边必须在房间外面（房间中间的隔断不算）
@@ -809,15 +872,7 @@ public class BreachDirector : MonoBehaviour
             }
         }
 
-        int needSide = 0, needCeil = 0;
-        foreach (var e in events)
-        {
-            needSide += e.ceiling ? e.count - 1 : e.count;
-            if (e.ceiling) needCeil++;
-        }
-        Spread(side, _sideSites, needSide + 1);
-        Spread(ceil, _ceilingSites, needCeil + 1);
-        if (rejects.Count > 0)
+        if (log && rejects.Count > 0)
         {
             var sb = new System.Text.StringBuilder();
             foreach (var kv in rejects)
@@ -827,35 +882,48 @@ public class BreachDirector : MonoBehaviour
     }
 
     /// <summary>
-    /// 从候选里挑 count 个，尽量散开：第一个随机，之后每次挑离已选的洞位和已有的洞最远的（带一点随机），
-    /// 不到 minSpacing 就不要了。结果按挑出的顺序排列，所以同一波里先后用到的洞位彼此离得远。
+    /// 从候选里挑一个并把它从候选里拿走：离已有的洞、正在撞的位置越远越好，所在的墙越完整越好（带一点随机）。
+    /// 没有隔得到 minSpacing 的位置时，挑一个挨着已有的洞的（near = true，撞开就是把那个洞扩大）；候选是空的返回 null。
     /// </summary>
-    void Spread(List<Hole> candidates, List<Hole> result, int count)
+    Hole PickOne(List<Hole> candidates, out bool near)
     {
+        near = false;
+        if (candidates.Count == 0)
+            return null;
         var taken = new List<Vector3>();
         foreach (var h in _holes) taken.Add(h.via);
         foreach (var h in _sideSites) taken.Add(h.via);
         foreach (var h in _ceilingSites) taken.Add(h.via);
-        while (result.Count < count && candidates.Count > 0)
+        var intact = new Dictionary<BreakableWall, float>();
+        int pick = -1, pickNear = -1;
+        float best = -1f, bestNear = -1f;
+        for (int i = 0; i < candidates.Count; i++)
         {
-            int pick = -1;
-            float best = -1f;
-            for (int i = 0; i < candidates.Count; i++)
+            var c = candidates[i];
+            float d = float.MaxValue;
+            foreach (var t in taken)
+                d = Mathf.Min(d, Vector3.Distance(t, c.via));
+            if (!intact.TryGetValue(c.wall, out float frac))
             {
-                float d = float.MaxValue;
-                foreach (var t in taken)
-                    d = Mathf.Min(d, Vector3.Distance(t, candidates[i].via));
-                if (d < minSpacing)
-                    continue;
-                d = Mathf.Min(d, 6f) * Random.Range(0.75f, 1f);
-                if (d > best) { best = d; pick = i; }
+                float total = c.wall.TotalArea;
+                intact[c.wall] = frac = total > 0.01f ? 1f - c.wall.MissingArea / total : 1f;
             }
-            if (pick < 0)
-                break;
-            result.Add(candidates[pick]);
-            taken.Add(candidates[pick].via);
-            candidates.RemoveAt(pick);
+            float score = Mathf.Min(d, 6f) * Random.Range(0.75f, 1f) * (0.6f + 0.4f * frac);
+            // 正在撞的位置旁边不再开一个（两个三击叠在一起）
+            bool onPounding = false;
+            foreach (var h in _sideSites) onPounding |= Vector3.Distance(h.via, c.via) < c.radius * 1.2f;
+            foreach (var h in _ceilingSites) onPounding |= Vector3.Distance(h.via, c.via) < c.radius * 1.2f;
+            if (onPounding)
+                continue;
+            if (d >= minSpacing) { if (score > best) { best = score; pick = i; } }
+            else if (score > bestNear) { bestNear = score; pickNear = i; }
         }
+        if (pick < 0) { pick = pickNear; near = pick >= 0; }
+        if (pick < 0)
+            return null;
+        var chosen = candidates[pick];
+        candidates.RemoveAt(pick);
+        return chosen;
     }
 
 #if UNITY_EDITOR

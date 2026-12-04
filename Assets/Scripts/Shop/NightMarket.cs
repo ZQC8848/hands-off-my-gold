@@ -96,6 +96,7 @@ public class NightMarket : MonoBehaviour
     {
         if (director == null || director.track == null || director.track.Room == null)
             return;
+        bool fresh = !_built;
         if (!_built)
             Build();
         if (arena != null)
@@ -103,6 +104,10 @@ public class NightMarket : MonoBehaviour
         CaptureDay();
         if (Current == View.Hidden)
         {
+            // 每次逛商店都重新搭一遍（用户 2026-12-03）：火车停的位置、传送门的位置每关都不一样，
+            // 商人和商品要按这一次的情况避开它们，不能沿用第一次摆的位置
+            if (!fresh)
+                Build();
             // 新的一次逛商店：价格按现在的算，上一次买走的重新上货
             if (Goods != null)
                 Goods.BeginVisit();
@@ -479,6 +484,8 @@ public class NightMarket : MonoBehaviour
 
     /// <summary>给货架用：在夜市里加一件东西（见 <see cref="NewPiece"/>）。</summary>
     public Transform AddPiece(string name, Vector3 center) => NewPiece(name, center);
+    /// <summary>夜市所有东西的根节点（商品的位置都相对它）。</summary>
+    public Transform Root => _root;
 
     /// <summary>新的一件东西：一个空物体，下面挂它的网格。center 是它在夜市里的位置（判断在门的哪一侧用）。</summary>
     Transform NewPiece(string name, Vector3 center)
@@ -517,7 +524,7 @@ public class NightMarket : MonoBehaviour
     }
 
     /// <summary>点到地板轮廓（墙）的最近距离。</summary>
-    static float WallDistance(RoomLayout room, Vector2 p)
+    internal static float WallDistance(RoomLayout room, Vector2 p)
     {
         float best = float.MaxValue;
         int n = room.floor.Count;

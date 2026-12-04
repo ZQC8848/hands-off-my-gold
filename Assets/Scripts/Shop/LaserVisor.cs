@@ -11,7 +11,11 @@ using UnityEngine;
 ///  - 整个画面蒙一层淡红（<see cref="filterMaterial"/>，和镜片同一种有色玻璃的混合）；
 ///  - 视线看到哪里，指示圈画在哪里（Swan 的眼动追踪，<see cref="EyeGaze"/>；拿不到视线时用头的朝向，圈变成虚线）；
 ///    指着小人时圈套在它身上；
-///  - 按住 A 或 X（哪只手都行；扳机和握键留给别的道具）从眼睛朝指示圈持续射出两道激光：打中的敌人持续掉血，雇佣兵不受影响；
+///  - 两种开火（用户 2026-12-03）：
+///      自动 —— 指示圈锁住一个敌人、连续看着它 <see cref="autoFireDelay"/> 秒后自己开火，不用按键；这段时间里圈从外往里收紧，收到头就开火；
+///              视线挪到另一个敌人身上要重新等。玩家关不掉自动。
+///      手动 —— 没锁住敌人时（打墙、打地面），按住 A 或 X（哪只手都行；扳机和握键留给别的道具）。
+///    开火时从眼睛朝指示圈持续射出两道激光：打中的敌人持续掉血，雇佣兵不受影响；
 ///  - 红色就是过热条：射得越久画面越红，圈里的弧也跟着涨；到头强制停下，要等凉到一定程度才能再射。
 /// 原来设想的"瞪大眼发射"做不了：Swan 的睁眼程度只有 0 和 1，正常睁眼就是 1（2026-11-24 用探针量的）。
 ///
@@ -57,7 +61,7 @@ public class LaserVisor : MonoBehaviour
 
     [Header("归属")]
     public bool owned;
-    public int price = 60;
+    public int price = 45;
 
     [Header("拿、戴、摘")]
     [Tooltip("镜框两头能抓的位置（墨镜自己的坐标）：x 为负的是戴的人的左边，左手抓这头。")]
@@ -79,6 +83,14 @@ public class LaserVisor : MonoBehaviour
     public float aimSmooth = 16f;
     [Tooltip("视线离小人的身体中心这么近（米）就算指着它，圈套在它身上。")]
     public float snapRadius = 0.22f;
+    [Tooltip("锁住一个敌人后连续看着它多久自动开火（秒）。")]
+    public float autoFireDelay = 0.25f;
+    /// <summary>自动开火的进度（0–1）：锁住了敌人、还在等的时候往上涨，到 1 开火。没锁住是 0。</summary>
+    public float LockProgress => _aimMinion != null && _aimMinion == _lockTimed ? Mathf.Clamp01(_lockTime / Mathf.Max(0.01f, autoFireDelay)) : 0f;
+    /// <summary>现在是不是自动开的火（测试用）。</summary>
+    public bool AutoFiring { get; private set; }
+    Minion _lockTimed;
+    float _lockTime;
 
     [Header("激光")]
     [Tooltip("每秒伤害；每隔 tick 秒结算一次。")]
@@ -93,11 +105,15 @@ public class LaserVisor : MonoBehaviour
     [Tooltip("发射键的提示牌在视野里的位置：头前方 0.85 米处，往右、往上各偏多少米（右上角；太靠边在头显里看不清）。")]
     public Vector2 hintOffset = new Vector2(0.34f, 0.22f);
     [Tooltip("连续射多少秒过热、从满到凉透多少秒、过热后凉到多少才能再射。")]
-    public float heatSeconds = 4f, coolSeconds = 3f, resumeAt = 0.35f;
+    public float heatSeconds = 2.5f, coolSeconds = 3f, resumeAt = 0.35f;   // heatSeconds 原来是 4，用户 2026-12-03 要更快到上限
 
     [Header("红色滤镜")]
-    [Tooltip("刚戴上的浓度、过热时的浓度（上限别超过 0.55：始终要看得见真实的房间）。")]
-    public float filterBase = 0.16f, filterHot = 0.5f;
+    [Tooltip("视野中间的红色浓度：没有热量时、热量到顶时。用户 2026-12-03：凉的时候中间不红，到顶时比原来的 0.5 更浓。上限别超过 0.75：始终要看得见真实的房间。")]
+    public float filterBase = 0f, filterHot = 0.68f;
+    [Tooltip("视野边缘的红色浓度：没有热量时（只有边缘一点点泛红）、热量到顶时。")]
+    public float filterEdge = 0.2f, filterEdgeHot = 0.75f;
+    [Tooltip("边缘从视线偏离正前方多少度开始泛红、到多少度最浓（度）。Swan 的视野半角大约 50°。")]
+    public float filterInnerDeg = 23f, filterOuterDeg = 46f;
     public float filterFade = 0.25f;
 
     public bool leftHand;
@@ -153,6 +169,8 @@ public class LaserVisor : MonoBehaviour
     readonly List<Minion> _tmp = new();
     static readonly Color Red = new Color(1f, 0.16f, 0.12f), Core = new Color(1f, 0.92f, 0.85f);
     static readonly int ColorId = Shader.PropertyToID("_Color"), AlphaId = Shader.PropertyToID("_Alpha");
+    static readonly int EdgeAlphaId = Shader.PropertyToID("_EdgeAlpha"), ScaleId = Shader.PropertyToID("_Scale"),
+        InnerId = Shader.PropertyToID("_Inner"), OuterId = Shader.PropertyToID("_Outer");
 
     void Awake()
     {
@@ -390,11 +408,25 @@ public class LaserVisor : MonoBehaviour
         _hasAim = true;
         Cast(head.position, _aimDir);
 
-        // 发射：按住 A 或 X
+        // 发射：锁住敌人看够 autoFireDelay 秒自动开火；没锁住时按住 A 或 X
         bool live = Time.timeScale > 0f;
         var a = ControllerHand.Get(true).Read();
         var b = ControllerHand.Get(false).Read();
-        bool press = live && (a.primaryButton || b.primaryButton);
+        if (_aimMinion == null)
+        {
+            _lockTimed = null;
+            _lockTime = 0f;
+        }
+        else if (_aimMinion != _lockTimed)
+        {
+            _lockTimed = _aimMinion;   // 换了一个目标：重新等
+            _lockTime = 0f;
+        }
+        else if (live)
+            _lockTime += dt;
+        bool auto = live && _aimMinion != null && _lockTime >= autoFireDelay;
+        AutoFiring = auto && !Overheated;
+        bool press = live && (a.primaryButton || b.primaryButton || auto);
         if (Overheated && Heat <= resumeAt)
         {
             Overheated = false;
@@ -408,8 +440,9 @@ public class LaserVisor : MonoBehaviour
             {
                 Overheated = true;
                 Firing = false;
-                if (a.primaryButton) ControllerHand.Get(true).Haptic(1f, 0.15f, 60);
-                if (b.primaryButton) ControllerHand.Get(false).Haptic(1f, 0.15f, 60);
+                // 自动开火时没有哪只手在按键：两只手都震
+                if (a.primaryButton || auto) ControllerHand.Get(true).Haptic(1f, 0.15f, 60);
+                if (b.primaryButton || auto) ControllerHand.Get(false).Haptic(1f, 0.15f, 60);
                 Sfx.Play2D("laser_overheat");
                 Debug.Log("[LaserVisor] 过热，停下");
             }
@@ -661,10 +694,10 @@ public class LaserVisor : MonoBehaviour
         if (_hint == null)
         {
             _hint = UiPanel.Create("VisorHint", 4034, GameUi.Instance.transform);
-            var size = new Vector2(0.23f, 0.05f);
+            var size = new Vector2(0.36f, 0.05f);
             _hint.AddPlate(size, 0.018f, 0.003f);
-            _hint.AddText($"Hold <color={UiPanel.GoldHex}>A</color> / <color={UiPanel.GoldHex}>X</color> to fire", Vector2.zero,
-                new Vector2(size.x - 0.02f, 0.03f), 0.0115f, UiPanel.TextWhite);
+            _hint.AddText($"Look at a thief to fire  ·  <color={UiPanel.GoldHex}>A</color> / <color={UiPanel.GoldHex}>X</color> anywhere", Vector2.zero,
+                new Vector2(size.x - 0.02f, 0.03f), 0.0100f, UiPanel.TextWhite);
         }
         if (!_hint.Shown) _hint.Show();
         Transform head = _cam.transform;
@@ -702,8 +735,13 @@ public class LaserVisor : MonoBehaviour
             Color c = lensMaterial != null ? lensMaterial.GetColor(ColorId) : Red;
             // 过热之后轻轻闪：还不能射
             float pulse = Overheated ? 0.05f * Mathf.Sin(Time.unscaledTime * 9f) : 0f;
-            c.a = Mathf.Clamp((Mathf.Lerp(filterBase, filterHot, Heat) + pulse) * _filterK, 0f, 0.55f);
+            c.a = Mathf.Clamp((Mathf.Lerp(filterBase, filterHot, Heat) + pulse * Heat) * _filterK, 0f, 0.75f);
             _filterInstance.SetColor(ColorId, c);
+            _filterInstance.SetFloat(EdgeAlphaId, Mathf.Clamp(Mathf.Lerp(filterEdge, filterEdgeHot, Heat) * _filterK, 0f, 0.8f));
+            // 面片在眼前 0.3 米、边长 3 米：uv 的 ±1 对应偏离 1.5 米，正切值 = 1.5 / 0.3
+            _filterInstance.SetFloat(ScaleId, 1.5f / 0.3f);
+            _filterInstance.SetFloat(InnerId, Mathf.Tan(filterInnerDeg * Mathf.Deg2Rad));
+            _filterInstance.SetFloat(OuterId, Mathf.Tan(filterOuterDeg * Mathf.Deg2Rad));
         }
         // 拿到脸前的时候镜片亮一点，提示可以松手
         if (_lensInstance != null)
@@ -779,6 +817,10 @@ public class LaserVisor : MonoBehaviour
             Vector3 normal = _aimMinion != null ? toEye : _aimNormal;
             Vector3 at = _aimMinion != null ? AimPoint : AimPoint + _aimNormal * 0.012f;
             float radius = _aimMinion != null ? Mathf.Max(size, 0.17f) : size;
+            // 锁住敌人、还没到自动开火：圈从 1.6 倍往里收，收到正常大小的那一刻开火
+            float lockK = LockProgress;
+            if (_aimMinion != null && !Firing && !Overheated && lockK < 1f)
+                radius *= Mathf.Lerp(1.6f, 1f, lockK * lockK * (3f - 2f * lockK));
             float width = radius * 0.16f;
             Color ring = Overheated ? new Color(0.6f, 0.6f, 0.6f) : Firing ? Core : Red;
             float alpha = Overheated ? 0.5f + 0.3f * Mathf.Sin(Time.unscaledTime * 9f) : 0.95f;

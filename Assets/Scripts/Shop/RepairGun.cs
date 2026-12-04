@@ -47,7 +47,7 @@ public class RepairGun : MonoBehaviour
     [Tooltip("是不是已经归玩家。没买的不出现；买下时 ShopGoods 调用 Grant。")]
     public bool owned;
     [Tooltip("商店里的价格（金币）。")]
-    public int price = 25;
+    public int price = 10;
 
     [Header("握持")]
     [Tooltip("握把的两头（枪自己的坐标）：手靠近这一段才握得住，握住时拳心在这一段的中点。")]

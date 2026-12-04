@@ -28,6 +28,7 @@ public class GameUi : MonoBehaviour
     public ResultPanel Result { get; private set; }
     public LevelBanner Banner { get; private set; }
     public RoomNotice Notice { get; private set; }
+    public MerchantBubble Bubble { get; private set; }
 
     public static GameUi Instance { get; private set; }
 
@@ -58,6 +59,7 @@ public class GameUi : MonoBehaviour
         Result = new ResultPanel(this);
         Banner = new LevelBanner(this);
         Notice = new RoomNotice(this);
+        Bubble = new MerchantBubble(this);
         BuildPointers();
     }
 
@@ -84,6 +86,7 @@ public class GameUi : MonoBehaviour
         Hints.Tick(cam);
         Banner.Tick(cam);
         Notice.Tick(cam);
+        Bubble.Tick(cam);
         // 有能点的面板开着（暂停菜单、结算）：扳机和握键归界面，游戏读到的停在打开那一刻
         ControllerHand.UiCapture = ActivePanel != null;
         TickPointers();

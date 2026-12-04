@@ -47,7 +47,7 @@ public class CoinMagnet : MonoBehaviour
 
     [Header("归属")]
     public bool owned;
-    public int price = 30;
+    public int price = 15;
 
     [Header("握持")]
     [Tooltip("模型的原点在 U 形弯的圆心，弯背的中线在它后面这么远（米）：模型往前挪这么多，手就握在弯背上。")]

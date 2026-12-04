@@ -58,7 +58,7 @@ public class ThunderBow : MonoBehaviour
 
     [Header("归属")]
     public bool owned;
-    public int price = 50;
+    public int price = 35;
 
     [Header("握持")]
     [Tooltip("弓把上能握的一段（弓自己的坐标）。握住时拳心在原点。")]

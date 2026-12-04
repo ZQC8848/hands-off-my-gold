@@ -233,6 +233,14 @@ public static class Sfx
     {
         Load();
         _ = Runner;
+        UnityEngine.SceneManagement.SceneManager.sceneLoaded -= OnSceneLoaded;
+        UnityEngine.SceneManagement.SceneManager.sceneLoaded += OnSceneLoaded;
+    }
+
+    static void OnSceneLoaded(UnityEngine.SceneManagement.Scene s, UnityEngine.SceneManagement.LoadSceneMode m)
+    {
+        if (s_Runner != null)
+            s_Runner.Silence();
     }
 
     static void Load()
@@ -260,11 +268,27 @@ public static class Sfx
     /// 连续 0.2 秒（游戏时间）没人调就自己停：拿着的道具脱手、物体被关掉、代码走了别的分支，都不会留下一个停不掉的声音。
     /// </summary>
     public static void Hold(ref SfxLoop loop, bool on, string name, Transform follow, float volume = 1f, float pitch = 1f)
+        => Hold(ref loop, on, name, follow, volume, pitch, false);
+
+    /// <summary>
+    /// 和 <see cref="Hold"/> 一样跟着条件开始和停，但声音只播一遍、不循环（一次蓄力的"越来越强"）：
+    /// 播完以后条件还成立也不再响，条件变假再变真才重新播。
+    /// </summary>
+    public static void HoldOnce(ref SfxLoop loop, bool on, string name, Transform follow, float volume = 1f, float pitch = 1f)
+        => Hold(ref loop, on, name, follow, volume, pitch, true);
+
+    static void Hold(ref SfxLoop loop, bool on, string name, Transform follow, float volume, float pitch, bool once)
     {
+        if (!on && loop != null)
+            loop.finished = false;
         if (on)
         {
+            if (loop != null && loop.finished)
+                return;
             if (loop == null || (!loop.Playing && !loop.missing))
-                loop = Loop(name, follow);
+            {
+                loop = Loop(name, follow, volume, pitch, once);
+            }
             loop.Volume = volume;
             loop.Pitch = pitch;
             loop.keepAlive = true;
@@ -327,11 +351,11 @@ public static class Sfx
     /// 开始一个循环声，跟着 follow 走（follow 为 null 时是 2D 的）。返回的句柄用来改音量、音高和停止；
     /// follow 被销毁或隐藏时自动停。没有文件时返回一个什么都不做的句柄，调用方不用判空。
     /// </summary>
-    public static SfxLoop Loop(string name, Transform follow, float volume = 1f, float pitch = 1f)
+    public static SfxLoop Loop(string name, Transform follow, float volume = 1f, float pitch = 1f, bool once = false)
     {
         var run = Runner;
         var clip = run != null ? Pick(name) : null;
-        var loop = new SfxLoop { Volume = volume, Pitch = pitch };
+        var loop = new SfxLoop { Volume = volume, Pitch = pitch, name = name, once = once };
         if (clip == null)
         {
             loop.missing = true;
@@ -354,7 +378,8 @@ public class SfxLoop
     internal float baseVolume, fade = 1f, fadeTime = 0.08f;
 
     public bool Playing => source != null && !stopping;
-    internal bool missing, keepAlive;
+    internal bool missing, keepAlive, once, finished;
+    internal string name;
     internal float lastKeep;
 
     /// <summary>淡出后停（秒）。停过的句柄可以放着不管，再要响就重新 Sfx.Loop。</summary>
@@ -462,7 +487,7 @@ public class SfxRunner : MonoBehaviour
         var s = _loopPool.Count > 0 ? _loopPool.Pop() : Make("loop", false);
         s.gameObject.SetActive(true);
         s.clip = clip;
-        s.loop = true;
+        s.loop = !loop.once;
         s.spatialBlend = follow != null ? 1f : 0f;
         s.minDistance = def.near;
         s.maxDistance = def.far;
@@ -471,7 +496,7 @@ public class SfxRunner : MonoBehaviour
         if (follow != null)
             s.transform.position = follow.position;
         // 随机起点：同一个循环声同时有两份（两只手各一根法杖）时不会叠成一个更响的
-        s.time = Random.value * Mathf.Max(0f, clip.length - 0.05f);
+        s.time = loop.once ? 0f : Random.value * Mathf.Max(0f, clip.length - 0.05f);
         s.Play();
         loop.source = s;
         loop.follow = follow;
@@ -488,6 +513,13 @@ public class SfxRunner : MonoBehaviour
         bool frozen = Time.timeScale == 0f;
         if (AudioListener.pause != frozen)
             AudioListener.pause = frozen;
+        if (frozen != _frozen)
+        {
+            // 2026-12-03 真机：调整房间和黑屏时一直有小人的声音在循环，全局暂停没挡住（原因没查到）。
+            // 这里不只靠全局暂停：停住的那一下把每个 3D 声源和循环声逐个暂停，并把当时在响的记到日志里。
+            _frozen = frozen;
+            SetFrozen(frozen);
+        }
 
         if (_listener == null && Time.unscaledTime >= _listenerCheck)
         {
@@ -502,6 +534,13 @@ public class SfxRunner : MonoBehaviour
         {
             var l = _loops[i];
             bool gone = l.hasFollow && (l.follow == null || !l.follow.gameObject.activeInHierarchy);
+            // 只播一遍的：播完了（不是被暂停）就收掉，并记下"这一次已经播完"
+            if (l.once && !l.stopping && !_frozen && l.fade >= 1f && !l.source.isPlaying)
+            {
+                l.finished = true;
+                l.stopping = true;
+                l.fade = 0f;
+            }
             if ((gone || (l.keepAlive && Time.time - l.lastKeep > 0.2f)) && !l.stopping)
                 l.Stop(0.05f);
             l.fade = Mathf.MoveTowards(l.fade, l.stopping ? 0f : 1f, dt / l.fadeTime);
@@ -519,6 +558,66 @@ public class SfxRunner : MonoBehaviour
             l.source.volume = Mathf.Clamp01(l.baseVolume * l.Volume * l.fade * Sfx.Master);
             l.source.pitch = Mathf.Clamp(l.Pitch, 0.1f, 3f);
         }
+    }
+
+    bool _frozen;
+
+    void SetFrozen(bool frozen)
+    {
+        var names = new System.Text.StringBuilder();
+        foreach (var v in _3d)
+        {
+            if (frozen && v.src.isPlaying)
+            {
+                names.Append(v.name).Append(' ');
+                v.src.Pause();
+            }
+            else if (!frozen)
+                v.src.UnPause();
+        }
+        foreach (var l in _loops)
+        {
+            if (l.source == null)
+                continue;
+            if (frozen)
+            {
+                names.Append(l.name).Append("(loop) ");
+                l.source.Pause();
+            }
+            else
+                l.source.UnPause();
+        }
+        if (frozen)
+            Debug.Log($"[Sfx] 游戏时间停住，暂停的声音：{(names.Length > 0 ? names.ToString() : "没有")}");
+    }
+
+    /// <summary>
+    /// 场景重新载入（重新扫描、调整房间后重建、再来一局）：上一个场景留下的 3D 声音和循环声全部掐掉，
+    /// 黑幕期间不该有任何游戏里的声音。界面声不动。
+    /// </summary>
+    internal void Silence()
+    {
+        var names = new System.Text.StringBuilder();
+        foreach (var v in _3d)
+            if (v.src.isPlaying)
+            {
+                names.Append(v.name).Append(' ');
+                v.src.Stop();
+            }
+        for (int i = _loops.Count - 1; i >= 0; i--)
+        {
+            var l = _loops[i];
+            names.Append(l.name).Append("(loop) ");
+            if (l.source != null)
+            {
+                l.source.Stop();
+                l.source.clip = null;
+                _loopPool.Push(l.source);
+                l.source = null;
+            }
+            _loops.RemoveAt(i);
+        }
+        Debug.Log($"[Sfx] 场景载入，掐掉的声音：{(names.Length > 0 ? names.ToString() : "没有")}");
     }
 
     /// <summary>正在响的循环声有几个（测试用）。</summary>

@@ -691,6 +691,17 @@ public class BreakableWall : MonoBehaviour, ISpellDamageable
         return n;
     }
 
+    /// <summary>整面墙多大（平方米，按碎块加起来）。</summary>
+    public float TotalArea
+    {
+        get
+        {
+            float a = 0f;
+            foreach (var piece in _pieces) a += piece.area;
+            return a;
+        }
+    }
+
     /// <summary>墙上现在掉了多少（平方米）。</summary>
     public float MissingArea
     {

@@ -27,12 +27,20 @@ public class Scavenger : Minion
     [Tooltip("下蹲动画里手碰到金币的时刻和动画总长（秒）。")]
     public float grabTime = 0.3f, pickUpLength = 0.62f;
     [Tooltip("地上没有金币时最多等多久（秒），之后空手离开。")]
-    public float patience = 6f;
+    public float patience = 4f;   // 原来 6；等的时候现在会往房间里溜达，不再贴着墙干站（2026-12-04）
+    [Tooltip("金币比自己高出这么多以内（米）也够得着：落在碎块、洞的下沿、矮东西边上的金币。")]
+    public float reachUp = 0.45f;
+    [Tooltip("走到金币旁边却一直捡不到，超过这么久（秒）就放弃这一枚，这么久之内（秒）不再选它。")]
+    public float giveUpAfter = 2f, avoidSeconds = 8f;
 
     public State Current { get; private set; }
     public int Carried { get; private set; }
 
-    Coin _target;
+    Coin _target, _avoid;
+    float _avoidUntil, _stuckFor;
+    // 诊断（开发版）：在同一个地方停了多久
+    Vector2 _lastPos;
+    float _stillFor, _stillLogged;
     Vector2 _exit;
     float _wanderPause;
     readonly System.Collections.Generic.List<GameObject> _sackCoins = new();
@@ -50,6 +58,9 @@ public class Scavenger : Minion
         base.Init(director, position, scale);
         Carried = 0;
         _target = null;
+        _avoid = null;
+        _stillFor = _stillLogged = 0f;
+        _lastPos = position;
         _approach = Approach[Random.Range(0, Approach.Length)];
         if (Anim != null && Anim.layerCount > 1)
             Anim.SetLayerWeight(1, 1f);   // 右手一直拽着麻袋
@@ -71,10 +82,13 @@ public class Scavenger : Minion
             case State.Seek:
                 Stop();
                 Play("Idle");
+                speed = wanderSpeed;
+                _wanderPause = 0.2f;
                 if (Face != null) Face.SetBase(Carried > 0 ? _gloat : _approach);
                 break;
             case State.GoToCoin:
                 speed = sneakSpeed;
+                _stuckFor = 0f;
                 if (Face != null) Face.SetBase(Carried > 0 ? _gloat : _approach);
                 break;
             case State.Wander:
@@ -103,6 +117,7 @@ public class Scavenger : Minion
     protected override void Tick(float dt)
     {
         _timer += dt;
+        Diagnose(dt);
         switch (Current)
         {
             case State.Seek:
@@ -110,6 +125,8 @@ public class Scavenger : Minion
                     Enter(State.GoToCoin);
                 else if (_timer > patience)
                     Enter(Carried > 0 ? State.Flee : State.Leave);
+                else
+                    Stroll(dt);   // 等金币的时候往房间里溜达，不贴着墙干站
                 break;
 
             case State.GoToCoin:
@@ -134,14 +151,32 @@ public class Scavenger : Minion
                         break;
                     }
                 }
-                Play("Run", 0.1f, runAnimSpeed * speed / fleeSpeed);
                 bool arrived = Advance(dt);
+                // 真的在走才播跑步；到了头、被挡住的时候站着（以前原地也播跑步，看上去像卡住了脚）
+                if (!arrived && !Blocked) Play("Run", 0.1f, runAnimSpeed * speed / fleeSpeed);
+                else if (!Hopping) Play("Idle", 0.15f);
                 // 走到了；或者金币在走不进去的地方（立柱脚下、家具边上），走到最近处伸手够
                 float dist = Vector2.Distance(Pos, coinPos);
-                // 要在同一个高度上才够得着（金币在桌上、自己还在桌子底下不算）
-                bool sameLevel = !Hopping && Mathf.Abs(Height - coinHeight) < 0.2f;
+                // 高度要够得着：金币在桌上、自己还在桌子底下不算；但比自己高出 reachUp 以内的（落在碎块、洞的下沿上的）伸手就能拿
+                float up = coinHeight - Height;
+                bool sameLevel = !Hopping && up > -0.2f && up < reachUp;
                 if (sameLevel && (dist <= reach + 0.05f || (arrived && dist <= MinionDirector.CoinReach + 0.1f)))
+                {
                     Enter(State.PickUp);
+                    break;
+                }
+                // 到了旁边却一直捡不到（太高、太远）：过一会儿放弃这一枚，一段时间内不再选它，免得一直占着
+                _stuckFor = arrived || Blocked ? _stuckFor + dt : 0f;
+                if (_stuckFor > giveUpAfter)
+                {
+                    if (Debug.isDebugBuild)
+                        Debug.Log($"[Scavenger] 走到金币旁边捡不到，放弃：离金币 {dist:F2} m，金币高 {coinHeight:F2}，自己高 {Height:F2}，被挡 {Blocked}");
+                    _avoid = _target;
+                    _avoidUntil = Time.time + avoidSeconds;
+                    _target.skipUntil = _avoidUntil;   // 别的拾荒者也先别来，也不为它派新的
+                    ReleaseTarget();
+                    Enter(Carried > 0 ? State.Wander : State.Seek);
+                }
                 break;
 
             case State.PickUp:
@@ -188,27 +223,7 @@ public class Scavenger : Minion
                     Enter(State.Flee);
                     break;
                 }
-                if (HasPath)
-                {
-                    Play("Run", 0.15f, runAnimSpeed * speed / fleeSpeed);
-                    if (Advance(dt) || Blocked)
-                    {
-                        Stop();
-                        _wanderPause = Random.Range(0.6f, 1.6f);
-                    }
-                }
-                else
-                {
-                    Play("Idle", 0.15f);
-                    _wanderPause -= dt;
-                    if (_wanderPause <= 0f)
-                    {
-                        // 在附近随机挑一个能走到的地方溜达过去
-                        Vector2 to = Pos + Random.insideUnitCircle.normalized * Random.Range(0.4f, wanderRadius);
-                        if (!Director.Grid.Walkable(to) || !MoveTo(to))
-                            _wanderPause = 0.3f;
-                    }
-                }
+                Stroll(dt);
                 break;
 
             case State.Flee:
@@ -245,6 +260,68 @@ public class Scavenger : Minion
         }
     }
 
+    /// <summary>
+    /// 溜达一步：走一小段、停一下、再挑下一个地方。挑的时候试几个随机的点，取离墙最远的那个能走到的
+    /// （以前只试一个，落在墙外就原地等，在墙边会站一下挪一下地抖）。
+    /// </summary>
+    void Stroll(float dt)
+    {
+        if (HasPath)
+        {
+            Play("Run", 0.15f, runAnimSpeed * speed / fleeSpeed);
+            if (Advance(dt) || Blocked)
+            {
+                Stop();
+                _wanderPause = Random.Range(0.6f, 1.6f);
+            }
+            return;
+        }
+        Play("Idle", 0.15f);
+        _wanderPause -= dt;
+        if (_wanderPause > 0f)
+            return;
+        var room = Director.track != null ? Director.track.Room : null;
+        Vector2 best = default;
+        float bestWall = -1f;
+        for (int i = 0; i < 6; i++)
+        {
+            Vector2 to = Pos + Random.insideUnitCircle.normalized * Random.Range(0.4f, wanderRadius);
+            if (!Director.Grid.Walkable(to))
+                continue;
+            float wall = room != null ? NightMarket.WallDistance(room, to) : 1f;
+            if (wall > bestWall) { bestWall = wall; best = to; }
+        }
+        if (bestWall < 0f || !MoveTo(best))
+            _wanderPause = 0.3f;
+    }
+
+    /// <summary>诊断（只在开发版）：在同一个地方停了 3 秒以上就记一行，之后每 3 秒再记一次。</summary>
+    void Diagnose(float dt)
+    {
+        if (!Debug.isDebugBuild)
+            return;
+        if ((Pos - _lastPos).sqrMagnitude > 0.05f * 0.05f || Current == State.PickUp)
+        {
+            _lastPos = Pos;
+            _stillFor = 0f;
+            _stillLogged = 0f;
+            return;
+        }
+        _stillFor += dt;
+        if (_stillFor - _stillLogged < 3f)
+            return;
+        _stillLogged = _stillFor;
+        string coin = "没有目标";
+        if (_target != null)
+        {
+            Vector2 cp = Director.ToRoom(_target.transform.position);
+            coin = $"目标金币离 {Vector2.Distance(Pos, cp):F2} m、高 {Director.HeightOf(_target.transform.position):F2}";
+        }
+        var room = Director.track != null ? Director.track.Room : null;
+        Debug.Log($"[Scavenger] 停了 {_stillFor:F0} 秒：状态 {Current}（进这个状态 {_timer:F1} 秒），位置 ({Pos.x:F2}, {Pos.y:F2}) 高 {Height:F2}，" +
+                  $"离墙 {(room != null ? NightMarket.WallDistance(room, Pos) : -1f):F2} m，有路 {HasPath}，被挡 {Blocked}，被困 {Trapped}，带着 {Carried} 枚，{coin}");
+    }
+
     bool TargetValid() => _target != null && _target.State == CoinState.Loose && ReferenceEquals(_target.ReservedBy, this);
 
     void ReleaseTarget()
@@ -265,7 +342,7 @@ public class Scavenger : Minion
             return false;
         foreach (var c in Coin.LooseCoins)
         {
-            if (c.ReservedBy != null)
+            if (c.ReservedBy != null || (c == _avoid && Time.time < _avoidUntil) || Time.time < c.skipUntil)
                 continue;
             Vector2 p = Director.ToRoom(c.transform.position);
             int cell = Director.NodeOf(c);

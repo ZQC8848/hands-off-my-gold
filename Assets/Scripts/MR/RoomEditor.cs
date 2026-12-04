@@ -55,16 +55,18 @@ public class RoomEditor : MonoBehaviour
 
     // ---------------------------------------------------------------- 开场流程
 
-    enum Mode { Review, Edit, Tip }
+    enum Mode { Review, Edit, Tip, Difficulty }
+    /// <summary>开场流程里不带线框的两步（选难度、菜单键提示）：游戏里的东西照常显示。</summary>
+    static bool Overlay(Mode m) => m == Mode.Tip || m == Mode.Difficulty;
 
     /// <summary>开场的核对房间、菜单键提示还没走完：游戏先不开始。</summary>
     public static bool Blocking { get; private set; }
-    static bool s_Confirmed, s_TipShown;   // 这一次启动里：房间确认过了、菜单键提示看过了
+    static bool s_Confirmed, s_TipShown, s_DifficultyChosen;   // 这一次启动里：房间确认过了、菜单键提示看过了、难度选过了
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     static void ResetStatics()
     {
-        Blocking = s_Confirmed = s_TipShown = false;
+        Blocking = s_Confirmed = s_TipShown = s_DifficultyChosen = false;
         RoomTrackSpawner.RoomChecked -= OnRoomChecked;
         RoomTrackSpawner.RoomChecked += OnRoomChecked;
     }
@@ -74,7 +76,7 @@ public class RoomEditor : MonoBehaviour
         // 房间不合适：RoomNotice 出面（上面也有调整和重新扫描）。界面没准备好：不拦着游戏
         if ((fit != null && fit.tier == RoomFit.Tier.Rejected) || !UiPanel.Ready || GameUi.Instance == null)
             return;
-        if (s_Confirmed && s_TipShown)
+        if (s_Confirmed && s_TipShown && s_DifficultyChosen)
             return;
         Blocking = true;
         if (Instance == null)
@@ -85,7 +87,7 @@ public class RoomEditor : MonoBehaviour
     /// <summary>跳过开场流程，直接开始游戏（测试脚本用）。</summary>
     public static void SkipStartFlow()
     {
-        s_Confirmed = s_TipShown = true;
+        s_Confirmed = s_TipShown = s_DifficultyChosen = true;
         if (Instance != null)
         {
             Instance._pending = false;
@@ -100,9 +102,9 @@ public class RoomEditor : MonoBehaviour
 
     Mode _mode = Mode.Edit;
     bool _fromReview, _pending, _hiddenForPause, _scanning;
-    UiPanel _reviewPanel, _tipPanel;
+    UiPanel _reviewPanel, _tipPanel, _difficultyPanel;
     UiPanel.Button _rescanBtn;
-    UiPanel Active => _mode == Mode.Edit ? _panel : _mode == Mode.Review ? _reviewPanel : _tipPanel;
+    UiPanel Active => _mode == Mode.Edit ? _panel : _mode == Mode.Review ? _reviewPanel : _mode == Mode.Difficulty ? _difficultyPanel : _tipPanel;
 
     void SetMode(Mode mode)
     {
@@ -110,14 +112,14 @@ public class RoomEditor : MonoBehaviour
         _mode = mode;
         if (_panel == null) BuildPanel();
         if (_reviewPanel == null) BuildFlowPanels();
-        foreach (var p in new[] { _panel, _reviewPanel, _tipPanel })
+        foreach (var p in new[] { _panel, _reviewPanel, _tipPanel, _difficultyPanel })
             if (p != Active && p.Shown) p.Hide(true);
         _selBox = _selWall = -1;
         _placing = false;
         _dragKind = -1;
         _triggerWas[0] = _triggerWas[1] = true;
         // 核对、调整时游戏里的东西都藏起来（相机只画界面那一层）；菜单键提示时游戏已经"开始"了，照常显示
-        bool hideWorld = mode != Mode.Tip;
+        bool hideWorld = !Overlay(mode);
         if (_cam != null && UiPanel.Layer != 0)
         {
             if (hideWorld && !_maskChanged)
@@ -156,6 +158,26 @@ public class RoomEditor : MonoBehaviour
         _tipPanel.AddText($"Press <color={gold}>MENU</color> on the <color={gold}>left controller</color> any time to pause, rescan or adjust the room.",
             new Vector2(0f, 0.028f), new Vector2(0.5f, 0.05f), 0.0115f, UiPanel.TextDim, false);
         _tipPanel.AddButton("GOT IT", new Vector2(0f, -0.058f), new Vector2(0.24f, 0.058f), true, GotIt);
+
+        // 选难度（用户 2026-12-03）：房间确认之后、菜单键提示之前。上次选的那一档是金色的
+        _difficultyPanel = UiPanel.Create("DifficultyPanel", Queue + 10, parent);
+        _difficultyPanel.AddPlate(new Vector2(0.62f, 0.25f), 0.03f);
+        _difficultyPanel.AddText("CHOOSE DIFFICULTY", new Vector2(0f, 0.088f), new Vector2(0.56f, 0.034f), 0.019f, UiPanel.TextWhite);
+        _difficultyPanel.AddText($"Harder means <color={gold}>more thieves</color> at once. The setting stays for the whole run.",
+            new Vector2(0f, 0.038f), new Vector2(0.57f, 0.04f), 0.0115f, UiPanel.TextDim, false);
+        var db = new Vector2(0.17f, 0.058f);
+        var last = GameRun.Current;
+        _difficultyPanel.AddButton("EASY", new Vector2(-0.19f, -0.05f), db, last == GameRun.Difficulty.Easy, () => Choose(GameRun.Difficulty.Easy));
+        _difficultyPanel.AddButton("NORMAL", new Vector2(0f, -0.05f), db, last == GameRun.Difficulty.Normal, () => Choose(GameRun.Difficulty.Normal));
+        _difficultyPanel.AddButton("HARD", new Vector2(0.19f, -0.05f), db, last == GameRun.Difficulty.Hard, () => Choose(GameRun.Difficulty.Hard));
+    }
+
+    void Choose(GameRun.Difficulty d)
+    {
+        s_DifficultyChosen = true;
+        GameRun.SetDifficulty(d);
+        Debug.Log($"[RoomEditor] 开场：难度选了 {d}");
+        NextAfterConfirm();
     }
 
     void LooksGood()
@@ -167,7 +189,9 @@ public class RoomEditor : MonoBehaviour
 
     void NextAfterConfirm()
     {
-        if (!s_TipShown)
+        if (!s_DifficultyChosen)
+            SetMode(Mode.Difficulty);
+        else if (!s_TipShown)
             SetMode(Mode.Tip);
         else
             FinishFlow();
@@ -264,6 +288,7 @@ public class RoomEditor : MonoBehaviour
         }
         if (_reviewPanel != null) Destroy(_reviewPanel.gameObject);
         if (_tipPanel != null) Destroy(_tipPanel.gameObject);
+        if (_difficultyPanel != null) Destroy(_difficultyPanel.gameObject);
         if (_mesh != null) Destroy(_mesh);
         if (_mat != null) Destroy(_mat);
         if (_go != null) Destroy(_go);
@@ -312,7 +337,7 @@ public class RoomEditor : MonoBehaviour
         Time.timeScale = _savedScale;
         ControllerHand.UiCapture = false;
         if (_go != null) _go.SetActive(false);
-        foreach (var p in new[] { _panel, _reviewPanel, _tipPanel })
+        foreach (var p in new[] { _panel, _reviewPanel, _tipPanel, _difficultyPanel })
             if (p != null) p.Hide(true);
     }
 
@@ -637,6 +662,8 @@ public class RoomEditor : MonoBehaviour
                 _pending = false;
                 if (!s_Confirmed && RoomEdits.HasRoom)
                     Begin(Mode.Review);
+                else if (!s_DifficultyChosen)
+                    Begin(Mode.Difficulty);
                 else if (!s_TipShown)
                     Begin(Mode.Tip);
                 else
@@ -770,8 +797,10 @@ public class RoomEditor : MonoBehaviour
 
         // 碰一下对齐：离手柄最近的那个面移到手柄的位置
         if (_mode == Mode.Edit && aPressed && TouchSnap(s.position + s.rotation * new Vector3(0f, 0f, 0.04f)))
+        {
             hand.Haptic(0.6f, 0.05f);
-            Sfx.Play2D("edit_touch_snap");
+            Sfx.Play2D("edit_touch_snap");   // 2026-12-03：之前漏了大括号，这一声每帧每只手都在播（真机上听起来像一直有噪音）
+        }
 
         // 面板
         if (Active.Raycast(ray, out float pd, out var button))
@@ -1188,7 +1217,7 @@ public class RoomEditor : MonoBehaviour
     void Draw()
     {
         var o = _room.outline;
-        int n = _mode == Mode.Tip ? 0 : o.Count;
+        int n = Overlay(_mode) ? 0 : o.Count;
         for (int i = 0; i < n; i++)
         {
             Vector2 p = o[i], q = o[(i + 1) % n];
@@ -1201,7 +1230,7 @@ public class RoomEditor : MonoBehaviour
             if (sel)
                 Quad(W(p, 0f), W(q, 0f), W(q, _room.height), W(p, _room.height), new Color(Gold.r, Gold.g, Gold.b, 0.10f));
         }
-        for (int i = 0; i < _room.boxes.Count && _mode != Mode.Tip; i++)
+        for (int i = 0; i < _room.boxes.Count && !Overlay(_mode); i++)
         {
             var b = _room.boxes[i];
             if (b.deleted)

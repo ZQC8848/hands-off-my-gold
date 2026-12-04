@@ -1,7 +1,7 @@
 using UnityEngine;
 
 /// <summary>
-/// 一局五关的总管（设计文档 §12.1，2026-11-23 做）。
+/// 一局的总管（设计文档 §12.1，2026-11-23 做；2026-12-03 用户把一局从 5 关加到 8 关，下面注释里的"第 5 关"指最后一关）。
 ///   第 1–4 关结束 → 传送门、夜市 → 出来后下一关（新铁轨，车上带着剩下的金币）
 ///   第 5 关结束 → 没有商店，这一局结束，显示结算（<see cref="ResultPanel"/>）：车上剩下的金币就是得分
 ///   结算画面上点"再来一局" → 从第 1 关重新开始，金币回到开局的数目；买过的雇佣兵和法杖留着
@@ -20,9 +20,51 @@ public class GameRun : MonoBehaviour
     public TrackRebuilder rebuilder;
     public MinionDirector director;
     [Tooltip("一局几关。")]
-    public int totalLevels = 5;
+    public int totalLevels = 8;
+    [Tooltip("三档难度下每关放进来的敌人数量的倍数（用户 2026-12-03：翻倍之后的是困难，翻倍之前的是简单，普通取中间）。小偷、飞毛腿、大块头、炸药手、鹅、拾荒者都按它算：间隔除以它，上限和每群的个数乘以它。")]
+    public float easyScale = 1f, normalScale = 1.5f, hardScale = 2f;
+    [Tooltip("困难时场上敌人总数的上限（简单是 MinionDirector.maxActive 原来的值，普通在两者中间）。")]
+    public int maxActiveCap = 40;
+
+    public enum Difficulty { Easy, Normal, Hard }
+    const string DifficultyKey = "run.difficulty";
+    static bool s_DifficultyRead;
+    static Difficulty s_Difficulty = Difficulty.Normal;
+
+    /// <summary>现在的难度。开场在选择面板上选（RoomEditor），记在本机，下次启动默认是上次选的。</summary>
+    public static Difficulty Current
+    {
+        get
+        {
+            if (!s_DifficultyRead)
+            {
+                s_DifficultyRead = true;
+                s_Difficulty = (Difficulty)Mathf.Clamp(PlayerPrefs.GetInt(DifficultyKey, (int)Difficulty.Normal), 0, 2);
+            }
+            return s_Difficulty;
+        }
+    }
+
+    public static void SetDifficulty(Difficulty d)
+    {
+        s_DifficultyRead = true;
+        s_Difficulty = d;
+        PlayerPrefs.SetInt(DifficultyKey, (int)d);
+        PlayerPrefs.Save();
+        Debug.Log($"[GameRun] 难度：{d}");
+        if (Instance != null)
+        {
+            Instance._appliedLevel = -1;   // 下一帧按新的难度重新设这一关
+            Instance.Best = PlayerPrefs.GetInt(BestKey, 0);
+        }
+    }
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void ResetStatics() => s_DifficultyRead = false;
+
+    public float SpawnScale => Current == Difficulty.Easy ? easyScale : Current == Difficulty.Hard ? hardScale : normalScale;
     [Tooltip("测试用：列车行驶快进的倍数（用户 2026-11-23 要 10 倍，方便测五关流程）。提交前改回 1。停站倒金币的时间不变。")]
-    public float testSpeed = 10f;
+    public float testSpeed = 1f;
 
     [System.Serializable]
     public struct LevelPlan
@@ -38,10 +80,13 @@ public class GameRun : MonoBehaviour
     public LevelPlan[] plans =
     {
         new LevelPlan { thiefIntervalScale = 1f },
-        new LevelPlan { sprinters = true, thiefIntervalScale = 0.9f },
-        new LevelPlan { sprinters = true, brutes = true, thiefIntervalScale = 0.8f, extraThieves = 1 },
-        new LevelPlan { sprinters = true, brutes = true, bombers = true, thiefIntervalScale = 0.7f, extraThieves = 1 },
+        new LevelPlan { sprinters = true, geese = true, thiefIntervalScale = 0.9f },   // 笨鹅从第 2 关起（用户 2026-12-03；原来第 5 关）
+        new LevelPlan { sprinters = true, brutes = true, geese = true, thiefIntervalScale = 0.8f, extraThieves = 1 },
+        new LevelPlan { sprinters = true, brutes = true, bombers = true, geese = true, thiefIntervalScale = 0.7f, extraThieves = 1 },
         new LevelPlan { sprinters = true, brutes = true, bombers = true, geese = true, thiefIntervalScale = 0.6f, extraThieves = 2 },
+        new LevelPlan { sprinters = true, brutes = true, bombers = true, geese = true, thiefIntervalScale = 0.55f, extraThieves = 2 },
+        new LevelPlan { sprinters = true, brutes = true, bombers = true, geese = true, thiefIntervalScale = 0.5f, extraThieves = 3 },
+        new LevelPlan { sprinters = true, brutes = true, bombers = true, geese = true, thiefIntervalScale = 0.45f, extraThieves = 3 },
     };
 
     public static GameRun Instance { get; private set; }
@@ -70,10 +115,11 @@ public class GameRun : MonoBehaviour
     /// <summary>新的一局开始时。</summary>
     public event System.Action Started;
 
-    const string BestKey = "run.best";
+    // 最高分按难度分开记；简单沿用原来的键（以前的记录都是在翻倍之前打的）
+    static string BestKey => Current == Difficulty.Easy ? "run.best" : "run.best." + Current.ToString().ToLowerInvariant();
     int _stolen, _beaten, _lastStolen, _lastBeaten, _appliedLevel = -1, _appliedVersion = -1;
-    float _baseThiefInterval;
-    int _baseMaxThieves;
+    float _baseThiefInterval, _baseBomberDelay, _baseBomberInterval, _baseGooseInterval;
+    int _baseMaxThieves, _basePack, _baseGeese, _baseScavengers, _baseActive;
     bool _baseRead;
 
     void Awake()
@@ -127,16 +173,33 @@ public class GameRun : MonoBehaviour
             _baseRead = true;
             _baseThiefInterval = director.thiefInterval;
             _baseMaxThieves = director.maxThieves;
+            _basePack = director.sprinterPackSize;
+            _baseBomberDelay = director.bomberDelay;
+            _baseBomberInterval = director.bomberInterval;
+            _baseGooseInterval = director.gooseInterval;
+            _baseGeese = director.maxGeese;
+            _baseScavengers = director.maxScavengers;
+            _baseActive = director.maxActive;
         }
+        float k = Mathf.Max(0.1f, SpawnScale);
         var p = PlanFor(level);
         director.allowSprinter = p.sprinters;
         director.allowBrute = p.brutes;
         director.allowBomber = p.bombers;
         director.allowGoose = p.geese;
-        director.thiefInterval = _baseThiefInterval * (p.thiefIntervalScale > 0f ? p.thiefIntervalScale : 1f);
-        director.maxThieves = _baseMaxThieves + Mathf.Max(0, p.extraThieves);
+        director.thiefInterval = _baseThiefInterval * (p.thiefIntervalScale > 0f ? p.thiefIntervalScale : 1f) / k;
+        director.maxThieves = Mathf.RoundToInt((_baseMaxThieves + Mathf.Max(0, p.extraThieves)) * k);
+        director.sprinterPackSize = Mathf.Max(1, Mathf.RoundToInt(_basePack * k));
+        director.brutesPerStation = Mathf.Max(1, Mathf.RoundToInt(k));
+        director.bomberDelay = _baseBomberDelay / k;
+        director.bomberInterval = _baseBomberInterval / k;
+        director.gooseInterval = _baseGooseInterval / k;
+        director.maxGeese = Mathf.Max(1, Mathf.RoundToInt(_baseGeese * k));
+        director.maxScavengers = Mathf.Max(1, Mathf.RoundToInt(_baseScavengers * k));
+        director.maxActive = Mathf.RoundToInt(Mathf.Lerp(_baseActive, Mathf.Max(_baseActive, maxActiveCap),
+            Mathf.InverseLerp(easyScale, Mathf.Max(easyScale + 0.01f, hardScale), k)));
         Debug.Log($"[GameRun] 第 {level}/{totalLevels} 关：飞毛腿 {p.sprinters}，大块头 {p.brutes}，炸药手 {p.bombers}，笨鹅 {p.geese}，" +
-                  $"小偷每 {director.thiefInterval:F1} 秒一个、最多 {director.maxThieves} 个；车上 {stations.Loaded} 枚金币");
+                  $"小偷每 {director.thiefInterval:F1} 秒一个、最多 {director.maxThieves} 个，飞毛腿一群 {director.sprinterPackSize} 个，大块头每站 {director.brutesPerStation} 个，鹅最多 {director.maxGeese} 只，场上总数上限 {director.maxActive}（难度 {Current}，数量倍数 {k:F1}）；车上 {stations.Loaded} 枚金币");
     }
 
     /// <summary>最后一关结束：这一局结束，记下得分。由 ShopPortal 在敌人走完、雇佣兵欢呼时调用。</summary>

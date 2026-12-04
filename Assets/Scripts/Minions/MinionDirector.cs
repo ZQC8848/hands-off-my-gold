@@ -33,6 +33,8 @@ public class MinionDirector : MonoBehaviour
     public GameObject brutePrefab;
     [Tooltip("每个装金币站开始倒金币后，过这么多秒来一个大块头。")]
     public float bruteDelay = 5f;
+    [Tooltip("每个装金币站之后来几个大块头（GameRun 按 spawnScale 设）。")]
+    public int brutesPerStation = 1;
     public GameObject sprinterPrefab;
     [Tooltip("车上有金币时，每隔多久来一群飞毛腿（秒），以及一群几个。")]
     public float sprinterPackInterval = 22f;
@@ -403,10 +405,19 @@ public class MinionDirector : MonoBehaviour
             return;
 
         // 地上没人要的金币比在场（还没捡到东西）的拾荒者多，就再放一个
+        // 只数拾荒者真的拿得到的：金币旁边能站的地方要和铁轨所在的那片地面连通（拾荒者从墙洞进来落在这片地面上）。
+        // 以前只看"旁边有没有能站的格子"，一枚够不着的金币（孤立的台面上、被围住的角落里）会一个接一个地招来拾荒者，
+        // 它们进来在墙边干等、空手离开（用户 2026-12-04 看到的"卡在墙边"）。
         int free = 0;
+        int mainRegion = Grid != null && Grid.trackPos.Length > 0 ? Grid.region[2 * Grid.CellCount] : -1;
         foreach (var c in Coin.LooseCoins)
-            if (c.ReservedBy == null && NodeOf(c) >= 0)
+        {
+            if (c.ReservedBy != null || Time.time < c.skipUntil)
+                continue;
+            int node = NodeOf(c);
+            if (node >= 0 && (mainRegion < 0 || Grid.region[node] == mainRegion))
                 free++;
+        }
         int seeking = 0, scavengers = 0;
         foreach (var m in _active)
             if (m is Scavenger s && !s.Dead)
@@ -650,7 +661,8 @@ public class MinionDirector : MonoBehaviour
         {
             _bruteTimer -= Time.deltaTime;
             if (_bruteTimer < 0f && brutePrefab != null && allowBrute)
-                Spawn(brutePrefab, "Brute");
+                for (int i = 0; i < Mathf.Max(1, brutesPerStation); i++)
+                    Spawn(brutePrefab, "Brute");
         }
         // 飞毛腿：隔一阵来一群
         if (sprinterPrefab != null && allowSprinter)

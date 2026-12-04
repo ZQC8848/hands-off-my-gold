@@ -45,7 +45,7 @@ public class StoneHammer : MonoBehaviour
 
     [Header("归属")]
     public bool owned;
-    public int price = 40;
+    public int price = 25;
 
     [Header("握持")]
     [Tooltip("柄上能握的一段（锤子自己的坐标）。握住时拳心在原点。")]

@@ -5,7 +5,7 @@ using UnityEngine;
 /// 商店的货架：把商品摆到夜市的柜台上，管价格、钱包和交货。一件商品的样子和交互在 <see cref="ShopItem"/>。
 ///
 /// 卖的东西：
-///   雇佣兵（火法师、收集者、冲锋手各一个位置）：不设上限，按已经雇的人数翻倍涨价 —— basePrice × 2^人数：20、40、80……
+///   雇佣兵（火法师、收集者、冲锋手各一个位置）：不设上限，每个都是 basePrice（2026-12-03 起不再按已雇人数翻倍）
 ///   法杖：玩家还没有的杖（现在是风杖）各一个位置，固定价格 wandPrice；买下后杖悬在球原来的位置，以后一直是玩家的。
 /// 一次逛商店（传送门立起来到收起来）之内（用户 2026-11-12）：
 ///   价格不变 —— 雇佣兵的价格按传送门立起来那一刻已经雇的人数算，这一次买了几个都不涨，下一次才涨；
@@ -18,15 +18,58 @@ public class ShopGoods : MonoBehaviour
 {
     public NightMarket market;
     [Tooltip("第一个雇佣兵的价格；每多雇一个翻一倍。")]
-    public int basePrice = 20;
+    public int basePrice = 20;   // 用户 2026-12-03：不再按已雇人数翻倍，每个都是这个底价（再乘浮动）
     [Tooltip("法杖的价格。")]
-    public int wandPrice = 30;
+    public int wandPrice = 12;   // 原来 30，用户 2026-12-03 要求降价
     [Tooltip("商品的球心至少离地这么高（米）：矮台子上的商品浮在半空，手刚好够得着。")]
     public float reachHeight = 0.95f;
     [Tooltip("商品的球心最高离地多少米（摆在高柜子上的也压到这个高度）。")]
     public float maxReachHeight = 1.2f;
     [Tooltip("一张柜台上相邻两件商品的间距（米）。")]
     public float spacing = 0.52f;
+    [Tooltip("商品的球离墙（墙边有栅栏和灯笼）至少这么远、离传送门至少这么远（米）。")]
+    public float wallMargin = 0.3f, portalClear = 0.9f;
+
+    /// <summary>商品不能碰到的东西的包围盒（夜市根节点的坐标系）：商人和钱箱、火车。家具替身按房间里的盒子另算。</summary>
+    List<Bounds> Obstacles()
+    {
+        var list = new List<Bounds>();
+        Transform root = market != null ? market.Root : null;
+        if (root == null)
+            return list;
+        void Add(Transform t)
+        {
+            if (t == null) return;
+            foreach (var r in t.GetComponentsInChildren<Renderer>())
+            {
+                if (r is ParticleSystemRenderer || !r.enabled) continue;
+                Bounds w = r.bounds;
+                if (w.size.y < 0.03f) continue;   // 贴地的光斑之类
+                var b = new Bounds(root.InverseTransformPoint(w.center), Vector3.zero);
+                for (int i = 0; i < 8; i++)
+                    b.Encapsulate(root.InverseTransformPoint(w.center + Vector3.Scale(w.extents, new Vector3((i & 1) * 2 - 1, (i >> 1 & 1) * 2 - 1, (i >> 2 & 1) * 2 - 1))));
+                list.Add(b);
+            }
+        }
+        if (market.Merchant != null) Add(market.Merchant.parent);
+        var runner = FindFirstObjectByType<TrackRunner>();
+        if (runner != null && runner.cars != null)
+            foreach (var c in runner.cars) Add(c);
+        return list;
+    }
+
+    Vector3 PortalAt(out bool has)
+    {
+        has = false;
+        var portal = FindFirstObjectByType<ShopPortal>();
+        if (portal == null || market == null || market.Root == null)
+            return Vector3.zero;
+        Vector3 top = portal.DoorTop;
+        if (top == Vector3.zero)
+            return Vector3.zero;
+        has = true;
+        return market.Root.InverseTransformPoint(top);
+    }
 
     [Tooltip("测试用（用户 2026-11-12）：多摆两件固定价格的商品，一件 1 枚金币、一件 100 枚，用来分别试买得起和买不起。买下得到的是风法师 / 水法师。测完关掉。")]
     public bool testItems = false;
@@ -67,23 +110,60 @@ public class ShopGoods : MonoBehaviour
     {
         get
         {
-            int owned = _visitHired >= 0 ? _visitHired : Director != null ? Director.HiredCount : 0;
-            return (int)Mathf.Min(basePrice * Mathf.Pow(2f, owned), 999999f);
+            return Scaled(basePrice);
         }
     }
 
     [Tooltip("修复枪、石之锤、雷电弓每次逛商店都上货，不管玩家手里有没有（用户 2026-11-24）。关掉后只有没买的才上货。")]
     public bool toolsAlways = true;
     [Tooltip("修复枪、石之锤、雷电弓统一卖这个价（用户 2026-11-24：1）。小于 0 时用各自组件上的 price。")]
-    public int toolsPrice = 1;
+    public int toolsPrice = -1;   // 测试时是 1；2026-12-03 起用各自的价格
+
+    [Header("价格浮动（用户 2026-12-03）：关数越靠后、车上金币越多，所有商品越贵")]
+    [Tooltip("每过一关，价格在底价上加这么多（0.1 = 每关加 10%）。第 1 关后的商店不加。")]
+    public float priceLevelStep = 0.05f;   // 原来 0.10；用户 2026-12-03：金币的权重要更大，关数的相应调小
+    [Tooltip("进商店时车上每有 100 枚金币，价格在底价上再加这么多（0.25 = 加 25%）。金币数最多按 priceCoinCap 算。")]
+    public float pricePer100Coins = 0.6f;   // 原来 0.25
+    public int priceCoinCap = 300;
+
+    [Header("整体折扣和难度（用户 2026-12-04）")]
+    [Tooltip("所有商品的底价先乘这个数。")]
+    public float priceBaseScale = 0.75f;
+    [Tooltip("再按难度乘：简单、普通、困难。")]
+    public float easyPriceScale = 0.8f, normalPriceScale = 1f, hardPriceScale = 1.1f;
+    [Tooltip("开发版（Development Build，编辑器里运行也算）里所有商品都卖 1 枚金币，方便测试；正式打包才用真的价格。")]
+    public bool devBuildPriceOne = true;
+
+    /// <summary>现在是不是"全部卖 1 枚"的测试价。</summary>
+    public bool TestPrices => devBuildPriceOne && Debug.isDebugBuild;
+    float DifficultyScale => GameRun.Current == GameRun.Difficulty.Easy ? easyPriceScale : GameRun.Current == GameRun.Difficulty.Hard ? hardPriceScale : normalPriceScale;
+
+    float _visitScale = -1f;
+
+    /// <summary>这一次逛商店的价格倍数：进商店（传送门立起来）那一刻按关数和车上的金币算，这一次之内不变。</summary>
+    public float PriceScale => _visitScale > 0f ? _visitScale : ScaleNow();
+
+    float ScaleNow()
+    {
+        int level = GameRun.Instance != null ? GameRun.Instance.Level : 1;
+        float floating = 1f + priceLevelStep * Mathf.Max(0, level - 1) + pricePer100Coins * Mathf.Min(Wallet, priceCoinCap) / 100f;
+        return floating * priceBaseScale * DifficultyScale;
+    }
+
+    int Scaled(int basePrice) => TestPrices ? 1 : Mathf.Max(1, Mathf.RoundToInt(basePrice * PriceScale));
 
     static bool IsTool(ShopItem item) => item != null && (item.gun != null || item.hammer != null || item.bow != null || item.visor != null || item.magnet != null);
 
     public int PriceOf(ShopItem item) =>
-        item != null && item.fixedPrice >= 0 ? item.fixedPrice : toolsPrice >= 0 && IsTool(item) ? toolsPrice : item != null && item.magnet != null ? item.magnet.price : item != null && item.visor != null ? item.visor.price : item != null && item.bow != null ? item.bow.price
-        : item != null && item.hammer != null ? item.hammer.price
-        : item != null && item.gun != null ? item.gun.price
-        : item != null && item.wand != null ? wandPrice : MercenaryPrice;
+        item != null && item.fixedPrice >= 0 ? item.fixedPrice : toolsPrice >= 0 && IsTool(item) ? toolsPrice : Scaled(BasePriceOf(item));
+
+    /// <summary>浮动之前的底价。</summary>
+    public int BasePriceOf(ShopItem item) =>
+        item == null ? basePrice
+        : item.magnet != null ? item.magnet.price : item.visor != null ? item.visor.price : item.bow != null ? item.bow.price
+        : item.hammer != null ? item.hammer.price
+        : item.gun != null ? item.gun.price
+        : item.wand != null ? wandPrice : basePrice;
 
     /// <summary>
     /// 新的一次逛商店（传送门立起来了）：记下现在雇了几个人（这一次的价格按它算），上一次买走的位置重新上货。
@@ -92,6 +172,7 @@ public class ShopGoods : MonoBehaviour
     public void BeginVisit()
     {
         _visitHired = Director != null ? Director.HiredCount : 0;
+        _visitScale = ScaleNow();
         int stocked = 0;
         foreach (var item in Items)
         {
@@ -101,7 +182,7 @@ public class ShopGoods : MonoBehaviour
             item.Restock();
             stocked++;
         }
-        Debug.Log($"[ShopGoods] 新的一次逛商店：上货 {stocked} 件，雇佣兵 {MercenaryPrice} 枚金币（已雇 {_visitHired} 个），矿车里有 {Wallet}");
+        Debug.Log($"[ShopGoods] 新的一次逛商店：上货 {stocked} 件，雇佣兵 {MercenaryPrice} 枚金币（已雇 {_visitHired} 个），矿车里有 {Wallet}，价格倍数 {_visitScale:F2}（含整体 {priceBaseScale}、难度 {DifficultyScale}）" + (TestPrices ? "；开发版：实际全部卖 1 枚" : ""));
     }
 
     // ---------------------------------------------------------------- 上货
@@ -170,6 +251,41 @@ public class ShopGoods : MonoBehaviour
             stock.Add((new MinionDirector.AllySpec { kind = MinionDirector.AllyKind.Mage, element = MageElement.Water }, 100, null, null));
         }
         var slots = new List<(Vector3 at, float yaw)>();
+        // ── 摆放规则（用户 2026-12-03）──
+        //  1. 高度是手刚好够得着的高度（球心在 reachHeight 到 maxReachHeight 之间）；
+        //  2. 可以浮在桌面上面，但不能卡在任何生成出来的东西里（家具替身、商人和钱箱、火车、传送门、墙边的栅栏）；
+        //  3. 桌子不够（或者桌子太高、被挡住）就不强求摆在桌上，浮在空地上。
+        // 所以一个位置能不能用，按"球放在那儿会不会碰到东西"来判断，不合格的位置直接不要，不再把球硬压进高柜子里。
+        var placeRoom = Director.track.Room;
+        var obstacles = Obstacles();
+        Vector3 portalAt = PortalAt(out bool hasPortal);
+        // 这个位置上，半径 r 的球底该放多高；放不了（下面的家具太高、够不着）返回 false
+        bool HeightAt(Vector2 p, float r, out float y)
+        {
+            float top = 0f;
+            foreach (var box in placeRoom.boxes)
+                if (box.kind != RoomLayout.BoxKind.Ignored && box.Contains(p, r * 0.9f))
+                    top = Mathf.Max(top, box.topY - placeRoom.floorY);
+            y = Mathf.Max(top + 0.04f, reachHeight - r * 0.92f);
+            return y <= maxReachHeight - r * 0.92f + 1e-3f;
+        }
+        // 半径 r 的球放在 p 上会不会碰到东西
+        bool Free(Vector2 p, float r)
+        {
+            if (!placeRoom.InsideFloor(p) || NightMarket.WallDistance(placeRoom, p) < r + wallMargin)
+                return false;
+            if (!HeightAt(p, r, out float y))
+                return false;
+            var c = new Vector3(p.x, y + r * 0.92f, p.y);
+            float rr = r + 0.04f;
+            foreach (var b in obstacles)
+                if ((b.ClosestPoint(c) - c).sqrMagnitude < rr * rr)
+                    return false;
+            if (hasPortal && (new Vector2(portalAt.x, portalAt.z) - p).sqrMagnitude < portalClear * portalClear)
+                return false;
+            return true;
+        }
+        int rejected = 0;
         // 先用能摆商品的柜台；一个位置都没有再用别的柜台
         for (int pass = 0; pass < 2 && slots.Count == 0; pass++)
         {
@@ -194,7 +310,10 @@ public class ShopGoods : MonoBehaviour
                     // 先摆中间那一排，再摆别的排
                     int ix = row % fx, iz = row / fx;
                     float x = (ix - (fx - 1) * 0.5f) * spacing, z = (iz - (fz - 1) * 0.5f) * spacing;
-                    slots.Add((stall.top + Quaternion.Euler(0f, stall.yaw, 0f) * new Vector3(x, 0f, z), stall.yaw));
+                    Vector3 sp = stall.top + Quaternion.Euler(0f, stall.yaw, 0f) * new Vector3(x, 0f, z);
+                    // 大件（锤子、弓）之后会换到最矮的位置上，这里按小件的球检查
+                    if (!Free(new Vector2(sp.x, sp.z), 0.24f)) { rejected++; continue; }
+                    slots.Add((sp, stall.yaw));
                 }
         }
         if (slots.Count < stock.Count && market.Merchant != null)
@@ -206,22 +325,44 @@ public class ShopGoods : MonoBehaviour
             var layout = Director.track.Room;
             int need = stock.Count - slots.Count, stalls = slots.Count;
             // 离商人至少 1.3 米、彼此至少 1 米、不压在家具上（用户 2026-11-24：不要都堆在商人旁边）
+            bool Spaced(Vector3 at)
+            {
+                foreach (var sl in slots)
+                    if ((new Vector2(sl.at.x, sl.at.z) - new Vector2(at.x, at.z)).sqrMagnitude < 1f) return false;
+                return true;
+            }
+            float YawTo(Vector3 at) => Mathf.Atan2(m.x - at.x, m.z - at.z) * Mathf.Rad2Deg + 180f;
+            // 浮在空地上的按最大的球检查（之后大件可能换到这里）
             for (float r = 1.3f; r <= 4.5f && need > 0; r += 0.5f)
                 for (int k = 0; k < 12 && need > 0; k++)
                 {
                     Vector3 at = new Vector3(m.x, 0f, m.z) + Quaternion.Euler(0f, 30f * k + 60f + r * 40f, 0f) * new Vector3(0f, 0f, r);
-                    if (!layout.InsideFloor(new Vector2(at.x, at.z)))
+                    if (!Free(new Vector2(at.x, at.z), 0.36f) || !Spaced(at))
                         continue;
-                    bool clear = true;
-                    foreach (var box in layout.boxes)
-                        if (box.kind != RoomLayout.BoxKind.Ignored && box.Contains(new Vector2(at.x, at.z), 0.3f)) { clear = false; break; }
-                    foreach (var s in slots)
-                        if ((new Vector2(s.at.x, s.at.z) - new Vector2(at.x, at.z)).sqrMagnitude < 1f) { clear = false; break; }
-                    if (!clear)
-                        continue;
-                    slots.Add((at, Mathf.Atan2(m.x - at.x, m.z - at.z) * Mathf.Rad2Deg + 180f));
+                    slots.Add((at, YawTo(at)));
                     need--;
                 }
+            // 商人周围找不够：整个房间里找，离商人近的先用
+            if (need > 0)
+            {
+                var spots = new List<Vector3>();
+                Vector2 min = layout.floor[0], max = layout.floor[0];
+                foreach (var fp in layout.floor) { min = Vector2.Min(min, fp); max = Vector2.Max(max, fp); }
+                for (float x = min.x; x <= max.x; x += 0.4f)
+                    for (float z = min.y; z <= max.y; z += 0.4f)
+                        if ((new Vector2(x, z) - new Vector2(m.x, m.z)).sqrMagnitude >= 1.3f * 1.3f && Free(new Vector2(x, z), 0.36f))
+                            spots.Add(new Vector3(x, 0f, z));
+                spots.Sort((p, q) => (p - new Vector3(m.x, 0f, m.z)).sqrMagnitude.CompareTo((q - new Vector3(m.x, 0f, m.z)).sqrMagnitude));
+                foreach (var at in spots)
+                {
+                    if (need <= 0) break;
+                    if (!Spaced(at)) continue;
+                    slots.Add((at, YawTo(at)));
+                    need--;
+                }
+            }
+            if (need > 0)
+                Debug.LogWarning($"[ShopGoods] 房间里找不到足够的空位，还差 {need} 件：只能围着商人摆，可能碰到东西");
             for (int i = 0; i < need; i++)
                 slots.Add((new Vector3(m.x, 0f, m.z) + Quaternion.Euler(0f, 360f / need * i + 60f, 0f) * new Vector3(0f, 0f, 1.3f), 0f));
             Debug.Log($"[ShopGoods] 柜台只有 {stalls} 个位置，货有 {stock.Count} 件：多出来的 {stock.Count - stalls} 件浮在商人周围");
@@ -261,8 +402,12 @@ public class ShopGoods : MonoBehaviour
                 if (box.kind != RoomLayout.BoxKind.Ignored && box.Contains(p, radius * 0.9f))
                     top = Mathf.Max(top, box.topY - room.floorY);
             float y = Mathf.Max(top + 0.04f, reachHeight - radius * 0.92f);
-            // 再高也不让球心超过 maxReachHeight（宁可球陷进高柜子一点，也要够得着）
-            y = Mathf.Min(y, maxReachHeight - radius * 0.92f);
+            // 太高够不着（大件换到的位置下面的家具对它来说太高）：不把球压进家具里，只压到够得着的上限并记下来
+            if (y > maxReachHeight - radius * 0.92f)
+            {
+                Debug.LogWarning($"[ShopGoods] 第 {i} 个位置下面的家具高 {top:F2} m，半径 {radius:F2} 的球放不下，压到够得着的高度（会碰到家具）");
+                y = maxReachHeight - radius * 0.92f;
+            }
             slots[i] = (new Vector3(slots[i].at.x, y, slots[i].at.z), slots[i].yaw);
         }
         for (int i = 0; i < slots.Count && i < stock.Count; i++)
@@ -293,6 +438,8 @@ public class ShopGoods : MonoBehaviour
             item.Build();
             Items.Add(item);
         }
+        if (rejected > 0)
+            Debug.Log($"[ShopGoods] 台面上有 {rejected} 个位置不合格（太高够不着，或者会碰到东西），没有用");
         Debug.Log($"[ShopGoods] 摆了 {Items.Count} 件商品（能摆商品的柜台 {market.Stalls.FindAll(s => s.goods).Count} 张），雇佣兵现在 {MercenaryPrice} 枚金币");
     }
 

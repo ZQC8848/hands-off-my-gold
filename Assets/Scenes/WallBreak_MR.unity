@@ -10232,30 +10232,11 @@ Transform:
   m_CorrespondingSourceObject: {fileID: 4281163728867050, guid: fe1a0f10361a25547866107e44743441, type: 3}
   m_PrefabInstance: {fileID: 417749292}
   m_PrefabAsset: {fileID: 0}
---- !u!1 &419465874 stripped
-GameObject:
-  m_CorrespondingSourceObject: {fileID: 6991866030014058489, guid: d4969c23583fe1340a6ebf1d09e5dd9c, type: 3}
-  m_PrefabInstance: {fileID: 596052780}
-  m_PrefabAsset: {fileID: 0}
 --- !u!4 &419465875 stripped
 Transform:
   m_CorrespondingSourceObject: {fileID: 7416960633567936084, guid: d4969c23583fe1340a6ebf1d09e5dd9c, type: 3}
   m_PrefabInstance: {fileID: 596052780}
   m_PrefabAsset: {fileID: 0}
---- !u!114 &419465880
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 419465874}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: b6ce567628c5d4c8cab6e0239f8d7e63, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: 
-  maxThumbIndexAngleForBeam: 20
-  poseDurationBeforeBeamActivation: 0.5
 --- !u!1 &427292057
 GameObject:
   m_ObjectHideFlags: 0
@@ -12157,7 +12138,7 @@ MonoBehaviour:
   bodyMaterial: {fileID: 2100000, guid: c24c763091b69477281d51c4fecb126a, type: 2}
   fieldMaterial: {fileID: 2100000, guid: a8fd6a2763b174858a109973ae7f5ba4, type: 2}
   owned: 0
-  price: 30
+  price: 15
   bendRadius: 0.07
   grabRadius: 0.13
   holdEuler: {x: 68, y: 0, z: 0}
@@ -13636,12 +13617,6 @@ PrefabInstance:
     - targetCorrespondingSourceObject: {fileID: 6435773101915926387, guid: d4969c23583fe1340a6ebf1d09e5dd9c, type: 3}
       insertIndex: -1
       addedObject: {fileID: 928239368}
-    - targetCorrespondingSourceObject: {fileID: 6991866030014058489, guid: d4969c23583fe1340a6ebf1d09e5dd9c, type: 3}
-      insertIndex: -1
-      addedObject: {fileID: 419465880}
-    - targetCorrespondingSourceObject: {fileID: 1625830076808303714, guid: d4969c23583fe1340a6ebf1d09e5dd9c, type: 3}
-      insertIndex: -1
-      addedObject: {fileID: 1404019132}
   m_SourcePrefab: {fileID: 100100000, guid: d4969c23583fe1340a6ebf1d09e5dd9c, type: 3}
 --- !u!1 &596052781 stripped
 GameObject:
@@ -19262,6 +19237,7 @@ MonoBehaviour:
   thiefInterval: 5
   brutePrefab: {fileID: 2774516009396691998, guid: fe646f8179f684e5797a5899e3b229ee, type: 3}
   bruteDelay: 5
+  brutesPerStation: 1
   sprinterPrefab: {fileID: 2814737256677175621, guid: 933f7cd7a64ce455d967ca21b2424ba8, type: 3}
   sprinterPackInterval: 22
   sprinterPackSize: 3
@@ -19642,8 +19618,9 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::BreachDirector
   sideRadius: 0.5
   sideHeight: {x: 0.9, y: 1.3}
+  tallHeight: {x: 1.3, y: 2.1}
   ceilingRadius: 0.7
-  minSpacing: 1.5
+  minSpacing: 1
   landDistance: 0.45
   footDistance: 0.5
   runUp: 3
@@ -19663,37 +19640,76 @@ MonoBehaviour:
   poundClip: {fileID: 0}
   breachClip: {fileID: 0}
   chipsPerHit: 5
-  events:
-  - atStation: 0
-    station: 0
-    seconds: 10
-    fraction: 0
-    count: 1
-    ceiling: 0
-  - atStation: 0
-    station: 0
-    seconds: 0
-    fraction: 0.23
-    count: 1
-    ceiling: 0
-  - atStation: 1
-    station: 0
-    seconds: 0
-    fraction: 0
-    count: 2
-    ceiling: 1
-  - atStation: 0
-    station: 0
-    seconds: 0
-    fraction: 0.6
-    count: 1
-    ceiling: 0
-  - atStation: 1
-    station: 1
-    seconds: 0
-    fraction: 0
-    count: 3
-    ceiling: 0
+  easyInterval: 18
+  normalInterval: 12
+  hardInterval: 7.5
+  integrityFactor:
+    serializedVersion: 2
+    m_Curve:
+    - serializedVersion: 3
+      time: 0
+      value: 4.7
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0
+      outWeight: 0
+    - serializedVersion: 3
+      time: 0.3
+      value: 4.7
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0
+      outWeight: 0
+    - serializedVersion: 3
+      time: 0.5
+      value: 2.7
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0
+      outWeight: 0
+    - serializedVersion: 3
+      time: 0.7
+      value: 1.6
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0
+      outWeight: 0
+    - serializedVersion: 3
+      time: 0.9
+      value: 1
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0
+      outWeight: 0
+    - serializedVersion: 3
+      time: 1
+      value: 1
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0
+      outWeight: 0
+    m_PreInfinity: 2
+    m_PostInfinity: 2
+    m_RotationOrder: 4
+  firstDelay: 6
+  easySurge: 2
+  normalSurge: 3
+  hardSurge: 5
+  hardDoubleChance: 0.3
+  maxPounding: 6
+  ceilingChance: 0.12
   squadSize: 2
 --- !u!114 &980404199
 MonoBehaviour:
@@ -20285,7 +20301,7 @@ MonoBehaviour:
   filterMaterial: {fileID: 2100000, guid: fb29f68e7c20047799d778b97dfd4eed, type: 2}
   scorchMaterial: {fileID: 2100000, guid: 4b788ef1cdb104342acdb25e6e5301c2, type: 2}
   owned: 0
-  price: 60
+  price: 45
   gripLeft: {x: -0.082, y: 0, z: -0.012}
   gripRight: {x: 0.082, y: 0, z: -0.012}
   grabRadius: 0.1
@@ -20301,6 +20317,7 @@ MonoBehaviour:
   floorRange: 14
   aimSmooth: 16
   snapRadius: 0.22
+  autoFireDelay: 0.25
   damagePerSecond: 45
   tick: 0.12
   beamRadius: 0.13
@@ -20313,11 +20330,15 @@ MonoBehaviour:
   emberSeconds: 1.2
   scorchMax: 320
   hintOffset: {x: 0.34, y: 0.22}
-  heatSeconds: 4
+  heatSeconds: 2.5
   coolSeconds: 3
   resumeAt: 0.35
-  filterBase: 0.16
-  filterHot: 0.5
+  filterBase: 0
+  filterHot: 0.68
+  filterEdge: 0.2
+  filterEdgeHot: 0.75
+  filterInnerDeg: 23
+  filterOuterDeg: 46
   filterFade: 0.25
   leftHand: 0
 --- !u!4 &1014798986
@@ -20490,7 +20511,7 @@ MonoBehaviour:
   bodyMaterial: {fileID: 2100000, guid: a5f3829225545469c98f7c2e4144ea41, type: 2}
   boltMaterial: {fileID: 2100000, guid: 00955ff9791d34502a564a3ed6651dfa, type: 2}
   owned: 0
-  price: 50
+  price: 35
   gripA: {x: 0, y: -0.08, z: 0.069}
   gripB: {x: 0, y: 0.08, z: 0.069}
   gripCenter: {x: 0, y: 0, z: 0.069}
@@ -23181,7 +23202,7 @@ MonoBehaviour:
   bodyMaterial: {fileID: 2100000, guid: 7f62ef7da107e4d3abb0a084af55b5c1, type: 2}
   waveMaterial: {fileID: 2100000, guid: ad453530d79254f34bce61e8db3cba4c, type: 2}
   owned: 0
-  price: 40
+  price: 25
   gripA: {x: 0, y: 0, z: -0.11}
   gripB: {x: 0, y: 0, z: 0.16}
   grabRadius: 0.11
@@ -25925,30 +25946,11 @@ Transform:
   m_CorrespondingSourceObject: {fileID: 7248595493568746847, guid: 46371e2a67f81744e83a21fa485b3c73, type: 3}
   m_PrefabInstance: {fileID: 1401031535}
   m_PrefabAsset: {fileID: 0}
---- !u!1 &1404019126 stripped
-GameObject:
-  m_CorrespondingSourceObject: {fileID: 1625830076808303714, guid: d4969c23583fe1340a6ebf1d09e5dd9c, type: 3}
-  m_PrefabInstance: {fileID: 596052780}
-  m_PrefabAsset: {fileID: 0}
 --- !u!4 &1404019127 stripped
 Transform:
   m_CorrespondingSourceObject: {fileID: 2707482354580918188, guid: d4969c23583fe1340a6ebf1d09e5dd9c, type: 3}
   m_PrefabInstance: {fileID: 596052780}
   m_PrefabAsset: {fileID: 0}
---- !u!114 &1404019132
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1404019126}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: b6ce567628c5d4c8cab6e0239f8d7e63, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: 
-  maxThumbIndexAngleForBeam: 20
-  poseDurationBeforeBeamActivation: 0.5
 --- !u!1 &1415073254
 GameObject:
   m_ObjectHideFlags: 0
@@ -27145,8 +27147,12 @@ MonoBehaviour:
   stations: {fileID: 980404187}
   rebuilder: {fileID: 980404202}
   director: {fileID: 980404186}
-  totalLevels: 5
-  testSpeed: 10
+  totalLevels: 8
+  easyScale: 1
+  normalScale: 1.5
+  hardScale: 2
+  maxActiveCap: 40
+  testSpeed: 1
   plans:
   - sprinters: 0
     brutes: 0
@@ -27157,19 +27163,19 @@ MonoBehaviour:
   - sprinters: 1
     brutes: 0
     bombers: 0
-    geese: 0
+    geese: 1
     thiefIntervalScale: 0.9
     extraThieves: 0
   - sprinters: 1
     brutes: 1
     bombers: 0
-    geese: 0
+    geese: 1
     thiefIntervalScale: 0.8
     extraThieves: 1
   - sprinters: 1
     brutes: 1
     bombers: 1
-    geese: 0
+    geese: 1
     thiefIntervalScale: 0.7
     extraThieves: 1
   - sprinters: 1
@@ -27178,6 +27184,24 @@ MonoBehaviour:
     geese: 1
     thiefIntervalScale: 0.6
     extraThieves: 2
+  - sprinters: 1
+    brutes: 1
+    bombers: 1
+    geese: 1
+    thiefIntervalScale: 0.55
+    extraThieves: 2
+  - sprinters: 1
+    brutes: 1
+    bombers: 1
+    geese: 1
+    thiefIntervalScale: 0.5
+    extraThieves: 3
+  - sprinters: 1
+    brutes: 1
+    bombers: 1
+    geese: 1
+    thiefIntervalScale: 0.45
+    extraThieves: 3
 --- !u!1 &1504502841
 GameObject:
   m_ObjectHideFlags: 0
@@ -33592,7 +33616,7 @@ MonoBehaviour:
   glowMaterial: {fileID: 2100000, guid: a509d03f9a0024c90b551a7010d3de4a, type: 2}
   beamMaterial: {fileID: 2100000, guid: 64c3af06c80c04248bb285bb6661e215, type: 2}
   owned: 0
-  price: 25
+  price: 10
   gripTop: {x: 0, y: -0.012, z: -0.052}
   gripBottom: {x: 0, y: -0.092, z: -0.066}
   grabRadius: 0.11
