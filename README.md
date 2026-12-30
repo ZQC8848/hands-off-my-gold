@@ -39,4 +39,8 @@ The project started in May 2026 as *Call Me Merlin*, a networked hand-gesture sp
 
 ## Third-party assets
 
-This repository contains licensed third-party assets (including Photon Fusion, Synty, PixPlays and a party character pack). It is private for that reason and must not be made public or redistributed.
+This repository includes third-party assets that remain the property of their authors and are licensed separately, including Photon Fusion, Synty, PixPlays, Pack_PartyCharacters, Desert Town Environment, Eric VFX Studio, Customizable Skybox and other Unity Asset Store packages. They are included only so the project can be built for review. They are not covered by this project's license, and you may not extract, reuse or redistribute them. Get them from their original sources under their own terms.
+
+## License
+
+The original work in this repository is licensed under the [PolyForm Strict License 1.0.0](LICENSE): you may download, install and play the released APK and read the source for any noncommercial purpose, but you may not redistribute it, modify it or build on it, or use it commercially. Copyright (c) 2026 Qinchuan Zhang.
